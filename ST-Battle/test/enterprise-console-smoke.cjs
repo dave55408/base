@@ -33,7 +33,14 @@ const {chromium}=require(require.resolve('playwright',{paths:[path.resolve(__dir
   await page.click('#open-planner');assert(await page.locator('#plan-wizard').evaluate(dialog=>dialog.open));await page.click('#wizard-cancel');assert.deepEqual(errors,[]);
   await page.click('[data-camera="tactical"]');await page.waitForFunction(()=>battleScene.mode==='tactical'&&!battleScene.spatial.levels.visible&&!battleScene.spatial.rings.visible);
   assert.equal(await page.evaluate(()=>battleScene.gridStep),500);await page.screenshot({path:path.resolve(__dirname,'../exports/tactical-simple-grid.png'),fullPage:true});assert.deepEqual(errors,[]);
-  await page.click('[data-camera="cinematic"]');assert.equal(await page.locator('#spatial-guides').textContent(),'Grid off');assert(await page.locator('#spatial-guides').isDisabled());assert.equal(await page.locator('#spatial-guides').getAttribute('aria-pressed'),'false');assert.equal(await page.evaluate(()=>battleScene.spatialEnabled),false);
+  await page.click('[data-camera="cinematic"]');assert.equal(await page.locator('#spatial-guides').textContent(),'Grid on');assert(await page.locator('#spatial-guides').isEnabled());
+  await page.waitForFunction(()=>battleScene.cinemaTactical3D?.guides.visible);
+  assert(await page.evaluate(()=>battleScene.cinemaTactical3D.guides.material.opacity<.3));
+  await page.click('#spatial-guides');await page.waitForFunction(()=>!battleScene.cinemaTactical3D.guides.visible);
+  assert.equal(await page.evaluate(()=>battleScene.spatialEnabled),true,'Cinema inset grid has independent settings');
+  await page.click('[data-camera="chase"]');await page.waitForFunction(()=>battleScene.spatial.grid.visible);
+  await page.click('#spatial-guides');await page.waitForFunction(()=>!battleScene.spatial.grid.visible);
+  await page.click('#spatial-guides');await page.waitForFunction(()=>battleScene.spatial.grid.visible);
   await page.click('[data-camera="tactical"]');assert(await page.locator('#spatial-guides').isEnabled());assert.equal(await page.locator('#spatial-guides').textContent(),'Grid on');assert.equal(await page.evaluate(()=>battleScene.spatialEnabled),true);
   await page.waitForFunction(()=>battleScene.spatial.grid.visible&&!battleScene.spatial.levels.visible&&!battleScene.spatial.rings.visible);
  }finally{await browser?.close();await new Promise(r=>server.close(r));}

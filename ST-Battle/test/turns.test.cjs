@@ -46,11 +46,11 @@ test('both ships execute all three shots sequentially, respecting cooldowns and 
   assert.equal(s.player.torpedoes,23);assert.equal(s.enemy.torpedoes,23);assert.equal(s.fire('phaser'),false);
   advance(s,8.2);assert(['hit','missed','intercepted'].includes(s.turn.orders[2].status));assert.equal(s.shots,3);
 });
-test('each shot waits for its own range and target; selected shields, arcs, sensors and K7 gate fire',()=>{
+test('each shot waits for its own range and target; selected shields, sensors and K7 gate fire',()=>{
   const s=duel(plan('hull',500));s.turn.enemyOrders=plan('hull',300).map(v=>({...v,status:'pending'}));s.tick(.05);assert.equal(s.shots,0);
   Object.assign(s.turn.orders[0],{target:'shield-aft',range:1500});s.tick(.05);assert.equal(s.shots,0);assert.equal(s.status('phaser'),'SELECTED SHIELD NOT EXPOSED');
   s.turn.orders[0].target='shield-fore';s.player.integrity.sensors=0;s.tick(.05);assert.equal(s.shots,0);
-  s.player.integrity.sensors=100;s.turn.offArcSpent.player=true;s.player.heading=180;s.tick(.05);assert.equal(s.shots,0);
+  s.player.integrity.sensors=100;s.player.heading=180;s.tick(.05);assert.equal(s.shots,1);
   s.player.heading=0;s.tick(.05);assert.equal(s.shots,1);assert.equal(s.turn.orders[1].range,500);
   const k=duel();Object.assign(k.player,{x:k.station.x,y:k.station.y,z:k.station.z+600});Object.assign(k.enemy,{x:k.station.x,y:k.station.y,z:k.station.z-600});
   k.turn.orders[0].range=1500;k.tick(.05);assert.equal(k.shots,0);

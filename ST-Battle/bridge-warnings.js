@@ -1,7 +1,7 @@
 /* State changes and confirmed Enterprise impacts drive Erica's damage reports. */
 (function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory();else root.BattleBridgeWarnings=factory();})(typeof window==='object'?window:globalThis,()=>class{
   constructor(){this.reset();}
-  reset(){this.player=null;this.latched=new Set();this.recent=new Map();this.hits=[];this.rangeArmed=false;this.rangeInitialized=false;this.rangeDeparted=false;this.weaponLocked=null;this.lockLostAt=null;}
+  reset(){this.player=null;this.latched=new Set();this.recent=new Map();this.hits=[];this.rangeArmed=false;this.rangeInitialized=false;this.rangeDeparted=false;this.weaponLocked=null;this.lockLostAt=null;this.weaponsOffline=null;}
   update(sim,events=[],maxRange=1900){
     const p=sim.player;
     if(this.player!==p){this.reset();this.player=p;}
@@ -38,6 +38,8 @@
       emit('yorktown-out-of-range',"They're out of range.",2,()=>sim.range>maxRange&&sim.enemy.hull>0,20,'allison');
     }
     const state=this.conditions(sim),shieldValues=Object.values(p.shields);
+    if(this.weaponsOffline===true&&!state['weapons-offline'])emit('weapons-online','Weapons are back online',3,()=>sim.running&&!sim.freeFlight&&!sim.result&&!this.conditions(sim)['weapons-offline'],12,'allison');
+    this.weaponsOffline=state['weapons-offline'];
     const average=shieldValues.reduce((a,b)=>a+b,0)/shieldValues.length;
     for(const [key,label] of [['sensors','Sensors'],['shields','Shields'],['engines','Engines'],['weapons','Weapons']]){
       const output=sim.output(p,key);

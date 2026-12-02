@@ -20,6 +20,9 @@
       if(shell.style.height!==height+'px')shell.style.height=height+'px';
       let growth=0;
       for(const selector of panels){
+        // The fixed bottom toolbar intentionally extends beyond the original
+        // viewscreen. Size the bridge from its consoles, not that overflow.
+        if(shell.classList?.contains('console-docks')&&['main','.screen'].includes(selector))continue;
         const panel=shell.querySelector(selector);if(!panel)continue;
         const overflow=panel.scrollHeight-panel.clientHeight;
         // A console receives only part of the shell's height; grow proportionally.
@@ -33,6 +36,10 @@
     if(shell.style.height!==height+'px')shell.style.height=height+'px';
     const scale=String(Math.min(viewportWidth/width,viewportHeight/height));
     if(shell.style.getPropertyValue?.('--game-scale')!==scale)shell.style.setProperty('--game-scale',scale);
+    // The scaled bridge may have letterboxing. Extend the fixed toolbar to
+    // the actual window edge rather than the bottom of that fitted canvas.
+    const toolbarBottom=-(viewportHeight-height*Number(scale))/2/Number(scale)+'px';
+    if(shell.style.getPropertyValue?.('--bridge-toolbar-bottom')!==toolbarBottom)shell.style.setProperty('--bridge-toolbar-bottom',toolbarBottom);
     matchViewPanels();
   }
   function schedule(){if(!frame)frame=requestAnimationFrame(fit);}

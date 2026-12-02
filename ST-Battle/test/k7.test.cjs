@@ -99,8 +99,8 @@ test('K7 procedural model has finite geometry, three pod towers and batched wind
       }
     }
   });
-  const body=station.children.find(part=>part.geometry instanceof T.LatheGeometry),originalMaterial=body.material;
-  const windowBatches=station.children.filter(part=>part.isInstancedMesh),seams=station.children.filter(part=>part.isLineSegments);
+  const body=station.userData.model.children.find(part=>part.geometry instanceof T.LatheGeometry),originalMaterial=body.material;
+  const windowBatches=station.userData.model.children.filter(part=>part.isInstancedMesh),seams=station.userData.model.children.filter(part=>part.isLineSegments);
   s.station=station;s.mode='tactical';s.updateStationDetail();
   assert.notEqual(body.material,originalMaterial);assert.equal(body.material.map,null);assert.equal(body.material.roughness,.95);
   assert(windowBatches.every(part=>!part.visible));assert(seams.every(part=>!part.visible));

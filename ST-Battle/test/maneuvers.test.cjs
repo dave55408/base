@@ -22,8 +22,8 @@ function setup(key='direct'){
   assert(s.selectManeuver(key));if(key!=='flee')['phaser','phaser','torpedo'].forEach((weapon,i)=>assert(s.updateStep(i,{weapon,target:'hull',range:[1100,800,600][i]})));
   assert(s.commitOrders());return s;
 }
-test('all eleven maneuvers require selection and a committed maneuver stays locked',()=>{
-  assert.equal(Object.keys(B.maneuvers).length,11);const s=new B.Simulation();
+test('all twelve maneuvers require selection and a committed maneuver stays locked',()=>{
+  assert.equal(Object.keys(B.maneuvers).length,12);const s=new B.Simulation();
   ['phaser','phaser','torpedo'].forEach((weapon,i)=>s.updateStep(i,{weapon,target:'hull',range:800}));
   assert.equal(s.planReady(),false);assert.equal(s.selectManeuver('unknown'),false);assert.equal(s.selectManeuver('above'),true);assert.equal(s.planReady(),true);
   s.running=true;s.commitOrders();assert.equal(s.selectManeuver('below'),false);assert.equal(s.turn.maneuver,'above');
@@ -52,7 +52,7 @@ test('rear attack tracks Yorktown stern and holds fire until Enterprise gets beh
   Object.assign(p,{x:e.x,y:e.y,z:e.z-600,heading:180,pitch:0,turnRate:0});
   s.autoHelm(.05);assert.equal(s.turn.navigation.stage,'attack');assert.equal(s.status('phaser'),'READY');
   assert(s.fire('phaser'));assert.equal(s.shots,1);
-  p.z=e.z+600;assert.equal(s.status('phaser'),'MANEUVER COMPLETE');assert.equal(s.fire('phaser'),false);
+  p.z=e.z+600;assert.equal(s.status('phaser'),'NEXT STEP: TORPEDO');assert.equal(s.fire('phaser'),false);
 });
 test('automatic helm ignores manual inputs and produces distinct port, starboard, climb and dive paths',()=>{
   const route=key=>{const s=setup(key);advance(s,4);return s;},direct=route('direct'),port=route('port'),starboard=route('starboard'),above=route('above'),below=route('below');

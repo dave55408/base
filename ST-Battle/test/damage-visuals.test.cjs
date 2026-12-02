@@ -5,6 +5,25 @@ const path=require('node:path');
 const vm=require('node:vm');
 const B=require('../engine.js');
 
+test('irregular scorch masks are varied and shared in a bounded cache',()=>{
+  const c={window:{},console,AbortController};vm.createContext(c);
+  for(const file of ['vendor/three.js','scene.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),c);
+  const s=Object.create(c.window.BattleScene.prototype);s.T=c.window.AlpineThree;
+  const hashes=new Set();
+  for(let variant=0;variant<16;variant++){
+    const mask=s.damageScorchMask(variant),{width,data}=mask.image,radii=[];
+    hashes.add(require('node:crypto').createHash('sha256').update(data).digest('hex'));
+    for(let i=0;i<64;i++){
+      const angle=i*Math.PI/32;let edge=0;
+      for(let r=0;r<1;r+=.01){const x=Math.floor((1+r*Math.cos(angle))*width/2),y=Math.floor((1+r*Math.sin(angle))*width/2);if(data[(y*width+x)*4+1]>127)edge=r;}
+      radii.push(edge);
+    }
+    assert(Math.max(...radii)-Math.min(...radii)>.2,'contours have pronounced asymmetric variation');
+    assert.equal(s.damageScorchMask(variant+16),mask);
+  }
+  assert.equal(hashes.size,16);assert.equal(s.scorchMasks.size,16);
+});
+
 test('weaker shields deplete sooner and penetrating hits heavily damage internal systems',()=>{
   for(const [weapon,remaining] of [['phaser',44],['torpedo',61]]){
     const s=new B.Simulation(),p=s.player,e=s.enemy,arc=B.facing(e,p);
@@ -47,7 +66,15 @@ test('both ship models have invisible shields, hull contact flashes and scars on
     s.event({type:'impact',ship:name,weapon:'phaser',hullDamage:0,shieldDepleted:false,hit});
     assert.equal(ship.userData.scars.length,0,'an absorbed hit leaves no hull damage');
     assert(contact.distanceTo(ship.userData.model.localToWorld(new T.Vector3(0,.265,-1.65)))<1e-8,'shield-absorbed impacts still reach the hull contact point');
-    assert.equal(ship.userData.windows.length,8);assert(ship.userData.windows.every(window=>ship.userData.lowerHullWindows.includes(window)),'only the lower engineering windows remain');
+    assert.equal(ship.userData.windows.length,10);
+    const pylonWindows=ship.userData.windows.filter(window=>!ship.userData.lowerHullWindows.includes(window));
+    assert.equal(pylonWindows.length,2);
+    for(const pane of pylonWindows){
+      assert.equal(pane.material,ship.userData.lowerHullWindows[0].material,'pylon and hull windows share their light');
+      assert.equal(pane.geometry.parameters.width,.024);assert.equal(pane.geometry.parameters.height,.012);
+      assert(Math.abs(pane.position.z-(.22*.28+.024))<1e-8,'pylon window is one window width farther aft');
+      assert(pane.parent.userData.pylonSide,'window stays on its engine support');
+    }
     assert.equal(ship.userData.lowerHullWindows.length,8);
     assert.equal(ship.userData.lowerHullWindows.filter(window=>window.position.x<0).length,4);
     assert.equal(ship.userData.lowerHullWindows.filter(window=>window.position.x>0).length,4);
@@ -58,7 +85,9 @@ test('both ship models have invisible shields, hull contact flashes and scars on
     assert.equal(layers[2].material.color.getHex(),0x010101,'damage center is charred black');
     assert(layers[1].material.userData.damageEmbers,'the burn edge has glowing embers');assert.equal(layers[1].material.toneMapped,false,'embers stay luminous under dark lighting');
     assert.equal(layers[1].geometry.attributes.scarPoint.count,layers[1].geometry.attributes.position.count,'ember pattern follows the wrapped hull geometry');
-    assert.equal(layers[1].material.uniforms.scarPlanes.value.length,26);
+    const mask=layers[1].material.uniforms.scorchMask.value;
+    assert.equal(mask.image.width,64);assert.equal(layers[0].material.alphaMap,mask);assert.equal(layers[2].material.alphaMap,mask);
+    for(const layer of layers)assert.equal(layer.geometry.attributes.uv.count,layer.geometry.attributes.position.count);
     for(const layer of layers)assert(layer.geometry.attributes.position.array.every(Number.isFinite));
   }
 });
@@ -123,6 +152,32 @@ test('a destroyed ship breaks into independent hull, pylon and nacelle pieces wi
   }
 });
 
+
+test('destroyed wreckage retains full forward, climbing and reverse course velocity without drag',()=>{
+  const drawing=new Proxy({}, {get:()=>()=>{}}),c={window:{},Battle:B,console,AbortController,document:{createElement:()=>({getContext:()=>drawing})}};
+  vm.createContext(c);for(const file of ['vendor/three.js','geometry.js','scene.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),c);
+  const T=c.window.AlpineThree;
+  for(const name of ['Enterprise','Yorktown'])for(const [heading,pitch,speed] of [[0,0,240],[117,32,180],[245,-20,-90]]){
+    const make=velocity=>{
+      const s=Object.create(c.window.BattleScene.prototype);Object.assign(s,{T,texture:()=>({}),burst:()=>{},effects:[],scene:new T.Scene(),sim:new B.Simulation()});
+      const state=name==='Enterprise'?s.sim.player:s.sim.enemy;Object.assign(state,{heading,pitch,speed:velocity});
+      s.ships={[name]:s.makeShip(name,'TEST',name==='Yorktown')};s.breakApart(name);return s;
+    };
+    const moving=make(speed),stopped=make(0),direction=B.direction({heading,pitch}),drift=new T.Vector3(direction.x,direction.y,direction.z).multiplyScalar(speed);
+    const debris=s=>s.effects.filter(effect=>effect.kind==='debris'),pieces=debris(moving),baseline=debris(stopped);
+    assert.equal(pieces.length,baseline.length);
+    for(let i=0;i<pieces.length;i++){
+      const piece=pieces[i],rest=baseline[i],initial=piece.velocity.clone();
+      assert(piece.velocity.clone().sub(rest.velocity).distanceTo(drift)<1e-8,'every hull section and shard inherits the full ship velocity');
+      for(let step=0;step<50;step++){moving.advanceDebris(piece,.1);stopped.advanceDebris(rest,.1);}
+      assert(piece.object.position.clone().sub(rest.object.position).distanceTo(drift.clone().multiplyScalar(5))<1e-7,'five seconds of drift preserve the original momentum');
+      assert(piece.velocity.distanceTo(initial)<1e-8,'wreckage velocity does not decay');
+      const paused=piece.object.position.clone();moving.advanceDebris(piece,0);assert(piece.object.position.distanceTo(paused)<1e-8);
+    }
+    const movingBlasts=moving.effects.find(effect=>effect.kind==='detonations').centers,stoppedBlasts=stopped.effects.find(effect=>effect.kind==='detonations').centers;
+    movingBlasts.forEach((blast,i)=>assert(blast.position.clone().sub(stoppedBlasts[i].position).distanceTo(drift.clone().multiplyScalar(blast.at))<1e-8,'secondary explosions follow the drifting wreck'));
+  }
+});
 
 test('impact burns wrap engine curvature and remain on their moving hull piece',()=>{
   const c={window:{},console,AbortController};vm.createContext(c);

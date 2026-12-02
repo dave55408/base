@@ -1,5 +1,6 @@
 /* Selected local recordings; loaded after the generated voice manifest. */
 Object.assign(window.BattleVoiceClips, {
+  "captain\nThis will work.": "assets/voices/captain-this-will-work.wav",
   "allison\nScanning": "assets/voices/allison-scanning.mp3",
   "allison\nWeapon's lock lost.": "assets/voices/allison-weapon-lock-lost.mp3",
   "allison\nCollision!": "assets/voices/allison-collision.wav",
@@ -79,6 +80,8 @@ Object.assign(window.BattleVoiceClips, {
 });
 
 // New rendered responses replace synthesized dialogue for either helm role.
+for(const role of ['allison','helm'])window.BattleVoiceClips[role+'\nWeapons are back online']='assets/voices/allison-weapons-back-online.mp3';
+for(const role of ['allison','helm'])window.BattleVoiceClips[role+'\n'+"They're attacking K-7!"]='assets/voices/allison-attacking-k7.mp3';
 for (const [text, file] of [
   ['Direct hit to Yorktown!', 'Direct hit to Yorktown!'],
   ["We've lost the port engine!", "We've lost the port engine!"],

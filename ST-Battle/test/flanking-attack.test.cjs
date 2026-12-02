@@ -6,7 +6,7 @@ function plan(side,heading=0){
   assert(s.commitOrders());return s;
 }
 test('one listed flanking maneuver replaces both curving choices and is used by presets',()=>{
-  const keys=Object.keys(B.maneuvers);assert.equal(keys.length,11);assert(keys.includes('flank'));assert(!keys.includes('port'));assert(!keys.includes('starboard'));
+  const keys=Object.keys(B.maneuvers);assert.equal(keys.length,12);assert(keys.includes('flank'));assert(!keys.includes('port'));assert(!keys.includes('starboard'));
   for(const preset of ['strong','disabling']){const s=new B.Simulation(97);assert(s.applyPlanPreset(preset));assert.equal(s.turn.draftManeuvers[0],'flank');assert(s.planReady());}
 });
 test('flanking picks Yorktowns nearer side but commands Enterprise relative to its own heading',()=>{

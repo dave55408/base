@@ -1,8 +1,8 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),B=require('../engine.js');
 function duel(route='flank'){
-  const s=new B.Simulation(97);s.running=true;s.selectManeuver(route,0);
+  const s=new B.Simulation(97);s.running=true;s.enemyManeuver='engage';s.enemyPersonality='flanker';s.selectManeuver(route,0);
   for(let i=0;i<3;i++)s.updateStep(i,{weapon:'phaser',target:'hull',range:1000,maneuvers:[0]});
-  assert(s.commitOrders());s.turn.navigation.stage='attack';s.events=[];return s;
+  assert(s.commitOrders());s.turn.navigation.stage='attack';s.player.integrity.weapons=s.enemy.integrity.weapons=0;s.events=[];return s;
 }
 function orbit(s,i,range=600){
   const a=i*.05*12*Math.PI/180;
@@ -38,16 +38,15 @@ test('brief turns, straight pursuit, closing range and intentional rams do not t
   }
 });
 
-test('a Direct Assault circling breakaway returns to a fresh Direct Assault without spending orders',()=>{
+test('an announced Direct Assault keeps attacking through circling and cancels an obsolete breakaway',()=>{
   const s=duel('direct'),orders=JSON.stringify(s.turn.orders),routes=JSON.stringify(s.turn.maneuvers),n=s.turn.navigation;
   let aim,mode;s.steerFlight=(ship,point)=>{aim=point;};s.adjustFlightSpeed=(ship,target,point,options)=>{mode=options.mode;};
-  for(let i=0;i<30;i++){orbit(s,i);s.autoHelm(.05);}
-  assert(n.breakaway);assert.equal(n.breakaway.resumeManeuver,'direct');assert.equal(mode,'breakaway');
-  n.flyPastComplete=true;n.flyPast={direction:{x:1,y:0,z:0},elapsed:4};n.breakaway.elapsed=6;
-  orbit(s,31,1000);s.autoHelm(.05);
+  for(let i=0;i<100;i++){orbit(s,i);s.autoHelm(.05);assert.equal(n.breakaway,null);assert.equal(mode,'attack');assert.equal(aim,s.enemy);}
+  n.breakaway={aim:{x:8000,y:0,z:2000},elapsed:0,range:600,resumeManeuver:'direct'};
+  n.resumeDirect=true;orbit(s,101,1000);s.autoHelm(.05);
   assert.equal(n.breakaway,null);assert.equal(n.stage,'attack');assert.equal(s.turn.maneuver,'direct');
-  assert.equal(mode,'attack');assert.equal(aim,s.enemy);assert.equal(n.flyPast,null);assert.equal(n.flyPastComplete,false);
-  assert(n.circleCooldown>0);assert.equal(JSON.stringify(s.turn.orders),orders);assert.equal(JSON.stringify(s.turn.maneuvers),routes);
+  assert.equal(mode,'attack');assert.equal(aim,s.enemy);assert.equal(n.resumeDirect,false);
+  assert.equal(JSON.stringify(s.turn.orders),orders);assert.equal(JSON.stringify(s.turn.maneuvers),routes);
 });
 
 test('pausing does not consume circling detection or breakaway time',()=>{

@@ -2,10 +2,30 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),B=require
 function duel(){const s=new B.Simulation();Object.assign(s.player,{x:3000,y:0,z:0,heading:0});Object.assign(s.enemy,{x:3000,y:0,z:-900,heading:180});return s;}
 function commit(s){assert(s.randomizePlan());s.captainEnabled=true;s.running=true;assert(s.commitOrders());s.updateCaptain();}
 
+test('a selected Quick Pick varies above and below approaches without changing its philosophy',()=>{
+  for(const style of ['timid','disabling','strong','aggressive','berserk']){
+    const s=duel(),pairs=new Set(),maneuvers=new Set(),before=JSON.stringify([s.player,s.enemy]);
+    s.random=()=>{throw new Error('Reviewing a plan must not reroll its maneuvers');};
+    for(let number=1;number<=12;number++){
+      s.turn.number=number;s.turn.phase='planning';assert(s.bestGuessPlan(style));assert(s.planReady());
+      assert.equal(s.turn.bestGuessStyle,style);pairs.add(JSON.stringify(s.turn.draftManeuvers));s.turn.draftManeuvers.forEach(route=>maneuvers.add(route));
+      const plan=JSON.stringify(s.turn);assert(s.bestGuessPlan(style));assert.equal(JSON.stringify(s.turn),plan,'reopening the same planning turn is stable');
+      for(const shot of s.turn.draft)for(const index of shot.maneuvers)assert(!['ram','flee'].includes(s.turn.draftManeuvers[index]),'scheduled shots stay assigned to actual firing maneuvers');
+      if(style==='timid'){assert(s.turn.draftManeuvers.some(route=>['distance','flee'].includes(route)));assert(!s.turn.draftManeuvers.some(route=>['direct','ram'].includes(route)));assert(s.turn.draft.every(shot=>shot.range>=1200));}
+      if(style==='disabling')assert(s.turn.draft.every(shot=>['weapons','sensors','engines','mainEngines'].includes(shot.target)),'disabling keeps its system-targeting priority');
+      if(style==='strong')assert(!s.turn.draftManeuvers.includes('ram'));
+      if(style==='aggressive')assert(!s.turn.draftManeuvers.some(route=>['distance','flee','hide'].includes(route)),'aggressive keeps pressing the attack');
+      if(style==='berserk'){assert.equal(s.turn.draftManeuvers[1],'ram');assert(s.turn.draft.every(shot=>shot.range<=500));}
+    }
+    assert(pairs.size>=5,'each philosophy has real maneuver variety');assert(maneuvers.has('above')&&maneuvers.has('below'),'both vertical attack recordings can be reached');
+    assert.equal(JSON.stringify([s.player,s.enemy]),before,'planning does not move ships or spend resources');
+  }
+});
+
 test('Best Guess ignores randomness and selects safer firing ranges when Enterprise is vulnerable',()=>{
   const s=duel();s.random=()=>{throw new Error('Best Guess must not roll dice');};assert(s.bestGuessPlan());
-  assert.equal(s.turn.draft[0].range,1000);assert.equal(s.turn.draft[1].range,900);assert.equal(s.turn.draft[2].range,650);
-  s.player.hull=45;assert(s.bestGuessPlan());assert.equal(s.turn.draft[1].range,1000);assert.equal(s.turn.draft[2].range,700);
+  assert.equal(s.turn.bestGuessStyle,'strong');assert.deepEqual(s.turn.draft.map(shot=>shot.range),[1000,1200,1400]);
+  s.player.hull=45;assert(s.bestGuessPlan());assert.equal(s.turn.bestGuessStyle,'timid');assert.deepEqual(s.turn.draft.map(shot=>shot.range),[1400,1200,1600]);
 });
 
 test('captain concentrates on a visible breach and launches a finishing torpedo before phasers',()=>{

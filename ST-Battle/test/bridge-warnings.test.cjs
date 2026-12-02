@@ -6,11 +6,11 @@ const hit=arc=>({type:'impact',ship:'Enterprise',arc,amount:15,hullDamage:0});
 test('Allison announces a sustained loss of an acquired weapon lock and drops a stale report',()=>{
   const {sim,warnings}=harness();sim.turn.phase='attack';sim.player.x=sim.enemy.x;sim.player.heading=0;sim.player.pitch=0;
   warnings.update(sim);assert(sim.lock);
-  sim.player.heading=180;sim.time=1;assert(!warnings.update(sim).some(line=>line.text==="Weapon's lock lost."));
+  sim.player.integrity.sensors=0;sim.time=1;assert(!warnings.update(sim).some(line=>line.text==="Weapon's lock lost."));
   sim.time=1.4;const line=warnings.update(sim).find(line=>line.text==="Weapon's lock lost.");assert(line);assert.equal(line.speaker,'allison');assert(line.valid());
   assert(!warnings.update(sim).some(line=>line.text==="Weapon's lock lost."),'do not repeat while lock remains lost');
-  sim.player.heading=0;assert.equal(line.valid(),false);warnings.update(sim);
-  sim.player.heading=180;sim.time=2;warnings.update(sim);sim.player.heading=0;sim.time=2.2;warnings.update(sim);sim.time=3;
+  sim.player.integrity.sensors=100;assert.equal(line.valid(),false);warnings.update(sim);
+  sim.player.integrity.sensors=0;sim.time=2;warnings.update(sim);sim.player.integrity.sensors=100;sim.time=2.2;warnings.update(sim);sim.time=3;
   assert(!warnings.update(sim).some(line=>line.text==="Weapon's lock lost."),'brief lock flicker is ignored');
 });
 
@@ -50,6 +50,25 @@ test('all four offline reports follow actual system outages and become invalid w
     assert(warnings.update(sim).some(line=>line.text===label+' are offline'));
   }
 });
+test('a real weapons outage blocks phasers and torpedoes until the offline warning becomes invalid',()=>{
+  const sim=new B.Simulation(97,{turnBased:false}),warnings=new Warnings();sim.running=true;
+  Object.assign(sim.player,{x:6000,y:0,z:0});Object.assign(sim.enemy,{x:6000,y:0,z:-700});
+  sim.player.systemFailures={weapons:4};const line=warnings.update(sim).find(line=>line.text==='Weapons are offline');assert(line);
+  const ammunition=sim.player.torpedoes,capacitor=sim.player.capacitor;
+  for(const weapon of ['phaser','torpedo']){assert.equal(sim.status(weapon),'WEAPONS OFFLINE');assert.equal(sim.fire(weapon),false);}
+  assert.equal(sim.player.torpedoes,ammunition);assert.equal(sim.player.capacitor,capacitor);
+  sim.time=4.1;assert.equal(line.valid(),false);assert.equal(sim.status('torpedo'),'READY');assert(sim.fire('torpedo'));assert.equal(sim.player.torpedoes,ammunition-1);
+});
+
+test('Allison announces weapons recovery once, including partial repairs that restore firing power',()=>{
+  const {sim,warnings}=harness();assert(!warnings.update(sim).some(line=>line.text==='Weapons are back online'),'healthy startup is quiet');
+  sim.player.integrity.weapons=9;warnings.update(sim);sim.player.integrity.weapons=10;sim.time=1;
+  const line=warnings.update(sim).find(line=>line.text==='Weapons are back online');assert(line);assert.equal(line.speaker,'allison');assert(line.valid());
+  assert(!warnings.update(sim).some(line=>line.text==='Weapons are back online'),'stable recovery is announced once');
+  sim.player.integrity.weapons=0;assert.equal(line.valid(),false,'another outage invalidates an unplayed recovery report');warnings.update(sim);
+  sim.time=20;sim.player.integrity.weapons=100;assert(warnings.update(sim).some(line=>line.text==='Weapons are back online'),'a later outage can have its own recovery report');
+});
+
 test('overall shield collapse and critical hull damage warn without the removed bad-feeling line',()=>{
   const {sim,warnings}=harness();for(const arc of B.arcs)sim.player.shields[arc]=20;
   assert(warnings.update(sim).some(line=>line.text==='Shields at critical level'));

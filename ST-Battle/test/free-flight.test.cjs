@@ -2,6 +2,22 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const B=require('../engine.js');
 
+test('opposite manual helm input reverses heading on the first frame and holds after release',()=>{
+  for(const sign of [-1,1])for(const dt of [1/60,.1]){
+    const s=new B.Simulation();s.startFreeFlight();
+    Object.assign(s.player,{x:50000,y:50000,z:50000,heading:sign<0?359.99:.01,turnRate:sign*30});
+    const before=s.player.heading,keys=sign<0?{right:true}:{left:true};
+    s.tick(dt,keys);
+    assert(s.player.turnRate*sign<0,'the first opposite input starts the requested turn');
+    assert(B.delta(before,s.player.heading)*sign<0,'heading immediately changes in the requested direction across north');
+    const rate=s.player.turnRate,heading=s.player.heading;
+    s.tick(dt);
+    assert.equal(s.player.turnRate,rate,'releasing helm retains the newly selected turn');
+    assert(B.delta(heading,s.player.heading)*sign<0);
+    s.tick(dt,keys);assert(Math.abs(s.player.turnRate)>Math.abs(rate),'holding the same direction still increases its turn rate');
+  }
+});
+
 test('practice phaser beam follows the player bow instead of tracking Yorktown',()=>{
   const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),c={window:{},Battle:B,console,AbortController};
   vm.createContext(c);for(const file of ['vendor/three.js','scene.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),c);

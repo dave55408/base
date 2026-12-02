@@ -42,9 +42,9 @@ test('strong shields absorb fire; a breached shield exposes hull and subsystems'
   e.shields[arc]=0;const reactor=e.reactor;s.damage(e,p,40,'torpedo','sensors');assert.ok(e.hull<100);assert.ok(e.integrity.sensors<100);assert.ok(e.reactor<reactor);
   const output=s.output(e,'sensors');e.reactor=30;assert.ok(s.output(e,'sensors')<output);
 });
-test('weapons enforce firing arcs, capacitor, sensor operation, heat and ammunition',()=>{
+test('weapons enforce capacitor, sensor operation, heat and ammunition',()=>{
   const s=new B.Simulation(97,{turnBased:false});Object.assign(s.enemy,{x:200,y:80,z:-780});s.running=true;assert.equal(s.status('phaser'),'READY');assert.equal(s.fire('phaser'),true);assert.equal(s.status('phaser'),'RECHARGING');
-  s.player.cooldown.phaser=0;s.player.heading=180;assert.equal(s.status('phaser'),'OUTSIDE FIRING ARC');s.player.heading=0;s.player.integrity.sensors=0;assert.equal(s.status('phaser'),'SENSOR LOCK LOST');
+  s.player.cooldown.phaser=0;s.player.heading=180;assert.equal(s.status('phaser'),'READY');s.player.heading=0;s.player.integrity.sensors=0;assert.equal(s.status('phaser'),'SENSOR LOCK LOST');
   s.player.integrity.sensors=100;s.player.capacitor=0;assert.equal(s.status('phaser'),'LOW CAPACITOR');s.player.capacitor=100;s.player.heat=90;assert.equal(s.status('phaser'),'PHASERS OVERHEATED');s.player.torpedoes=0;assert.equal(s.status('torpedo'),'MAGAZINE EMPTY');
 });
 test('a launched photon travels before damaging the facing shield',()=>{

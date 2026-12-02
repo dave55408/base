@@ -1,0 +1,1887 @@
+{
+  "schema": "st-battle.director-session",
+  "version": 1,
+  "startedAt": "2026-12-02T02:06:27.976Z",
+  "units": {
+    "time": "real elapsed seconds; simulationTime recorded separately",
+    "position": "game world units",
+    "velocity": "world units per second; HUD M/S = value × 10",
+    "personality": "0 cautious to 1 reckless",
+    "screenBounds": "NDC: -1 left/bottom, +1 right/top",
+    "zoom": "Three.js optical zoom multiplier"
+  },
+  "retention": {
+    "maxSamples": 7200,
+    "maxManualEvents": 5000,
+    "maxBattleEvents": 5000,
+    "sampleIntervalSeconds": 1
+  },
+  "feeds": [
+    "Camera A",
+    "Camera B",
+    "Camera C",
+    "Yorktown POV",
+    "Enterprise chase",
+    "Enterprise rear quarter"
+  ],
+  "samples": [
+    {
+      "at": 2.2942999999970204,
+      "secondsSinceManualAction": null,
+      "state": {
+        "simulationTime": 0.11010000000000036,
+        "turn": 1,
+        "running": false,
+        "freeFlight": false,
+        "context": {
+          "turnPhase": "closing",
+          "enterpriseManeuver": null,
+          "yorktownPhilosophy": "hunter",
+          "stationHull": 100
+        },
+        "viewport": {
+          "width": 1736,
+          "height": 961,
+          "aspect": 2.651291512915129
+        },
+        "ships": [
+          {
+            "name": "Enterprise",
+            "position": {
+              "x": 3103.0984511117326,
+              "y": 136.45595592995258,
+              "z": 881.2075834165255
+            },
+            "speedWorldUnitsPerSecond": 15.273863360000002,
+            "hull": 100,
+            "heading": 339.4784832252494,
+            "pitch": -3.0196385021345797,
+            "bank": -0.0006689133673515152,
+            "maneuver": null,
+            "screenCenter": {
+              "x": -0.19901199472600173,
+              "y": 0.19758831614954778,
+              "z": 0.9957667237183534
+            },
+            "screenHullBounds": {
+              "left": -0.386771482336683,
+              "right": -0.015145724664322983,
+              "bottom": -0.001003397169228321,
+              "top": 0.41170968173504824,
+              "allInFront": true
+            }
+          },
+          {
+            "name": "Yorktown",
+            "position": {
+              "x": 1666.852045771244,
+              "y": -107.06205163233997,
+              "z": -3487.001546903814
+            },
+            "speedWorldUnitsPerSecond": 15.273863360000002,
+            "hull": 100,
+            "heading": 177.66386005843447,
+            "pitch": 3.0196385021345797,
+            "bank": 0.0006689133673515152,
+            "screenCenter": {
+              "x": -0.17081354486232012,
+              "y": 0.4394573080938127,
+              "z": 0.9998087591915109
+            },
+            "screenHullBounds": {
+              "left": -0.17996658829432427,
+              "right": -0.16179700276141262,
+              "bottom": 0.43695421228157727,
+              "top": 0.44936876717556273,
+              "allInFront": true
+            }
+          }
+        ],
+        "cameras": [
+          {
+            "id": "Camera A",
+            "position": {
+              "x": 3184.591451852125,
+              "y": 193.81788032966887,
+              "z": 1098.735743569384
+            },
+            "gaze": {
+              "x": -0.315122602985056,
+              "y": -0.06501710758652858,
+              "z": -0.946821271840153
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 200,
+            "speedLimitWorldUnitsPerSecond": 1200,
+            "personality": 0,
+            "personalityMode": "fixed cautious",
+            "zoom": 1,
+            "focus": "pair"
+          },
+          {
+            "id": "Camera B",
+            "position": {
+              "x": 3703.3623831414834,
+              "y": 381.70042257540047,
+              "z": 1264.0140159982673
+            },
+            "gaze": {
+              "x": -0.8021584523782663,
+              "y": -0.3065215065298881,
+              "z": -0.5124318328448696
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 75,
+            "speedLimitWorldUnitsPerSecond": 225,
+            "personality": 1,
+            "personalityMode": "automatic",
+            "zoom": 1,
+            "focus": "Enterprise"
+          },
+          {
+            "id": "Camera C",
+            "position": {
+              "x": 2081.816875459145,
+              "y": 79.19891815793294,
+              "z": -4089.447277505691
+            },
+            "gaze": {
+              "x": -0.5520729392194458,
+              "y": -0.23123064767318682,
+              "z": 0.8010916660147208
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 75,
+            "speedLimitWorldUnitsPerSecond": 225,
+            "personality": 1,
+            "personalityMode": "automatic",
+            "zoom": 1,
+            "focus": "Yorktown"
+          }
+        ],
+        "director": {
+          "feed": "Camera A",
+          "feedIndex": 0,
+          "selectionMode": "automatic",
+          "forced": false,
+          "zoom": 1,
+          "fieldOfViewDegrees": 46,
+          "manualZoom": null,
+          "pan": null,
+          "explicitCrop": false,
+          "position": {
+            "x": 3184.591451852125,
+            "y": 193.81788032966887,
+            "z": 1098.735743569384
+          },
+          "quaternion": {
+            "x": -0.032106971986378144,
+            "y": 0.15987028000785358,
+            "z": 0.005202655618458637,
+            "w": 0.9866020313655309
+          },
+          "projection": [
+            0.7356999117594422,
+            0,
+            0,
+            0,
+            0,
+            1.329495281138173,
+            0,
+            0,
+            0.17203855369002174,
+            -0.4356627348873372,
+            -1.0000153847337288,
+            -1,
+            0,
+            0,
+            -1.0000076923668644,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "at": 3.3584000000059606,
+      "secondsSinceManualAction": 0.14700000000000024,
+      "state": {
+        "simulationTime": 0.11010000000000036,
+        "turn": 1,
+        "running": false,
+        "freeFlight": false,
+        "context": {
+          "turnPhase": "closing",
+          "enterpriseManeuver": null,
+          "yorktownPhilosophy": "hunter",
+          "stationHull": 100
+        },
+        "viewport": {
+          "width": 1736,
+          "height": 961,
+          "aspect": 2.651291512915129
+        },
+        "ships": [
+          {
+            "name": "Enterprise",
+            "position": {
+              "x": 3103.0984511117326,
+              "y": 136.45595592995258,
+              "z": 881.2075834165255
+            },
+            "speedWorldUnitsPerSecond": 15.273863360000002,
+            "hull": 100,
+            "heading": 339.4784832252494,
+            "pitch": -3.0196385021345797,
+            "bank": -0.0006689133673515152,
+            "maneuver": null,
+            "screenCenter": {
+              "x": -0.19901199472600173,
+              "y": 0.19758831614954778,
+              "z": 0.9957667237183534
+            },
+            "screenHullBounds": {
+              "left": -0.386771482336683,
+              "right": -0.015145724664322983,
+              "bottom": -0.001003397169228321,
+              "top": 0.41170968173504824,
+              "allInFront": true
+            }
+          },
+          {
+            "name": "Yorktown",
+            "position": {
+              "x": 1666.852045771244,
+              "y": -107.06205163233997,
+              "z": -3487.001546903814
+            },
+            "speedWorldUnitsPerSecond": 15.273863360000002,
+            "hull": 100,
+            "heading": 177.66386005843447,
+            "pitch": 3.0196385021345797,
+            "bank": 0.0006689133673515152,
+            "screenCenter": {
+              "x": -0.17081354486232012,
+              "y": 0.4394573080938127,
+              "z": 0.9998087591915109
+            },
+            "screenHullBounds": {
+              "left": -0.17996658829432427,
+              "right": -0.16179700276141262,
+              "bottom": 0.43695421228157727,
+              "top": 0.44936876717556273,
+              "allInFront": true
+            }
+          }
+        ],
+        "cameras": [
+          {
+            "id": "Camera A",
+            "position": {
+              "x": 3184.591451852125,
+              "y": 193.81788032966887,
+              "z": 1098.735743569384
+            },
+            "gaze": {
+              "x": -0.315122602985056,
+              "y": -0.06501710758652858,
+              "z": -0.946821271840153
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 200,
+            "speedLimitWorldUnitsPerSecond": 1200,
+            "personality": 0,
+            "personalityMode": "fixed cautious",
+            "zoom": 1,
+            "focus": "pair"
+          },
+          {
+            "id": "Camera B",
+            "position": {
+              "x": 3703.3623831414834,
+              "y": 381.70042257540047,
+              "z": 1264.0140159982673
+            },
+            "gaze": {
+              "x": -0.8021584523782663,
+              "y": -0.3065215065298881,
+              "z": -0.5124318328448696
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 75,
+            "speedLimitWorldUnitsPerSecond": 225,
+            "personality": 1,
+            "personalityMode": "automatic",
+            "zoom": 1.1274968515793757,
+            "focus": "Enterprise"
+          },
+          {
+            "id": "Camera C",
+            "position": {
+              "x": 2081.816875459145,
+              "y": 79.19891815793294,
+              "z": -4089.447277505691
+            },
+            "gaze": {
+              "x": -0.5520729392194458,
+              "y": -0.23123064767318682,
+              "z": 0.8010916660147208
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 75,
+            "speedLimitWorldUnitsPerSecond": 225,
+            "personality": 1,
+            "personalityMode": "automatic",
+            "zoom": 1,
+            "focus": "Yorktown"
+          }
+        ],
+        "director": {
+          "feed": "Camera A",
+          "feedIndex": 0,
+          "selectionMode": "manual",
+          "forced": true,
+          "zoom": 1,
+          "fieldOfViewDegrees": 46,
+          "manualZoom": null,
+          "pan": null,
+          "explicitCrop": false,
+          "position": {
+            "x": 3184.591451852125,
+            "y": 193.81788032966887,
+            "z": 1098.735743569384
+          },
+          "quaternion": {
+            "x": -0.032106971986378144,
+            "y": 0.15987028000785358,
+            "z": 0.005202655618458637,
+            "w": 0.9866020313655309
+          },
+          "projection": [
+            0.7356999117594422,
+            0,
+            0,
+            0,
+            0,
+            1.329495281138173,
+            0,
+            0,
+            0.17203855369002174,
+            -0.4356627348873372,
+            -1.0000153847337288,
+            -1,
+            0,
+            0,
+            -1.0000076923668644,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "at": 4.3605,
+      "secondsSinceManualAction": 0.8405999999940392,
+      "state": {
+        "simulationTime": 0.11010000000000036,
+        "turn": 1,
+        "running": false,
+        "freeFlight": false,
+        "context": {
+          "turnPhase": "closing",
+          "enterpriseManeuver": null,
+          "yorktownPhilosophy": "hunter",
+          "stationHull": 100
+        },
+        "viewport": {
+          "width": 1736,
+          "height": 961,
+          "aspect": 2.651291512915129
+        },
+        "ships": [
+          {
+            "name": "Enterprise",
+            "position": {
+              "x": 3103.0984511117326,
+              "y": 136.45595592995258,
+              "z": 881.2075834165255
+            },
+            "speedWorldUnitsPerSecond": 15.273863360000002,
+            "hull": 100,
+            "heading": 339.4784832252494,
+            "pitch": -3.0196385021345797,
+            "bank": -0.0006689133673515152,
+            "maneuver": null,
+            "screenCenter": {
+              "x": -0.19901199472600173,
+              "y": 0.19758831614954778,
+              "z": 0.9957667237183534
+            },
+            "screenHullBounds": {
+              "left": -0.386771482336683,
+              "right": -0.015145724664322983,
+              "bottom": -0.001003397169228321,
+              "top": 0.41170968173504824,
+              "allInFront": true
+            }
+          },
+          {
+            "name": "Yorktown",
+            "position": {
+              "x": 1666.852045771244,
+              "y": -107.06205163233997,
+              "z": -3487.001546903814
+            },
+            "speedWorldUnitsPerSecond": 15.273863360000002,
+            "hull": 100,
+            "heading": 177.66386005843447,
+            "pitch": 3.0196385021345797,
+            "bank": 0.0006689133673515152,
+            "screenCenter": {
+              "x": -0.17081354486232012,
+              "y": 0.4394573080938127,
+              "z": 0.9998087591915109
+            },
+            "screenHullBounds": {
+              "left": -0.17996658829432427,
+              "right": -0.16179700276141262,
+              "bottom": 0.43695421228157727,
+              "top": 0.44936876717556273,
+              "allInFront": true
+            }
+          }
+        ],
+        "cameras": [
+          {
+            "id": "Camera A",
+            "position": {
+              "x": 3184.591451852125,
+              "y": 193.81788032966887,
+              "z": 1098.735743569384
+            },
+            "gaze": {
+              "x": -0.315122602985056,
+              "y": -0.06501710758652858,
+              "z": -0.946821271840153
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 200,
+            "speedLimitWorldUnitsPerSecond": 1200,
+            "personality": 0,
+            "personalityMode": "fixed cautious",
+            "zoom": 1,
+            "focus": "pair"
+          },
+          {
+            "id": "Camera B",
+            "position": {
+              "x": 3703.3623831414834,
+              "y": 381.70042257540047,
+              "z": 1264.0140159982673
+            },
+            "gaze": {
+              "x": -0.8021584523782663,
+              "y": -0.3065215065298881,
+              "z": -0.5124318328448696
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 65,
+            "speedLimitWorldUnitsPerSecond": 195,
+            "personality": 1,
+            "personalityMode": "automatic",
+            "zoom": 1.1274968515793757,
+            "focus": "Enterprise"
+          },
+          {
+            "id": "Camera C",
+            "position": {
+              "x": 2081.816875459145,
+              "y": 79.19891815793294,
+              "z": -4089.447277505691
+            },
+            "gaze": {
+              "x": -0.5520729392194458,
+              "y": -0.23123064767318682,
+              "z": 0.8010916660147208
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 75,
+            "speedLimitWorldUnitsPerSecond": 225,
+            "personality": 0.85,
+            "personalityMode": "manual",
+            "zoom": 1,
+            "focus": "Yorktown"
+          }
+        ],
+        "director": {
+          "feed": "Camera A",
+          "feedIndex": 0,
+          "selectionMode": "manual",
+          "forced": true,
+          "zoom": 1,
+          "fieldOfViewDegrees": 46,
+          "manualZoom": null,
+          "pan": null,
+          "explicitCrop": false,
+          "position": {
+            "x": 3184.591451852125,
+            "y": 193.81788032966887,
+            "z": 1098.735743569384
+          },
+          "quaternion": {
+            "x": -0.032106971986378144,
+            "y": 0.15987028000785358,
+            "z": 0.005202655618458637,
+            "w": 0.9866020313655309
+          },
+          "projection": [
+            0.7356999117594422,
+            0,
+            0,
+            0,
+            0,
+            1.329495281138173,
+            0,
+            0,
+            0.17203855369002174,
+            -0.4356627348873372,
+            -1.0000153847337288,
+            -1,
+            0,
+            0,
+            -1.0000076923668644,
+            0
+          ]
+        }
+      }
+    }
+  ],
+  "events": [
+    {
+      "at": 2.9237000000029805,
+      "action": "select-camera",
+      "detail": {
+        "arguments": [
+          1,
+          {
+            "override": true
+          }
+        ]
+      },
+      "state": {
+        "simulationTime": 0.11010000000000036,
+        "turn": 1,
+        "running": false,
+        "freeFlight": false,
+        "context": {
+          "turnPhase": "closing",
+          "enterpriseManeuver": null,
+          "yorktownPhilosophy": "hunter",
+          "stationHull": 100
+        },
+        "viewport": {
+          "width": 1736,
+          "height": 961,
+          "aspect": 2.651291512915129
+        },
+        "ships": [
+          {
+            "name": "Enterprise",
+            "position": {
+              "x": 3103.0984511117326,
+              "y": 136.45595592995258,
+              "z": 881.2075834165255
+            },
+            "speedWorldUnitsPerSecond": 15.273863360000002,
+            "hull": 100,
+            "heading": 339.4784832252494,
+            "pitch": -3.0196385021345797,
+            "bank": -0.0006689133673515152,
+            "maneuver": null,
+            "screenCenter": {
+              "x": -0.17257542098623813,
+              "y": 0.4087940871911409,
+              "z": 0.9986870740105004
+            },
+            "screenHullBounds": {
+              "left": -0.25394981962833046,
+              "right": -0.09775628203274658,
+              "bottom": 0.34591190745328404,
+              "top": 0.5022818577225059,
+              "allInFront": true
+            }
+          },
+          {
+            "name": "Yorktown",
+            "position": {
+              "x": 1666.852045771244,
+              "y": -107.06205163233997,
+              "z": -3487.001546903814
+            },
+            "speedWorldUnitsPerSecond": 15.273863360000002,
+            "hull": 100,
+            "heading": 177.66386005843447,
+            "pitch": 3.0196385021345797,
+            "bank": 0.0006689133673515152,
+            "screenCenter": {
+              "x": 0.3350770448442568,
+              "y": 0.7019432739955942,
+              "z": 0.9997783032648616
+            },
+            "screenHullBounds": {
+              "left": 0.3212079098199453,
+              "right": 0.35010923353343487,
+              "bottom": 0.6979087580946688,
+              "top": 0.714600216170802,
+              "allInFront": true
+            }
+          }
+        ],
+        "cameras": [
+          {
+            "id": "Camera A",
+            "position": {
+              "x": 3184.591451852125,
+              "y": 193.81788032966887,
+              "z": 1098.735743569384
+            },
+            "gaze": {
+              "x": -0.315122602985056,
+              "y": -0.06501710758652858,
+              "z": -0.946821271840153
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 200,
+            "speedLimitWorldUnitsPerSecond": 1200,
+            "personality": 0,
+            "personalityMode": "fixed cautious",
+            "zoom": 1,
+            "focus": "pair"
+          },
+          {
+            "id": "Camera B",
+            "position": {
+              "x": 3703.3623831414834,
+              "y": 381.70042257540047,
+              "z": 1264.0140159982673
+            },
+            "gaze": {
+              "x": -0.8021584523782663,
+              "y": -0.3065215065298881,
+              "z": -0.5124318328448696
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 75,
+            "speedLimitWorldUnitsPerSecond": 225,
+            "personality": 1,
+            "personalityMode": "automatic",
+            "zoom": 1,
+            "focus": "Enterprise"
+          },
+          {
+            "id": "Camera C",
+            "position": {
+              "x": 2081.816875459145,
+              "y": 79.19891815793294,
+              "z": -4089.447277505691
+            },
+            "gaze": {
+              "x": -0.5520729392194458,
+              "y": -0.23123064767318682,
+              "z": 0.8010916660147208
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 75,
+            "speedLimitWorldUnitsPerSecond": 225,
+            "personality": 1,
+            "personalityMode": "automatic",
+            "zoom": 1,
+            "focus": "Yorktown"
+          }
+        ],
+        "director": {
+          "feed": "Camera B",
+          "feedIndex": 1,
+          "selectionMode": "manual",
+          "forced": true,
+          "zoom": 1,
+          "fieldOfViewDegrees": 46,
+          "manualZoom": null,
+          "pan": null,
+          "explicitCrop": false,
+          "position": {
+            "x": 3703.3623831414834,
+            "y": 381.70042257540047,
+            "z": 1264.0140159982673
+          },
+          "quaternion": {
+            "x": -0.13606085384726072,
+            "y": 0.4746277779775637,
+            "z": 0.07453574708799471,
+            "w": 0.8664065667043788
+          },
+          "projection": [
+            0.7356999117594422,
+            0,
+            0,
+            0,
+            0,
+            1.329495281138173,
+            0,
+            0,
+            0.17203855369002174,
+            -0.4356627348873372,
+            -1.0000153847337288,
+            -1,
+            0,
+            0,
+            -1.0000076923668644,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "at": 3.066400000005961,
+      "action": "zoom",
+      "detail": {
+        "arguments": [
+          1
+        ]
+      },
+      "state": {
+        "simulationTime": 0.11010000000000036,
+        "turn": 1,
+        "running": false,
+        "freeFlight": false,
+        "context": {
+          "turnPhase": "closing",
+          "enterpriseManeuver": null,
+          "yorktownPhilosophy": "hunter",
+          "stationHull": 100
+        },
+        "viewport": {
+          "width": 1736,
+          "height": 961,
+          "aspect": 2.651291512915129
+        },
+        "ships": [
+          {
+            "name": "Enterprise",
+            "position": {
+              "x": 3103.0984511117326,
+              "y": 136.45595592995258,
+              "z": 881.2075834165255
+            },
+            "speedWorldUnitsPerSecond": 15.273863360000002,
+            "hull": 100,
+            "heading": 339.4784832252494,
+            "pitch": -3.0196385021345797,
+            "bank": -0.0006689133673515152,
+            "maneuver": null,
+            "screenCenter": {
+              "x": -0.1945782438219821,
+              "y": 0.4609140462524537,
+              "z": 0.9986870740105004
+            },
+            "screenHullBounds": {
+              "left": -0.28632762209010626,
+              "right": -0.11021990021404056,
+              "bottom": 0.39001458657757165,
+              "top": 0.5663212131877428,
+              "allInFront": true
+            }
+          },
+          {
+            "name": "Yorktown",
+            "position": {
+              "x": 1666.852045771244,
+              "y": -107.06205163233997,
+              "z": -3487.001546903814
+            },
+            "speedWorldUnitsPerSecond": 15.273863360000002,
+            "hull": 100,
+            "heading": 177.66386005843447,
+            "pitch": 3.0196385021345797,
+            "bank": 0.0006689133673515152,
+            "screenCenter": {
+              "x": 0.3777983130984076,
+              "y": 0.7914388314175291,
+              "z": 0.9997783032648616
+            },
+            "screenHullBounds": {
+              "left": 0.36216090702436715,
+              "right": 0.39474705851780295,
+              "bottom": 0.7868899274415886,
+              "top": 0.8057094938706981,
+              "allInFront": true
+            }
+          }
+        ],
+        "cameras": [
+          {
+            "id": "Camera A",
+            "position": {
+              "x": 3184.591451852125,
+              "y": 193.81788032966887,
+              "z": 1098.735743569384
+            },
+            "gaze": {
+              "x": -0.315122602985056,
+              "y": -0.06501710758652858,
+              "z": -0.946821271840153
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 200,
+            "speedLimitWorldUnitsPerSecond": 1200,
+            "personality": 0,
+            "personalityMode": "fixed cautious",
+            "zoom": 1,
+            "focus": "pair"
+          },
+          {
+            "id": "Camera B",
+            "position": {
+              "x": 3703.3623831414834,
+              "y": 381.70042257540047,
+              "z": 1264.0140159982673
+            },
+            "gaze": {
+              "x": -0.8021584523782663,
+              "y": -0.3065215065298881,
+              "z": -0.5124318328448696
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 75,
+            "speedLimitWorldUnitsPerSecond": 225,
+            "personality": 1,
+            "personalityMode": "automatic",
+            "zoom": 1.1274968515793757,
+            "focus": "Enterprise"
+          },
+          {
+            "id": "Camera C",
+            "position": {
+              "x": 2081.816875459145,
+              "y": 79.19891815793294,
+              "z": -4089.447277505691
+            },
+            "gaze": {
+              "x": -0.5520729392194458,
+              "y": -0.23123064767318682,
+              "z": 0.8010916660147208
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 75,
+            "speedLimitWorldUnitsPerSecond": 225,
+            "personality": 1,
+            "personalityMode": "automatic",
+            "zoom": 1,
+            "focus": "Yorktown"
+          }
+        ],
+        "director": {
+          "feed": "Camera B",
+          "feedIndex": 1,
+          "selectionMode": "manual",
+          "forced": true,
+          "zoom": 1.1274968515793757,
+          "fieldOfViewDegrees": 46,
+          "manualZoom": 1.1274968515793757,
+          "pan": {
+            "x": 0.021934373945760487,
+            "y": -0.05554562704877317,
+            "zoom": 1.1274968515793757
+          },
+          "explicitCrop": false,
+          "position": {
+            "x": 3703.3623831414834,
+            "y": 381.70042257540047,
+            "z": 1264.0140159982673
+          },
+          "quaternion": {
+            "x": -0.13606085384726072,
+            "y": 0.4746277779775637,
+            "z": 0.07453574708799471,
+            "w": 0.8664065667043788
+          },
+          "projection": [
+            0.8294993342159956,
+            0,
+            0,
+            0,
+            0,
+            1.499001743672927,
+            0,
+            0,
+            0.19397292763578222,
+            -0.4912083619361104,
+            -1.0000153847337288,
+            -1,
+            0,
+            0,
+            -1.0000076923668644,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "at": 3.127600000008941,
+      "action": "select-camera",
+      "detail": {
+        "arguments": [
+          2,
+          {
+            "override": true
+          }
+        ]
+      },
+      "state": {
+        "simulationTime": 0.11010000000000036,
+        "turn": 1,
+        "running": false,
+        "freeFlight": false,
+        "context": {
+          "turnPhase": "closing",
+          "enterpriseManeuver": null,
+          "yorktownPhilosophy": "hunter",
+          "stationHull": 100
+        },
+        "viewport": {
+          "width": 1736,
+          "height": 961,
+          "aspect": 2.651291512915129
+        },
+        "ships": [
+          {
+            "name": "Enterprise",
+            "position": {
+              "x": 3103.0984511117326,
+              "y": 136.45595592995258,
+              "z": 881.2075834165255
+            },
+            "speedWorldUnitsPerSecond": 15.273863360000002,
+            "hull": 100,
+            "heading": 339.4784832252494,
+            "pitch": -3.0196385021345797,
+            "bank": -0.0006689133673515152,
+            "maneuver": null,
+            "screenCenter": {
+              "x": -0.9631925926036038,
+              "y": 0.774626007254838,
+              "z": 0.9997216871165118
+            },
+            "screenHullBounds": {
+              "left": -0.9811583234489255,
+              "right": -0.9466444833291258,
+              "bottom": 0.7699488846682411,
+              "top": 0.7904707276033655,
+              "allInFront": true
+            }
+          },
+          {
+            "name": "Yorktown",
+            "position": {
+              "x": 1666.852045771244,
+              "y": -107.06205163233997,
+              "z": -3487.001546903814
+            },
+            "speedWorldUnitsPerSecond": 15.273863360000002,
+            "hull": 100,
+            "heading": 177.66386005843447,
+            "pitch": 3.0196385021345797,
+            "bank": 0.0006689133673515152,
+            "screenCenter": {
+              "x": -0.17220799014230775,
+              "y": 0.4144181480012197,
+              "z": 0.9986904752559994
+            },
+            "screenHullBounds": {
+              "left": -0.24502839804335616,
+              "right": -0.08901966914164823,
+              "bottom": 0.3495437153701227,
+              "top": 0.5094739288564754,
+              "allInFront": true
+            }
+          }
+        ],
+        "cameras": [
+          {
+            "id": "Camera A",
+            "position": {
+              "x": 3184.591451852125,
+              "y": 193.81788032966887,
+              "z": 1098.735743569384
+            },
+            "gaze": {
+              "x": -0.315122602985056,
+              "y": -0.06501710758652858,
+              "z": -0.946821271840153
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 200,
+            "speedLimitWorldUnitsPerSecond": 1200,
+            "personality": 0,
+            "personalityMode": "fixed cautious",
+            "zoom": 1,
+            "focus": "pair"
+          },
+          {
+            "id": "Camera B",
+            "position": {
+              "x": 3703.3623831414834,
+              "y": 381.70042257540047,
+              "z": 1264.0140159982673
+            },
+            "gaze": {
+              "x": -0.8021584523782663,
+              "y": -0.3065215065298881,
+              "z": -0.5124318328448696
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 75,
+            "speedLimitWorldUnitsPerSecond": 225,
+            "personality": 1,
+            "personalityMode": "automatic",
+            "zoom": 1.1274968515793757,
+            "focus": "Enterprise"
+          },
+          {
+            "id": "Camera C",
+            "position": {
+              "x": 2081.816875459145,
+              "y": 79.19891815793294,
+              "z": -4089.447277505691
+            },
+            "gaze": {
+              "x": -0.5520729392194458,
+              "y": -0.23123064767318682,
+              "z": 0.8010916660147208
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 75,
+            "speedLimitWorldUnitsPerSecond": 225,
+            "personality": 1,
+            "personalityMode": "automatic",
+            "zoom": 1,
+            "focus": "Yorktown"
+          }
+        ],
+        "director": {
+          "feed": "Camera C",
+          "feedIndex": 2,
+          "selectionMode": "manual",
+          "forced": true,
+          "zoom": 1,
+          "fieldOfViewDegrees": 46,
+          "manualZoom": null,
+          "pan": null,
+          "explicitCrop": false,
+          "position": {
+            "x": 2081.816875459145,
+            "y": 79.19891815793294,
+            "z": -4089.447277505691
+          },
+          "quaternion": {
+            "x": -0.03458994789830033,
+            "y": 0.9483403231497399,
+            "z": 0.11114879753777912,
+            "w": 0.29512728067487326
+          },
+          "projection": [
+            0.7356999117594422,
+            0,
+            0,
+            0,
+            0,
+            1.329495281138173,
+            0,
+            0,
+            0.17203855369002174,
+            -0.4356627348873372,
+            -1.0000153847337288,
+            -1,
+            0,
+            0,
+            -1.0000076923668644,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "at": 3.2114000000059604,
+      "action": "select-camera",
+      "detail": {
+        "arguments": [
+          0,
+          {
+            "override": true
+          }
+        ]
+      },
+      "state": {
+        "simulationTime": 0.11010000000000036,
+        "turn": 1,
+        "running": false,
+        "freeFlight": false,
+        "context": {
+          "turnPhase": "closing",
+          "enterpriseManeuver": null,
+          "yorktownPhilosophy": "hunter",
+          "stationHull": 100
+        },
+        "viewport": {
+          "width": 1736,
+          "height": 961,
+          "aspect": 2.651291512915129
+        },
+        "ships": [
+          {
+            "name": "Enterprise",
+            "position": {
+              "x": 3103.0984511117326,
+              "y": 136.45595592995258,
+              "z": 881.2075834165255
+            },
+            "speedWorldUnitsPerSecond": 15.273863360000002,
+            "hull": 100,
+            "heading": 339.4784832252494,
+            "pitch": -3.0196385021345797,
+            "bank": -0.0006689133673515152,
+            "maneuver": null,
+            "screenCenter": {
+              "x": -0.19901199472600173,
+              "y": 0.19758831614954778,
+              "z": 0.9957667237183534
+            },
+            "screenHullBounds": {
+              "left": -0.386771482336683,
+              "right": -0.015145724664322983,
+              "bottom": -0.001003397169228321,
+              "top": 0.41170968173504824,
+              "allInFront": true
+            }
+          },
+          {
+            "name": "Yorktown",
+            "position": {
+              "x": 1666.852045771244,
+              "y": -107.06205163233997,
+              "z": -3487.001546903814
+            },
+            "speedWorldUnitsPerSecond": 15.273863360000002,
+            "hull": 100,
+            "heading": 177.66386005843447,
+            "pitch": 3.0196385021345797,
+            "bank": 0.0006689133673515152,
+            "screenCenter": {
+              "x": -0.17081354486232012,
+              "y": 0.4394573080938127,
+              "z": 0.9998087591915109
+            },
+            "screenHullBounds": {
+              "left": -0.17996658829432427,
+              "right": -0.16179700276141262,
+              "bottom": 0.43695421228157727,
+              "top": 0.44936876717556273,
+              "allInFront": true
+            }
+          }
+        ],
+        "cameras": [
+          {
+            "id": "Camera A",
+            "position": {
+              "x": 3184.591451852125,
+              "y": 193.81788032966887,
+              "z": 1098.735743569384
+            },
+            "gaze": {
+              "x": -0.315122602985056,
+              "y": -0.06501710758652858,
+              "z": -0.946821271840153
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 200,
+            "speedLimitWorldUnitsPerSecond": 1200,
+            "personality": 0,
+            "personalityMode": "fixed cautious",
+            "zoom": 1,
+            "focus": "pair"
+          },
+          {
+            "id": "Camera B",
+            "position": {
+              "x": 3703.3623831414834,
+              "y": 381.70042257540047,
+              "z": 1264.0140159982673
+            },
+            "gaze": {
+              "x": -0.8021584523782663,
+              "y": -0.3065215065298881,
+              "z": -0.5124318328448696
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 75,
+            "speedLimitWorldUnitsPerSecond": 225,
+            "personality": 1,
+            "personalityMode": "automatic",
+            "zoom": 1.1274968515793757,
+            "focus": "Enterprise"
+          },
+          {
+            "id": "Camera C",
+            "position": {
+              "x": 2081.816875459145,
+              "y": 79.19891815793294,
+              "z": -4089.447277505691
+            },
+            "gaze": {
+              "x": -0.5520729392194458,
+              "y": -0.23123064767318682,
+              "z": 0.8010916660147208
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 75,
+            "speedLimitWorldUnitsPerSecond": 225,
+            "personality": 1,
+            "personalityMode": "automatic",
+            "zoom": 1,
+            "focus": "Yorktown"
+          }
+        ],
+        "director": {
+          "feed": "Camera A",
+          "feedIndex": 0,
+          "selectionMode": "manual",
+          "forced": true,
+          "zoom": 1,
+          "fieldOfViewDegrees": 46,
+          "manualZoom": null,
+          "pan": null,
+          "explicitCrop": false,
+          "position": {
+            "x": 3184.591451852125,
+            "y": 193.81788032966887,
+            "z": 1098.735743569384
+          },
+          "quaternion": {
+            "x": -0.032106971986378144,
+            "y": 0.15987028000785358,
+            "z": 0.005202655618458637,
+            "w": 0.9866020313655309
+          },
+          "projection": [
+            0.7356999117594422,
+            0,
+            0,
+            0,
+            0,
+            1.329495281138173,
+            0,
+            0,
+            0.17203855369002174,
+            -0.4356627348873372,
+            -1.0000153847337288,
+            -1,
+            0,
+            0,
+            -1.0000076923668644,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "at": 3.440900000005961,
+      "action": "personality-setting",
+      "detail": {
+        "camera": 2,
+        "value": 0.85,
+        "mode": "manual"
+      },
+      "state": {
+        "simulationTime": 0.11010000000000036,
+        "turn": 1,
+        "running": false,
+        "freeFlight": false,
+        "context": {
+          "turnPhase": "closing",
+          "enterpriseManeuver": null,
+          "yorktownPhilosophy": "hunter",
+          "stationHull": 100
+        },
+        "viewport": {
+          "width": 1736,
+          "height": 961,
+          "aspect": 2.651291512915129
+        },
+        "ships": [
+          {
+            "name": "Enterprise",
+            "position": {
+              "x": 3103.0984511117326,
+              "y": 136.45595592995258,
+              "z": 881.2075834165255
+            },
+            "speedWorldUnitsPerSecond": 15.273863360000002,
+            "hull": 100,
+            "heading": 339.4784832252494,
+            "pitch": -3.0196385021345797,
+            "bank": -0.0006689133673515152,
+            "maneuver": null,
+            "screenCenter": {
+              "x": -0.19901199472600173,
+              "y": 0.19758831614954778,
+              "z": 0.9957667237183534
+            },
+            "screenHullBounds": {
+              "left": -0.386771482336683,
+              "right": -0.015145724664322983,
+              "bottom": -0.001003397169228321,
+              "top": 0.41170968173504824,
+              "allInFront": true
+            }
+          },
+          {
+            "name": "Yorktown",
+            "position": {
+              "x": 1666.852045771244,
+              "y": -107.06205163233997,
+              "z": -3487.001546903814
+            },
+            "speedWorldUnitsPerSecond": 15.273863360000002,
+            "hull": 100,
+            "heading": 177.66386005843447,
+            "pitch": 3.0196385021345797,
+            "bank": 0.0006689133673515152,
+            "screenCenter": {
+              "x": -0.17081354486232012,
+              "y": 0.4394573080938127,
+              "z": 0.9998087591915109
+            },
+            "screenHullBounds": {
+              "left": -0.17996658829432427,
+              "right": -0.16179700276141262,
+              "bottom": 0.43695421228157727,
+              "top": 0.44936876717556273,
+              "allInFront": true
+            }
+          }
+        ],
+        "cameras": [
+          {
+            "id": "Camera A",
+            "position": {
+              "x": 3184.591451852125,
+              "y": 193.81788032966887,
+              "z": 1098.735743569384
+            },
+            "gaze": {
+              "x": -0.315122602985056,
+              "y": -0.06501710758652858,
+              "z": -0.946821271840153
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 200,
+            "speedLimitWorldUnitsPerSecond": 1200,
+            "personality": 0,
+            "personalityMode": "fixed cautious",
+            "zoom": 1,
+            "focus": "pair"
+          },
+          {
+            "id": "Camera B",
+            "position": {
+              "x": 3703.3623831414834,
+              "y": 381.70042257540047,
+              "z": 1264.0140159982673
+            },
+            "gaze": {
+              "x": -0.8021584523782663,
+              "y": -0.3065215065298881,
+              "z": -0.5124318328448696
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 75,
+            "speedLimitWorldUnitsPerSecond": 225,
+            "personality": 1,
+            "personalityMode": "automatic",
+            "zoom": 1.1274968515793757,
+            "focus": "Enterprise"
+          },
+          {
+            "id": "Camera C",
+            "position": {
+              "x": 2081.816875459145,
+              "y": 79.19891815793294,
+              "z": -4089.447277505691
+            },
+            "gaze": {
+              "x": -0.5520729392194458,
+              "y": -0.23123064767318682,
+              "z": 0.8010916660147208
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 75,
+            "speedLimitWorldUnitsPerSecond": 225,
+            "personality": 0.85,
+            "personalityMode": "manual",
+            "zoom": 1,
+            "focus": "Yorktown"
+          }
+        ],
+        "director": {
+          "feed": "Camera A",
+          "feedIndex": 0,
+          "selectionMode": "manual",
+          "forced": true,
+          "zoom": 1,
+          "fieldOfViewDegrees": 46,
+          "manualZoom": null,
+          "pan": null,
+          "explicitCrop": false,
+          "position": {
+            "x": 3184.591451852125,
+            "y": 193.81788032966887,
+            "z": 1098.735743569384
+          },
+          "quaternion": {
+            "x": -0.032106971986378144,
+            "y": 0.15987028000785358,
+            "z": 0.005202655618458637,
+            "w": 0.9866020313655309
+          },
+          "projection": [
+            0.7356999117594422,
+            0,
+            0,
+            0,
+            0,
+            1.329495281138173,
+            0,
+            0,
+            0.17203855369002174,
+            -0.4356627348873372,
+            -1.0000153847337288,
+            -1,
+            0,
+            0,
+            -1.0000076923668644,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "at": 3.519900000005961,
+      "action": "speed-setting",
+      "detail": {
+        "camera": 1,
+        "value": 65
+      },
+      "state": {
+        "simulationTime": 0.11010000000000036,
+        "turn": 1,
+        "running": false,
+        "freeFlight": false,
+        "context": {
+          "turnPhase": "closing",
+          "enterpriseManeuver": null,
+          "yorktownPhilosophy": "hunter",
+          "stationHull": 100
+        },
+        "viewport": {
+          "width": 1736,
+          "height": 961,
+          "aspect": 2.651291512915129
+        },
+        "ships": [
+          {
+            "name": "Enterprise",
+            "position": {
+              "x": 3103.0984511117326,
+              "y": 136.45595592995258,
+              "z": 881.2075834165255
+            },
+            "speedWorldUnitsPerSecond": 15.273863360000002,
+            "hull": 100,
+            "heading": 339.4784832252494,
+            "pitch": -3.0196385021345797,
+            "bank": -0.0006689133673515152,
+            "maneuver": null,
+            "screenCenter": {
+              "x": -0.19901199472600173,
+              "y": 0.19758831614954778,
+              "z": 0.9957667237183534
+            },
+            "screenHullBounds": {
+              "left": -0.386771482336683,
+              "right": -0.015145724664322983,
+              "bottom": -0.001003397169228321,
+              "top": 0.41170968173504824,
+              "allInFront": true
+            }
+          },
+          {
+            "name": "Yorktown",
+            "position": {
+              "x": 1666.852045771244,
+              "y": -107.06205163233997,
+              "z": -3487.001546903814
+            },
+            "speedWorldUnitsPerSecond": 15.273863360000002,
+            "hull": 100,
+            "heading": 177.66386005843447,
+            "pitch": 3.0196385021345797,
+            "bank": 0.0006689133673515152,
+            "screenCenter": {
+              "x": -0.17081354486232012,
+              "y": 0.4394573080938127,
+              "z": 0.9998087591915109
+            },
+            "screenHullBounds": {
+              "left": -0.17996658829432427,
+              "right": -0.16179700276141262,
+              "bottom": 0.43695421228157727,
+              "top": 0.44936876717556273,
+              "allInFront": true
+            }
+          }
+        ],
+        "cameras": [
+          {
+            "id": "Camera A",
+            "position": {
+              "x": 3184.591451852125,
+              "y": 193.81788032966887,
+              "z": 1098.735743569384
+            },
+            "gaze": {
+              "x": -0.315122602985056,
+              "y": -0.06501710758652858,
+              "z": -0.946821271840153
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 200,
+            "speedLimitWorldUnitsPerSecond": 1200,
+            "personality": 0,
+            "personalityMode": "fixed cautious",
+            "zoom": 1,
+            "focus": "pair"
+          },
+          {
+            "id": "Camera B",
+            "position": {
+              "x": 3703.3623831414834,
+              "y": 381.70042257540047,
+              "z": 1264.0140159982673
+            },
+            "gaze": {
+              "x": -0.8021584523782663,
+              "y": -0.3065215065298881,
+              "z": -0.5124318328448696
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 65,
+            "speedLimitWorldUnitsPerSecond": 225,
+            "personality": 1,
+            "personalityMode": "automatic",
+            "zoom": 1.1274968515793757,
+            "focus": "Enterprise"
+          },
+          {
+            "id": "Camera C",
+            "position": {
+              "x": 2081.816875459145,
+              "y": 79.19891815793294,
+              "z": -4089.447277505691
+            },
+            "gaze": {
+              "x": -0.5520729392194458,
+              "y": -0.23123064767318682,
+              "z": 0.8010916660147208
+            },
+            "velocity": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "speedWorldUnitsPerSecond": 0,
+            "reversing": false,
+            "capacityPercent": 75,
+            "speedLimitWorldUnitsPerSecond": 225,
+            "personality": 0.85,
+            "personalityMode": "manual",
+            "zoom": 1,
+            "focus": "Yorktown"
+          }
+        ],
+        "director": {
+          "feed": "Camera A",
+          "feedIndex": 0,
+          "selectionMode": "manual",
+          "forced": true,
+          "zoom": 1,
+          "fieldOfViewDegrees": 46,
+          "manualZoom": null,
+          "pan": null,
+          "explicitCrop": false,
+          "position": {
+            "x": 3184.591451852125,
+            "y": 193.81788032966887,
+            "z": 1098.735743569384
+          },
+          "quaternion": {
+            "x": -0.032106971986378144,
+            "y": 0.15987028000785358,
+            "z": 0.005202655618458637,
+            "w": 0.9866020313655309
+          },
+          "projection": [
+            0.7356999117594422,
+            0,
+            0,
+            0,
+            0,
+            1.329495281138173,
+            0,
+            0,
+            0.17203855369002174,
+            -0.4356627348873372,
+            -1.0000153847337288,
+            -1,
+            0,
+            0,
+            -1.0000076923668644,
+            0
+          ]
+        }
+      }
+    }
+  ],
+  "battleEvents": [],
+  "gaps": [
+    {
+      "at": 2.2942999999970204,
+      "reason": "cinema capture started or resumed"
+    }
+  ],
+  "dropped": {
+    "samples": 0,
+    "events": 0,
+    "battleEvents": 0
+  },
+  "exportedAt": "2026-12-02T02:06:32.900Z",
+  "durationSeconds": 4.92429999999702,
+  "recording": true,
+  "styleProfile": {
+    "status": "proposed rules",
+    "appliedToAutomaticDirector": false,
+    "method": "Only explicit settings, deliberate camera choices, and settled manual compositions inform rules. Automatic camera movement and defaults are not personal preferences.",
+    "limitations": [
+      "Proposals require review across varied battles.",
+      "Zoom depends on distance, field of view, viewport and crop.",
+      "Long holds indicate duration, not approval; damage reactions require reviewing the recorded context."
+    ],
+    "evidence": {
+      "samples": 3,
+      "manualEvents": 6,
+      "manualSelections": 3
+    },
+    "rules": [
+      {
+        "kind": "camera-preference",
+        "condition": "manual cinema selection",
+        "proposal": "Use these relative camera weights as a starting point.",
+        "weights": {
+          "Camera B": 0.3333333333333333,
+          "Camera C": 0.3333333333333333,
+          "Camera A": 0.3333333333333333
+        },
+        "evidence": {
+          "manualSelections": 3
+        },
+        "confidence": "low"
+      },
+      {
+        "kind": "speed-setting",
+        "camera": "Camera B",
+        "proposal": "Retain the last explicitly chosen setting.",
+        "value": 65,
+        "mode": "manual",
+        "evidence": {
+          "explicitSettings": 1
+        },
+        "confidence": "explicit setting"
+      },
+      {
+        "kind": "personality-setting",
+        "camera": "Camera C",
+        "proposal": "Retain the last explicitly chosen setting.",
+        "value": 0.85,
+        "mode": "manual",
+        "evidence": {
+          "explicitSettings": 1
+        },
+        "confidence": "explicit setting"
+      }
+    ]
+  }
+}

@@ -4,11 +4,13 @@
   // Temporary visual test: Yorktown targets both pylons until both nacelles break off.
   const NACELLE_BREAKOFF_PREVIEW=false;sim.previewNacelleBreakoff=NACELLE_BREAKOFF_PREVIEW;
   const colors={engines:'#d9aa73',shields:'#7bd3da',weapons:'#dd8278',sensors:'#ad9ac9'};
-  const career=loadCareer();let welcomeDismissed=false,resultSaved=false,newBest=false,calloutUntil=0,bestGuessEnabled=false,randomSelectionEnabled=false,yorktownStrategyVisible=false,introPlayed=false,voiceStartsAt=0,yorktownStrategyRenderKey='';
+  const career=loadCareer(),automaticSettings=loadAutomaticSettings();let welcomeDismissed=false,resultSaved=false,newBest=false,calloutUntil=0,bestGuessEnabled=automaticSettings.bestGuess,randomSelectionEnabled=false,yorktownStrategyVisible=false,introPlayed=false,voiceStartsAt=0, yorktownStrategyRenderKey='';
+  let takeItFromHereEnabled=automaticSettings.takeOver,takeItFromHereStrategy=automaticSettings.strategy;
+  let demoMode=false,demoReturn=null;
   let lastSpokenPhrase='',replayLastSpokenPhrase='',replayVoiceQueue=[],replayVoiceSpeaking=false,replayVoiceGeneration=0,replayReplyAt=0,replayFarewellAt=0,replayVoiceAudio;
   function claimBridgePhrase(words,speaker='helm',clip){
     const phrase=String(words).toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-    if(!phrase||phrase===lastSpokenPhrase&&!['scanning','torpedo incoming','we missed','yorktown missed','collision','let s grab this opportunity fire'].includes(phrase))return false;lastSpokenPhrase=phrase;
+    if(!phrase||phrase===lastSpokenPhrase&&!['scanning','torpedo incoming','we missed','yorktown missed','they re attacking k 7','weapons are back online','collision','let s grab this opportunity fire','this will work'].includes(phrase))return false;lastSpokenPhrase=phrase;
     const record=sim.replayRecording?.record||(sim.lastReplay?.pass===sim.turn.number?sim.lastReplay:null);
     if(record&&!sim.freeFlight&&!replayView?.active){
       const at=Math.max(0,Math.min(record.duration,sim.time-record.startTime));
@@ -33,8 +35,17 @@
     try{const saved=JSON.parse(window.localStorage?.getItem('st-battle-career')||'null');for(const key of Object.keys(fresh))if(Number.isFinite(saved?.[key])&&saved[key]>=0)fresh[key]=Math.floor(saved[key]);}catch{}
     return fresh;
   }
+  function loadAutomaticSettings(){
+    try{
+      const saved=JSON.parse(window.localStorage?.getItem('st-battle-automatic-settings')||'null');
+      return {bestGuess:saved?.bestGuess===true,takeOver:false,strategy:null};
+    }catch{return {bestGuess:false,takeOver:false,strategy:null};}
+  }
+  function saveAutomaticSettings(){
+    try{window.localStorage?.setItem('st-battle-automatic-settings',JSON.stringify({bestGuess:bestGuessEnabled}));}catch{}
+  }
   function renderDebrief(){
-    if(!resultSaved){
+    if(!resultSaved&&!demoMode){
       newBest=sim.battleStats.score>career.best;career.best=Math.max(career.best,sim.battleStats.score);career.played++;if(sim.result==='victory')career.wins++;
       try{window.localStorage?.setItem('st-battle-career',JSON.stringify(career));}catch{}
       resultSaved=true;
@@ -52,11 +63,11 @@
     if($('hide-hud-messages').checked)return;
     text('callout-title',title);text('callout-detail',detail);$('combat-callout').setAttribute('data-tone',tone);$('combat-callout').hidden=false;calloutUntil=lastFrame+1800;
   }
-  const keys={},held=new Set();let planner,replayView,scene,audioOn=true,ctx,weaponAudio,engineAudio,yorktownEngineAudio,redAlertAudio,introAudio,viewscreenAudio,audioStarting,toastTimer,lastUI=0,lastFrame=performance.now(),wasRunning=false,endingElapsed=0,endingStarted=false;
+  const keys={},held=new Set();let planner,replayView,scene,audioOn=true,ctx,weaponAudio,engineAudio,yorktownEngineAudio,redAlertAudio,introAudio,viewscreenAudio,audioStarting,toastTimer,toastDismiss,lastUI=0,lastFrame=performance.now(),wasRunning=false,endingElapsed=0,endingStarted=false;
   const fmt=n=>Math.round(n),deg=n=>String(Math.round(n)%360).padStart(3,'0')+'°',signed=n=>(n<0?'−':'+')+String(Math.abs(Math.round(n))).padStart(2,'0')+'°';
   const time=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0');
   const text=(id,value)=>{const e=$(id);if(e.textContent!==String(value))e.textContent=value;};
-  function toast(message,belowDialogue=false,duration=2800){$('toast').classList.toggle('below-dialogue',belowDialogue);text('toast',message);$('toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('visible'),duration);}
+  function toast(message,belowDialogue=false,duration=2800,onDismiss=null){clearTimeout(toastTimer);const previousDismiss=toastDismiss;toastDismiss=null;previousDismiss?.();$('toast').classList.toggle('below-dialogue',belowDialogue);text('toast',message);$('toast').classList.add('visible');toastDismiss=onDismiss;toastTimer=setTimeout(()=>{$('toast').classList.remove('visible');const dismiss=toastDismiss;toastDismiss=null;dismiss?.();},duration);}
   function tone(freq,duration=.15,wave='sine',volume=.025,endFreq=freq){if(!audioOn||!ctx)return;const o=ctx.createOscillator(),g=ctx.createGain();o.type=wave;o.frequency.setValueAtTime(freq,ctx.currentTime);o.frequency.exponentialRampToValueAtTime(Math.max(20,endFreq),ctx.currentTime+duration);g.gain.setValueAtTime(volume,ctx.currentTime);g.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+duration);o.connect(g).connect(ctx.destination);window.BattleReplayCapture?.trackNode(g,ctx);o.start();o.stop(ctx.currentTime+duration);}
   function syncAudioButton(){
     $('audio').setAttribute('aria-pressed',String(audioOn));
@@ -115,7 +126,17 @@
     for(const key of B.systems){const row=document.createElement('div');row.style.setProperty('--system-color',colors[key]);row.innerHTML=`<span>${key.toUpperCase()}<small id="yt-intact-${key}">UNKNOWN</small></span><b id="yt-power-${key}">UNKNOWN</b>${integrityChart("yorktown",key)}`;$('yt-power').append(row);const segment=document.createElement('i');segment.id='yt-stack-'+key;segment.style.background=colors[key];$('yt-power-stack').append(segment);}
     for(const arc of B.arcs){const row=document.createElement('div');row.innerHTML=`<span>${arc.toUpperCase()}</span><b id="yt-shield-${arc}">UNKNOWN</b>`;$('yt-shield-readouts').append(row);}
   }
-  function begin(){if(sim.freeFlight)reset();if(sim.result)return;if(!scene){toast('The 3D viewscreen must be available before starting.');return;}sim.running=true;$('start').hidden=true;tone(450,.25,'triangle',.025,880);sim.message('CONN','Engagement underway. Yorktown closing. Helm is yours.');ui();if(sim.turnBased&&!sim.maneuvering&&!sim.planReady())planner.open();}
+  function begin({planOnly=false}={}){
+    if(sim.freeFlight)reset();if(sim.result)return;
+    if(!scene){toast('The 3D viewscreen must be available before starting.');return;}
+    sim.running=true;$('start').hidden=true;tone(450,.25,'triangle',.025,880);sim.message('CONN','Engagement underway. Yorktown closing. Helm is yours.');ui();
+    if(sim.turnBased&&!sim.maneuvering){
+      if(planOnly){planner.open();return;}
+      if(sim.turn.phase==='planning'&&takeItFromHereEnabled&&takeItFromHereStrategy&&strategyTurn())return;
+      if(sim.turn.phase==='planning'&&bestGuessEnabled&&!takeItFromHereEnabled&&bestGuessTurn())return;
+      if(!sim.planReady())planner.open();
+    }
+  }
   function pause(){if(sim.result)return;if(!sim.freeFlight&&!sim.running&&sim.time===0){begin();return;}sim.running=!sim.running;keysClear();ui();}
   function reset({preserveWelcome=false}={}){welcomeDismissed=false;clearHelm({welcome:!preserveWelcome});if(!preserveWelcome){welcomeIntroSuppressed=false;captainNarration?.reset();}introPlayed=false;voiceStartsAt=0;introAudio?.reset();resultSaved=false;newBest=false;calloutUntil=0;$('combat-callout').hidden=true;endingElapsed=0;endingStarted=false;engineAudio?.stop();yorktownEngineAudio?.stop();redAlertAudio?.stop();introAudio?.update({active:false});replayView?.close(false);weaponAudio?.stopAll(.03);sim.reset();sim.previewNacelleBreakoff=NACELLE_BREAKOFF_PREVIEW;sim.previewAttackArc=null;sim.environment=$('environment').value;$('repair-system').value='sensors';scene?.reset();camera('chase');held.clear();keysClear();$('result').hidden=true;$('start').hidden=false;document.querySelectorAll('[data-camera]').forEach(b=>b.classList.toggle('active',b.dataset.camera==='chase'));ui();}
   function keysClear(){for(const k of Object.keys(keys))keys[k]=false;held.clear();}
@@ -129,9 +150,10 @@
     const order=scheduled?sim.nextOrder():null;
     const urgent=sim.player.hull<25||sim.projectiles.some(shot=>shot.target===sim.player.name&&!shot.practice&&Math.hypot(shot.pos.x-sim.player.x,shot.pos.y-sim.player.y,shot.pos.z-sim.player.z)<500);
     const player=sim.player,pass=sim.turn,passNumber=pass.number;
-    const ready=()=>sim.running&&!sim.result&&sim.player===player&&sim.turn===pass&&sim.turn.number===passNumber&&(!scheduled||sim.nextOrder()===order)&&sim.status(type,sim.player,sim.enemy,scheduled)==='READY';
+    const ready=()=>sim.running&&!sim.result&&sim.player===player&&sim.turn===pass&&sim.turn.number===passNumber&&(!scheduled||sim.nextOrder()===order)&&(!positionOpportunity||sim.idealAttackOrder(order,player,sim.enemy))&&sim.status(type,sim.player,sim.enemy,scheduled)==='READY';
     const opportunity=scheduled&&order&&order!==sim.nextPlannedOrder();
-    return firingVoice.prepare({type,order,context:player,urgent,opportunity,torpedoes:1,beforeStart:(title,clip)=>claimBridgePhrase(title==='Fire_urgent'?'Fire!':title,'captain',clip),execute:()=>{
+    const positionOpportunity=scheduled&&sim.optimalPositionAttack(order);
+    return firingVoice.prepare({type,order,context:player,urgent,opportunity,positionOpportunity,torpedoes:1,beforeStart:(title,clip)=>claimBridgePhrase(title==='Fire_urgent'?'Fire!':title,'captain',clip),execute:()=>{
       if(!ready())return false;
       const fired=sim.fire(type,sim.player,sim.enemy,scheduled);
       if(fired&&!scheduled&&manualShots[0]===type)manualShots.shift();
@@ -143,7 +165,7 @@
   function fire(type){
     const status=sim.status(type,sim.player,sim.enemy,false);
     if(status==='READY'){manualShots.push(type);if(manualShots.length===1)tryManualFire();return;}
-    if(status!=='OUTSIDE FIRING ARC')toast(status);tone(160,.1);
+    toast(status);tone(160,.1);
   }
   function tryManualFire(){
     const type=manualShots[0];if(!type)return;
@@ -155,46 +177,123 @@
   function scan(){if(!sim.scan())toast(sim.player.cooldown.scan>0?'Sensor sweep recharging.':!sim.running?'Engage the simulation first.':'Scan needs operating sensors and 12% capacitor.');}
   function openHelp(){welcomeIntroSuppressed=true;captainNarration?.stopWelcome();wasRunning=sim.running;sim.running=false;keysClear();$('briefing').showModal();ui();}
   function closeHelp(){sim.environment=$('environment').value;$('briefing').close();sim.running=wasRunning;ui();}
-  function syncGridButton(){const enabled=!!scene?.spatialEnabled;$('spatial-guides').disabled=!scene||scene.mode==='cinematic';$('spatial-guides').setAttribute('aria-pressed',String(enabled));text('spatial-guides',enabled?'Grid on':'Grid off');}
-  function camera(mode){scene?.setCamera(mode);if(scene&&mode==='cinematic')scene.spatialEnabled=false;if(scene&&mode==='tactical')scene.spatialEnabled=true;syncGridButton();$('game-shell').classList.toggle('cinema-view',mode==='cinematic'&&!replayView?.active);document.querySelectorAll('[data-camera]').forEach(b=>b.classList.toggle('active',b.dataset.camera===mode));}
+  function syncGridButton(){const cinema=scene?.mode==='cinematic',enabled=cinema?scene.cinemaTacticalGridEnabled!==false:!!scene?.spatialEnabled;const button=$('spatial-guides');button.disabled=!scene;button.setAttribute('aria-pressed',String(enabled));button.title=cinema?'Toggle the Cinema tactical inset grid [6]':'Toggle spatial reference grid and height guides [6]';text('spatial-guides',enabled?'Grid on':'Grid off');}
+  function camera(mode){scene?.setCamera(mode);if(scene&&mode==='tactical'&&!sim.freeFlight)scene.spatialEnabled=true;syncGridButton();$('game-shell').classList.toggle('cinema-view',mode==='cinematic'&&!replayView?.active);document.querySelectorAll('[data-camera]').forEach(b=>b.classList.toggle('active',b.dataset.camera===mode));}
   function cycleCamera(){const modes=['chase','forward','tactical','cinematic'];camera(modes[(modes.indexOf(scene?.mode)+1)%4]);}
-  for(const mode of ['cautious','reckless'])$('camera-'+mode).onclick=()=>{
-    if(!scene)return;scene.cinemaFlightMode=mode;updateCinemaCameraControls();
-  };
-  $('camera-shuttle-speed').addEventListener('input',event=>{
-    if(!scene)return;const value=Number(event.target.value);
-    if(Number.isFinite(value))scene.cinemaSpeedPercent=B.clamp(value,0,100);
+  const personalityKeys=['a','b','c'];
+  const ensurePersonalities=()=>scene.cinemaPersonalities??=[0,1,1].map((value,index)=>({value,automatic:index!==0,phase:Math.acos(1-2*value),period:[280,340,310][index]}));
+  for(const [index,key] of personalityKeys.entries()){
+    $('camera-personality-'+key).addEventListener('input',event=>{
+      if(!scene||index===0)return;const value=Number(event.target.value);if(!Number.isFinite(value))return;
+      const operator=ensurePersonalities()[index];operator.value=B.clamp(value/100,0,1);operator.automatic=false;directorRecorder?.record('personality-setting',{camera:index,value:operator.value,mode:'manual'});updateCinemaCameraControls();
+    });
+    $('camera-personality-'+key+'-auto').onclick=()=>{
+      if(!scene||index===0)return;const operator=ensurePersonalities()[index],phase=Math.acos(1-2*operator.value);
+      operator.phase=Math.sin(operator.phase)>=0?phase:Math.PI*2-phase;
+      operator.automatic=true;directorRecorder?.record('personality-setting',{camera:index,value:operator.value,mode:'automatic'});updateCinemaCameraControls();
+    };
+  }
+  const shuttleControlIds=['camera-shuttle-speed','camera-shuttle-speed-b','camera-shuttle-speed-c'];
+  for(const [index,id] of shuttleControlIds.entries())if(id)$(id).addEventListener('input',event=>{
+    if(!scene)return;const value=Number(event.target.value);if(!Number.isFinite(value))return;
+    scene.cinemaSpeedPercents??=[scene.cinemaSpeedPercent??200,75,75];
+    scene.cinemaSpeedPercents[index]=B.clamp(value,0,200);
+    if(index===0)scene.cinemaSpeedPercent=scene.cinemaSpeedPercents[0];
+    directorRecorder?.record('speed-setting',{camera:index,value:scene.cinemaSpeedPercents[index]});
     updateCinemaCameraControls();
   });
   function updateCinemaCameraControls(){
     const panel=$('cinema-camera-controls'),hidden=scene?.mode!=='cinematic'||!!replayView?.active||!!sim.result||!$('launch-card').hidden;
     if(panel.hidden!==hidden)panel.hidden=hidden;
+    $('show-camera-shuttles').checked=!!scene?.showCinemaCameraShuttles;
     const attribute=(element,name,value)=>{if(element.getAttribute(name)!==value)element.setAttribute(name,value);};
-    for(const mode of ['cautious','reckless'])attribute($('camera-'+mode),'aria-pressed',String((scene?.cinemaFlightMode||'cautious')===mode));
-    const maximum=125*sim.flightMobility(sim.player)*1.5;
-    const percent=scene?.cinemaSpeedPercent??100,limit=maximum*percent/100,current=sim.running?(scene?.cinemaTracking?.velocity?.length()||0):0;
-    text('camera-shuttle-speed-current',Math.round(current*10)+' M/S'+(current>0&&scene?.cinemaTracking?.reversing?' ASTERN':''));
-    text('camera-shuttle-speed-limit',percent+'% / LIMIT '+Math.round(limit*10)+' M/S');
+    for(const [index,key] of personalityKeys.entries()){
+      const operator=index===0?{value:0,automatic:false}:scene?.cinemaPersonalities?.[index]||{value:[0,1,1][index],automatic:true},percent=Math.round(operator.value*100),slider=$('camera-personality-'+key);
+      if(operator.automatic||document.activeElement!==slider)slider.value=String(percent);
+      slider.disabled=index===0;$('camera-personality-'+key+'-auto').disabled=index===0;
+      text('camera-personality-'+key+'-value',percent+'%');text('camera-personality-'+key+'-mode',index===0?'ALWAYS CAUTIOUS':operator.automatic?'AUTO':'MANUAL');
+      attribute(slider,'aria-valuetext',index===0?'Always cautious':percent+' percent toward reckless; '+(operator.automatic?'automatic drift':'manual override'));
+      attribute($('camera-personality-'+key+'-auto'),'aria-pressed',String(operator.automatic));
+    }
+    const maximum=B.MAX_STARSHIP_SPEED,states=[scene?.cinemaTracking,scene?.cinemaSecondTracking,scene?.cinemaThirdTracking];
+    for(const [index,id] of shuttleControlIds.entries()){
+      if(!id)continue;
+      const percent=scene?.cinemaSpeedPercents?.[index]??(index===0?scene?.cinemaSpeedPercent??200:75),limit=maximum*(index===0?2:1)*percent/100,state=states[index],automaticSpeed=!!scene?.cinemaAutoSpeed&&index===0;
+      const current=sim.running?(state?.velocity?.length()||0):0;
+      text(id+'-current',Math.round(current*10)+' M/S'+(current>0&&state?.reversing?' ASTERN':''));
+      text(id+'-limit',automaticSpeed?(percent===0?'STOPPED':percent+'% BASE / AUTO SPEED'):percent+'% / LIMIT '+Math.round(limit*10)+' M/S');
+      const slider=$(id);attribute(slider,'aria-valuetext',percent+' percent of undamaged starship maximum'+(automaticSpeed?'; automatic catch-up may exceed this base speed':''));
+      if(document.activeElement!==slider&&slider.value!==String(percent))slider.value=String(percent);
+    }
     for(const [ship,key] of [[sim.player,'enterprise'],[sim.enemy,'yorktown']])text('camera-'+key+'-speed',Math.round(Math.abs(ship.speed)*10)+' M/S'+(ship.speed<0?' ASTERN':''));
-    const slider=$('camera-shuttle-speed');
-    attribute(slider,'aria-valuetext',percent+' percent of Enterprise maximum');
-    if(document.activeElement!==slider&&slider.value!==String(percent))slider.value=String(percent);
   }
   buildControls();syncAudioButton();
+  $('show-camera-shuttles').onchange=()=>{if(scene)scene.showCinemaCameraShuttles=$('show-camera-shuttles').checked;};
   try{scene=window.battleScene=new BattleScene($('viewport'),sim);}catch(error){console.error(error);$('viewport').innerHTML='<div class="fallback"><h2>Viewscreen unavailable</h2><p>ST Battle needs WebGL. Enable graphics acceleration in Chrome or Edge, then reload this page.</p></div>';toast('3D renderer could not start.');$('start').disabled=true;}
+  const directorRecorder=window.battleDirectorRecorder=scene&&window.BattleDirectorRecorder?new window.BattleDirectorRecorder.Recorder(scene):null;
+  $('director-record-toggle').onclick=()=>{
+    if(!directorRecorder)return;directorRecorder.setEnabled(!directorRecorder.enabled);
+    text('director-record-toggle',directorRecorder.enabled?'Pause recording':'Resume recording');
+    $('director-record-toggle').setAttribute('aria-pressed',String(directorRecorder.enabled));
+  };
+  $('director-record-export').onclick=()=>{
+    if(!directorRecorder)return;directorRecorder.tick();const data=directorRecorder.export();
+    const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'})),link=document.createElement('a');
+    link.href=url;link.download='st-battle-director-'+data.startedAt.replace(/[:.]/g,'-')+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    text('director-record-status',data.samples.length+' samples / '+data.events.length+' manual actions / '+data.styleProfile.rules.length+' proposed rules exported');
+  };
+  $('director-record-new').onclick=()=>{if(directorRecorder){directorRecorder.reset();text('director-record-status','New recording ready.');}};
   window.addEventListener('battle-audio-error',e=>toast(e.detail));
   if(scene?.resolveWeaponHit)sim.resolveWeaponHit=(...args)=>scene.resolveWeaponHit(...args);
   window.addEventListener('battle-render-error',e=>{sim.running=false;toast(e.detail);});
   $('start').onclick=begin;$('pause').onclick=pause;$('rematch').onclick=()=>{reset();begin();};$('audio').onclick=audio;$('scan').onclick=scan;$('phaser').onclick=()=>fire('phaser');$('torpedo').onclick=()=>fire('torpedo');$('help').onclick=openHelp;$('close-help').onclick=closeHelp;
   $('quick-battle').onclick=quickBattle;$('quick-rematch').onclick=()=>{reset();quickBattle();};
   $('hide-hud-messages').onchange=()=>{if($('hide-hud-messages').checked){$('combat-callout').hidden=true;calloutUntil=0;}};
-  $('plan-attack').onclick=begin;
+  $('plan-attack').onclick=()=>begin({planOnly:true});
   $('play-welcome-intro').onclick=e=>{e?.preventDefault();if(!audioOn||!helmSpeechEnabled)return;welcomeIntroSuppressed=false;captainNarration?.reset();updateWelcomeNarration(true);};
   $('welcome-briefing').onclick=e=>{e?.preventDefault();openHelp();};
   $('close-welcome').onclick=()=>{welcomeDismissed=true;ui();$('start').focus();};
   $('yorktown-personality').onchange=e=>{if(!replayView?.active)sim.setEnemyPersonality(e.target.value);ui();};
   $('toggle-yorktown-strategy').onclick=()=>{yorktownStrategyVisible=!yorktownStrategyVisible;ui();};
   $('launch-practice').onclick=startFreeFlight;
+  $('launch-demo').onclick=startDemo;
+  $('exit-demo-mode').onclick=event=>{event?.preventDefault();return exitDemo();};
+  function collapseCinemaPanel(panelId,titleId,bodyId,collapsed){
+    $(bodyId).hidden=collapsed;$(titleId).setAttribute('aria-expanded',String(!collapsed));
+    $(titleId).title='Drag to move. Double-click to '+(collapsed?'expand':'collapse');
+    $(panelId).classList.toggle('is-collapsed',collapsed);
+  }
+  function startDemo(){
+    if(!scene||demoMode)return;
+    demoReturn={bestGuess:bestGuessEnabled,takeOver:takeItFromHereEnabled,strategy:takeItFromHereStrategy,random:randomSelectionEnabled,
+      panels:window.BattlePanelDocks?.visible??true,tactical:$('cinema-tactical-body').hidden,operator:$('cinema-camera-body').hidden};
+    if(planner.dialog.open)planner.cancel();
+    reset({preserveWelcome:true});demoMode=true;
+    cinemaQAVoice?.stop();
+    bestGuessEnabled=true;takeItFromHereEnabled=true;takeItFromHereStrategy='aggressive';randomSelectionEnabled=false;
+    collapseCinemaPanel('cinema-tactical','cinema-tactical-title','cinema-tactical-body',true);
+    collapseCinemaPanel('cinema-camera-controls','cinema-camera-title','cinema-camera-body',true);
+    camera('cinematic');
+    if(!sim.bestGuessPlan('aggressive')||!commitPlan(true)){exitDemo();return;}
+    window.BattlePanelDocks?.setVisible(false);
+    // Start the complete recorded introduction in this button's user gesture.
+    // Normal battle opening speech yields to it while the action continues.
+    welcomeIntroSuppressed=false;captainNarration?.reset();
+    captainNarration?.updateWelcome({visible:true,enabled:audioOn&&helmSpeechEnabled&&!document.hidden,musicEnabled:audioOn&&!document.hidden,retry:true,continueWhenHidden:true});
+    ui();$('exit-demo-mode').focus();
+  }
+  async function exitDemo(){
+    if(!demoMode||!demoReturn)return;
+    const previous=demoReturn;demoReturn=null;
+    sim.running=false;keysClear();stopHelmSpeech();
+    if(document.fullscreenElement)try{await document.exitFullscreen();}catch{}
+    demoMode=false;
+    bestGuessEnabled=previous.bestGuess;takeItFromHereEnabled=previous.takeOver;takeItFromHereStrategy=previous.strategy;randomSelectionEnabled=previous.random;
+    collapseCinemaPanel('cinema-tactical','cinema-tactical-title','cinema-tactical-body',previous.tactical);
+    collapseCinemaPanel('cinema-camera-controls','cinema-camera-title','cinema-camera-body',previous.operator);
+    window.BattlePanelDocks?.setVisible(previous.panels);
+    reset();saveAutomaticSettings();$('launch-demo').focus();
+  }
   for(const level of ['cadet','captain','admiral'])$('difficulty-'+level).onclick=()=>{if(sim.setDifficulty(level))ui();};
   async function toggleFullscreen(){
     const playfield=replayView?.active?$('replay-dialog'):$('battle-screen');
@@ -219,6 +318,7 @@
   });
   function playIntroCue(){
     if(sim.freeFlight||introPlayed)return;introPlayed=true;
+    if(demoMode){voiceStartsAt=lastFrame;return;}
     captainNarration?.stopWelcome();
     if(captainNarration){
       const cue=captainNarration.chooseOpening();
@@ -229,14 +329,16 @@
     if(audioOn&&window.BattleIntroAudio&&window.Audio){introAudio??=new window.BattleIntroAudio();introAudio.setEnabled(true);introAudio.playOnce();}
   }
   function commitPlan(captain=false){
-    if(sim.freeFlight)return false;
     if(!scene){toast('The viewscreen must be available before committing.');return false;}
     if(planner?.hasAppliedRevision){
       if(!planner.commitApplied()){toast('These edits are no longer valid. Reopen the planner to review them.');return false;}
-      sim.running=true;sim.captainEnabled=false;keysClear();ui();return true;
+      sim.running=true;sim.captainEnabled=bestGuessEnabled;if(sim.captainEnabled)sim.playerMind.nextThink=0;keysClear();ui();return true;
     }
-    const previous=sim.running,previousCaptain=sim.captainEnabled;sim.running=true;sim.captainEnabled=captain===true;
-    if(!sim.commitOrders()){sim.running=previous;sim.captainEnabled=previousCaptain;toast('Configure three weapon orders before committing.');return false;}
+    const previous=sim.running,previousCaptain=sim.captainEnabled,fromFreeFlight=sim.freeFlight,previousTurnBased=sim.turnBased;
+    if(fromFreeFlight){sim.freeFlight=false;sim.turnBased=true;}
+    sim.running=true;sim.captainEnabled=captain===true||bestGuessEnabled;
+    if(!sim.commitOrders()){sim.running=previous;sim.captainEnabled=previousCaptain;sim.freeFlight=fromFreeFlight;sim.turnBased=previousTurnBased;toast('Configure three weapon orders before committing.');return false;}
+    if(fromFreeFlight){cancelFiringVoice();sim.projectiles=[];scene.clearTransientEffects?.();}
     playIntroCue();
     if(sim.captainEnabled)sim.playerMind.nextThink=0;
     $('start').hidden=true;keysClear();ui();return true;
@@ -252,7 +354,18 @@
     if(!canBestGuessTurn()||!sim.randomMotionPlan())return false;
     return commitPlan(false);
   }
+  function strategyTurn(){
+    if(!takeItFromHereStrategy||!canBestGuessTurn()||!sim.bestGuessPlan(takeItFromHereStrategy))return false;
+    return commitPlan(true);
+  }
   planner=new window.BattlePlanner(sim,commitPlan,()=>ui());
+  planner.onQuickSetting=style=>{
+    if(!takeItFromHereEnabled)return;
+    takeItFromHereStrategy=style;
+    saveAutomaticSettings();
+    if(sim.freeFlight){planner.error('Automatic play selected. Commit plan to start combat from Free Flight.');ui();return;}
+    planner.close();strategyTurn();ui();
+  };
   replayView=window.battleReplay=new window.BattleReplayView(sim,{
     createScene:(host,state)=>new BattleScene(host,state),stopSound:({music=true}={})=>{stopHelmSpeech();weaponAudio?.stopAll(.03);engineAudio?.stop();yorktownEngineAudio?.stop();redAlertAudio?.stop();if(music)introAudio?.update({active:false});},changed:()=>{keysClear();ui();},error:toast,
     resetDialogue:()=>{stopReplaySpeech();replayLastSpokenPhrase='';},
@@ -261,27 +374,47 @@
   });
   $('replay-audio').onclick=audio;
 
-  $('open-planner').onclick=()=>{sim.captainEnabled=false;keysClear();planner.open();};
+  $('open-planner').onclick=()=>{if(!bestGuessEnabled)sim.captainEnabled=false;keysClear();planner.open();};
   $('commit-next-turn').onclick=()=>{if(!$('commit-next-turn').disabled)commitPlan();};
   $('commit-next-turn').addEventListener('keydown',event=>{
     if(event.key==='Enter'||event.code==='Space')event.stopPropagation();
   });
   function startFreeFlight(){
     if(!scene)return;
-    captainNarration?.fadeWelcome();if(planner.dialog.open)planner.cancel();reset({preserveWelcome:true});sim.startFreeFlight();keysClear();ui();
-    toast('Free Flight: arrows steer, W/S adjust speed. Space stops Enterprise.\nDrag the mouse to adjust the camera; scroll to zoom.\nYorktown is cruising near K7.',false,7000);
+    captainNarration?.fadeWelcome();if(planner.dialog.open)planner.cancel();reset({preserveWelcome:true});sim.startFreeFlight();scene.spatialEnabled=false;scene.cinemaTacticalGridEnabled=false;syncGridButton();keysClear();ui();
+    const flight=sim.player;
+    toast('Free Flight: arrows steer, W/S adjust speed. Space stops Enterprise.\nDrag the mouse to adjust the camera; scroll to zoom.\nHit the escape key to hide/show the engineering panels.\nYorktown is cruising near K7.',false,7000,()=>{if(sim.freeFlight&&sim.player===flight)window.BattlePanelDocks?.setVisible(false);});
   }
   $('random-turn').onclick=()=>{
     if($('random-turn').disabled)return;
     bestGuessEnabled=!bestGuessEnabled;
+    takeItFromHereEnabled=false;takeItFromHereStrategy=null;
     if(bestGuessEnabled)randomSelectionEnabled=false;
+    if(bestGuessEnabled&&sim.maneuvering){sim.captainEnabled=true;sim.playerMind.nextThink=0;}
+    saveAutomaticSettings();
     if(bestGuessEnabled&&canBestGuessTurn())bestGuessTurn();
+    ui();
+  };
+  $('take-it-from-here').onchange=()=>{
+    if($('take-it-from-here').disabled)return;
+    takeItFromHereEnabled=$('take-it-from-here').checked;
+    takeItFromHereStrategy=takeItFromHereEnabled?(planner.selectedPreset||sim.turn.bestGuessStyle||takeItFromHereStrategy||null):null;
+    bestGuessEnabled=takeItFromHereEnabled;
+    if(takeItFromHereEnabled){
+      randomSelectionEnabled=false;
+      if(sim.maneuvering&&!sim.freeFlight){sim.captainEnabled=true;sim.playerMind.nextThink=0;}
+      planner.error(takeItFromHereStrategy?'Automatic play enabled. Commit this plan or select a Quick Pick to start.':'Select a Quick Pick strategy to start automatic play.');
+      if(sim.freeFlight)planner.error(takeItFromHereStrategy?'Automatic play enabled. Commit this plan to start combat.':'Select a Quick Pick, then Commit plan to start automatic play.');
+    }
+    else planner.error('');
+    saveAutomaticSettings();
     ui();
   };
   $('random-selection').onclick=()=>{
     if($('random-selection').disabled)return;
     randomSelectionEnabled=!randomSelectionEnabled;
-    if(randomSelectionEnabled){bestGuessEnabled=false;if(canBestGuessTurn())randomSelectionTurn();}
+    if(randomSelectionEnabled){bestGuessEnabled=false;takeItFromHereEnabled=false;takeItFromHereStrategy=null;if(canBestGuessTurn())randomSelectionTurn();}
+    saveAutomaticSettings();
     ui();
   };
   $('end-pass').onclick=()=>{
@@ -308,8 +441,22 @@
     if(audioOn&&!e.ctrlKey&&!e.metaKey&&!e.altKey){unlockAudio();updateWelcomeNarration(true);}
     if(code==='KeyF'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)&&!$('plan-wizard').open&&!$('briefing').open){e.preventDefault();if(!e.repeat)toggleFullscreen();return;}
     if(replayView?.active&&!e.ctrlKey&&!e.metaKey&&!e.altKey){if(e.repeat)return;if(code==='Escape'){e.preventDefault();replayView.close();}if(code==='KeyP'||code==='Space'){e.preventDefault();$('replay-play').onclick();}if(code==='KeyR')replayView.restart();if(code==='KeyB')audio();return;}
+    if(scene?.mode==='cinematic'&&!$('plan-wizard').open&&!$('briefing').open&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&(!['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||e.target.id==='show-camera-shuttles')&&!e.target.isContentEditable){
+      const numpadZoom=e.code==='Numpad7'?-1:e.code==='Numpad8'?1:0;
+      const take=({Digit9:0,Digit0:4,Minus:1,Equal:2})[e.code]??({'9':0,'0':4,'-':1,'=':2})[e.key];
+      if((numpadZoom||take!==undefined)&&!scene.cinemaDirector)scene.update?.(0,true);
+      if(numpadZoom){e.preventDefault();if(scene.zoomCinemaAt)scene.zoomCinemaAt(numpadZoom);else{scene.adjustCinemaZoom?.(numpadZoom);scene.update?.(0,true);}ui();return;}
+      if(take!==undefined){e.preventDefault();if(!e.repeat){scene.takeCinemaCamera?.(take,{override:true});scene.update?.(0,true);ui();}return;}
+    }
     if($('plan-wizard').open||$('briefing').open||e.ctrlKey||e.metaKey||e.altKey||(['SELECT','TEXTAREA'].includes(e.target.tagName)||(e.target.tagName==='INPUT'&&e.target.type==='checkbox')))return;
     if(code==='Escape'&&document.fullscreenElement)return;
+    const toolbarNumber=/^[1-7]$/.test(e.key||'')?Number(e.key):/^Digit[1-7]$/.test(e.code||'')?Number(e.code.slice(-1)):0;
+    if(toolbarNumber&&!['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)&&!e.target.isContentEditable){
+      e.preventDefault();if(e.repeat)return;
+      if(toolbarNumber<=4)camera(['chase','forward','tactical','cinematic'][toolbarNumber-1]);
+      else{const button=$(['toggle-ship-panels','spatial-guides','replay-last-pass'][toolbarNumber-5]);if(!button.disabled)button.click();}
+      return;
+    }
     const flightControl=mapping[code]||['KeyR','KeyT','KeyC','NumpadEnter'].includes(code)||code==='Enter'&&e.location===3||code==='Home'&&['attitude','power-dial'].includes(e.target.id)||['PageUp','PageDown'].includes(code)&&e.target.id==='power-dial';
     if(sim.freeFlight&&!sim.running&&!sim.result&&flightControl&&!['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)&&!e.target.isContentEditable)pause();
     if(code==='Space'){e.preventDefault();if(!e.repeat){keys.more=false;keys.less=false;if(sim.stopEnterprise()){toast('All stop. W/S resumes impulse.');ui();}}return;}
@@ -385,7 +532,16 @@
   }
   function meter(id,value){$(id).style.width=B.clamp(value)+'%';}
   let nextTurnFocusTurn,nextTurnFocusNumber;
+  function updateLiveCamera(){
+    const activeScene=replayView?.active?replayView.scene:scene;
+    const name=activeScene?.mode==='cinematic'?
+      activeScene.sim?.replayShot?.cinemaCloseup?'DETAIL CAMERA':['A / WIDE','B / ENTERPRISE','C / YORKTOWN','ENTERPRISE POV','ENTERPRISE CHASE','CHASE / REAR QUARTER'][activeScene.cinemaDirector?.active??0]:
+      ({chase:'CHASE',forward:'FORWARD',tactical:'TACTICAL'})[activeScene?.mode]||'CHASE';
+    text('live-camera-name',name);
+  }
   function ui(){
+    updateLiveCamera();
+    $('game-shell').classList.toggle('demo-mode',demoMode);$('exit-demo-mode').hidden=!demoMode;
     if(!sim.running&&!sim.result)stopHelmSpeech({welcome:false});
     $('game-shell').classList.toggle('cinema-view',scene?.mode==='cinematic'&&!replayView?.active);
     const standby=!sim.freeFlight&&!sim.result&&!sim.turn.orders&&!$('start').hidden&&!planner?.dialog.open;
@@ -393,6 +549,7 @@
     $('play-welcome-intro').setAttribute('aria-disabled',String(!audioOn||!helmSpeechEnabled));
     $('quick-battle').disabled=!scene;
     $('plan-attack').disabled=!scene;
+    $('launch-demo').disabled=!scene;
     for(const level of ['cadet','captain','admiral'])$('difficulty-'+level).setAttribute('aria-pressed',String(sim.difficulty===level));
     text('difficulty-note',({cadet:'Forgiving enemy fire. Learn the ship, find your opening.',captain:'A balanced duel. Outsmart Yorktown and bring your crew home.',admiral:'Punishing enemy fire. Bigger risk, bigger scores.'})[sim.difficulty]);
     text('career-summary',`PERSONAL BEST ${career.best.toLocaleString()} / ${career.wins} WINS`);
@@ -445,14 +602,17 @@
     const combo=e.phaserCombo,opening=!planning&&!sim.result&&e.hull>0&&combo?.source===p.name&&combo.turn===t.number&&combo.hits>=2&&!combo.used&&combo.until>sim.time;
     text('salvo-state',`PHASERS ${t.spent.player.phaser} / TORPEDOES ${t.spent.player.torpedo} FIRED / ${p.torpedoes} TORPEDOES LEFT`+(opening?` / ${combo.arc.toUpperCase()} DISRUPTED ${Math.ceil(combo.until-sim.time)}s`:''));
     if(planner?.hasAppliedRevision)text('pass-instruction','Changes saved. Select Commit in the planner to execute and resume.');
-    $('spatial-guides').hidden=!!sim.freeFlight;
+    $('spatial-guides').hidden=false;
     $('random-turn').disabled=!scene||!sim.turnBased||!!sim.freeFlight||!!sim.result;
     $('random-turn').setAttribute('aria-checked',String(bestGuessEnabled));
+    $('take-it-from-here').checked=takeItFromHereEnabled;
+    const editingFreeFlightPlan=!!(scene&&sim.freeFlight&&planner?.dialog.open&&planner.openWasFreeFlight&&!sim.result);
+    $('take-it-from-here').disabled=$('random-turn').disabled&&!editingFreeFlightPlan;
     text('best-guess-state',bestGuessEnabled?'ON':'OFF');
     $('random-selection').disabled=$('random-turn').disabled;
     $('random-selection').setAttribute('aria-checked',String(randomSelectionEnabled));
     text('random-selection-state',randomSelectionEnabled?'ON':'OFF');
-    $('open-planner').disabled=!!sim.result||!!sim.freeFlight;
+    $('open-planner').disabled=!scene||!!sim.result;
     const nextTurn=$('commit-next-turn');
     nextTurn.disabled=!scene||!sim.turnBased||!!sim.freeFlight||!!sim.result||t.phase!=='review'||!sim.planReady()||!!planner?.dialog.open||!!$('briefing').open||!!replayView?.active;
     const nextAction=String(!nextTurn.disabled);
@@ -494,6 +654,7 @@
     text('yorktown-plan-progress','ATTACK '+(enemyNext<0?enemyPlan.length:enemyNext+1)+' OF '+enemyPlan.length);
 
     $('yorktown-personality').value=sim.enemyPersonality;
+    $('k7-hull').value=sim.station.hull??100;text('k7-condition',sim.station.destroyed?'DESTROYED':Math.round(sim.station.hull??100)+'%');
     $('yorktown-personality').disabled=!!sim.result||!!replayView?.active;
     $('yorktown-strategy-details').hidden=!yorktownStrategyVisible;
     $('toggle-yorktown-strategy').setAttribute('aria-expanded',String(yorktownStrategyVisible));
@@ -513,7 +674,7 @@
         const item=document.createElement('li'),title=document.createElement('strong'),note=document.createElement('span');
         const status=order.status==='pending'?(!enemyEnded?'NEXT':'PENDING'):(order.status||'pending').toUpperCase();
         const warpSide=order.attackArc;
-        const targetName=sim.enemyPersonality==='hunter'&&order.target==='mainEngines'&&['port','starboard'].includes(warpSide)?warpSide[0].toUpperCase()+warpSide.slice(1)+' warp engine':B.targets[order.target]||order.target;
+        const targetName=order.station?'K-7 station':sim.enemyPersonality==='hunter'&&order.target==='mainEngines'&&['port','starboard'].includes(warpSide)?warpSide[0].toUpperCase()+warpSide.slice(1)+' warp engine':B.targets[order.target]||order.target;
         title.textContent='Attack '+(index+1)+': '+B.weaponSpecs[order.weapon].name+' -> '+targetName;
         note.textContent='Attack '+(index+1)+' / '+(order.range/100).toFixed(1)+' km / '+status;
         item.setAttribute('data-status',status==='NEXT'?'next':order.status);
@@ -563,34 +724,83 @@
     if(sim.result&&endingElapsed<B.DESTRUCTION_DURATION)$('result').hidden=true;
     if(sim.result&&endingElapsed>=B.DESTRUCTION_DURATION&&$('result').hidden){$('result').hidden=false;text('result-kicker',sim.result==='victory'?'TACTICAL OBJECTIVE COMPLETE':'COMMAND SIGNAL LOST');text('result-title',sim.result==='victory'?'Yorktown neutralized.':'Enterprise lost.');text('result-description',`Engagement ${time(sim.time)} · ${sim.shots} weapons fired · Enterprise hull ${fmt(p.hull)}%`);renderDebrief();}
   }
-  let cinemaTacticalSize,cinemaTacticalProjection,cinemaTacticalZoom=1;
+  const cinemaTacticalDefaultZoom=Math.exp(-6*120*.0015);
+  let cinemaTacticalSize,cinemaTacticalProjection,cinemaTacticalZoom=cinemaTacticalDefaultZoom;
+  const cinemaTacticalOrbit={yaw:.55,elevation:.65};
   const cinemaTacticalPan={x:0,z:0};
+  for(const [id,index] of [['cinema-take-a',0],['cinema-take-b',1],['cinema-take-c',2],['cinema-take-auto',null]]){
+    const button=$(id);
+    button.addEventListener('click',event=>{event.stopPropagation();scene?.takeCinemaCamera(index);});
+    for(const type of ['pointerdown','dblclick'])button.addEventListener(type,event=>event.stopPropagation());
+  }
   for(const [panelId,titleId,bodyId] of [['cinema-tactical','cinema-tactical-title','cinema-tactical-body'],['cinema-camera-controls','cinema-camera-title','cinema-camera-body']]){
-    const title=$(titleId),body=$(bodyId);
+    const title=$(titleId),body=$(bodyId),moveWithKey=makeCinemaPanelDraggable($(panelId),title);
     const toggle=event=>{
       event.preventDefault();event.stopPropagation();body.hidden=!body.hidden;
-      title.setAttribute('aria-expanded',String(!body.hidden));title.title='Double-click to '+(body.hidden?'expand':'collapse');
+      title.setAttribute('aria-expanded',String(!body.hidden));title.title='Drag to move. Double-click to '+(body.hidden?'expand':'collapse');
       $(panelId).classList.toggle('is-collapsed',body.hidden);
     };
     title.addEventListener('dblclick',toggle);
-    title.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){toggle(event);}});
+    title.addEventListener('keydown',event=>{if(moveWithKey(event))return;if(event.key==='Enter'||event.key===' '){toggle(event);}});
     title.addEventListener('click',event=>{if(event.detail===0)toggle(event);});
   }
-  $('cinema-tactical').title='Scroll over the tactical map to zoom. Double-click to reset.';
+  function makeCinemaPanelDraggable(panel,header){
+    let drag=null,moved=false;
+    const position={x:0,y:0};
+    header.title='Drag to move. Double-click to collapse. Arrow keys move the panel.';
+    function move(dx,dy){
+      const screen=$('battle-screen'),bounds=screen.getBoundingClientRect(),rect=panel.getBoundingClientRect();
+      if(!bounds.width||!bounds.height||!rect.width||!rect.height)return;
+      const scale=bounds.width/screen.clientWidth||1;
+      position.x+=B.clamp(dx,(bounds.left-rect.left)/scale,(bounds.left+bounds.width-rect.left-rect.width)/scale);
+      position.y+=B.clamp(dy,(bounds.top-rect.top)/scale,(bounds.top+bounds.height-rect.top-rect.height)/scale);
+      panel.style.transform=`translate(${position.x}px, ${position.y}px)`;
+    }
+    header.addEventListener('pointerdown',event=>{
+      if(event.button>0)return;
+      event.preventDefault();event.stopPropagation();
+      drag={x:event.clientX,y:event.clientY};
+      header.setPointerCapture(event.pointerId);header.classList.add('is-dragging');
+    });
+    header.addEventListener('pointermove',event=>{
+      if(!drag)return;
+      event.preventDefault();event.stopPropagation();
+      const screen=$('battle-screen'),scale=screen.getBoundingClientRect().width/screen.clientWidth||1;
+      const dx=(event.clientX-drag.x)/scale,dy=(event.clientY-drag.y)/scale;
+      if(dx||dy){moved=true;move(dx,dy);}
+      drag={x:event.clientX,y:event.clientY};
+    });
+    for(const type of ['pointerup','pointercancel','lostpointercapture'])header.addEventListener(type,()=>{drag=null;header.classList.remove('is-dragging');});
+    new ResizeObserver(()=>{if(moved)move(0,0);}).observe($('battle-screen'));
+    new ResizeObserver(()=>{if(moved)move(0,0);}).observe(panel);
+    // Enter/Space still collapse the panel; arrows move only the focused panel.
+    return event=>{
+      const direction={ArrowLeft:[-10,0],ArrowRight:[10,0],ArrowUp:[0,-10],ArrowDown:[0,10]}[event.key];
+      if(!direction)return false;
+      event.preventDefault();event.stopPropagation();moved=true;move(...direction);return true;
+    };
+  }
+  $('cinema-tactical').title='Drag the header to move. Drag the map to orbit. Scroll to zoom. Double-click the map to reset.';
+  let cinemaTacticalDrag=null;
+  const cinemaMap=$('cinema-tactical-map');
+  cinemaMap.addEventListener('pointerdown',event=>{event.preventDefault();event.stopPropagation();cinemaTacticalDrag={x:event.clientX,y:event.clientY,...cinemaTacticalOrbit};cinemaMap.setPointerCapture(event.pointerId);});
+  cinemaMap.addEventListener('pointermove',event=>{if(!cinemaTacticalDrag)return;event.stopPropagation();cinemaTacticalOrbit.yaw=cinemaTacticalDrag.yaw-(event.clientX-cinemaTacticalDrag.x)*.01;cinemaTacticalOrbit.elevation=B.clamp(cinemaTacticalDrag.elevation+(event.clientY-cinemaTacticalDrag.y)*.008,-1.45,1.45);});
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])cinemaMap.addEventListener(type,()=>{cinemaTacticalDrag=null;});
   $('cinema-tactical').addEventListener('wheel',event=>{
     if($('cinema-tactical-body').hidden||!cinemaTacticalProjection||!event.deltaY)return;
     event.preventDefault();event.stopPropagation();
     const view=cinemaTacticalProjection,rect=$('cinema-tactical-map').getBoundingClientRect();
     const delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?view.h:1);
-    const next=B.clamp(cinemaTacticalZoom*Math.exp(-delta*.0015),.5,8),ratio=next/cinemaTacticalZoom;
+    const next=B.clamp(cinemaTacticalZoom*Math.exp(-delta*.0015),.25,8),ratio=next/cinemaTacticalZoom;
     // Keep the world point under the mouse in place while changing map scale.
     const x=B.clamp((event.clientX-rect.left)/rect.width,0,1)*view.w-view.w/2;
     const z=B.clamp((event.clientY-rect.top)/rect.height,0,1)*view.h-view.h/2;
-    cinemaTacticalPan.x+=x/view.scale*(1-1/ratio);cinemaTacticalPan.z+=z/view.scale*(1-1/ratio);
+    const u=x/view.scale*(1-1/ratio),v=-z/view.scale*(1-1/ratio),{right,up}=view,det=right.x*up.z-right.z*up.x;
+    if(Math.abs(det)>.15){cinemaTacticalPan.x+=(u*up.z-right.z*v)/det;cinemaTacticalPan.z+=(right.x*v-u*up.x)/det;}
     cinemaTacticalZoom=next;view.scale*=ratio;
   },{passive:false});
   $('cinema-tactical').addEventListener('dblclick',event=>{
-    event.preventDefault();event.stopPropagation();cinemaTacticalZoom=1;cinemaTacticalPan.x=cinemaTacticalPan.z=0;
+    event.preventDefault();event.stopPropagation();cinemaTacticalZoom=cinemaTacticalDefaultZoom;cinemaTacticalPan.x=cinemaTacticalPan.z=0;cinemaTacticalOrbit.yaw=.55;cinemaTacticalOrbit.elevation=.65;
   });
   function cinemaTactical(){
     drawCinemaTactical();
@@ -599,6 +809,13 @@
   function drawCinemaTactical(){
     const panel=$('cinema-tactical'),visible=scene?.mode==='cinematic'&&!replayView?.active&&!sim.result&&$('launch-card').hidden;
     if(panel.hidden===visible)panel.hidden=!visible;if(!visible)return;
+    const director=scene.cinemaDirector;
+    const tacticalStatus=$('cinema-tactical-title').querySelector('span:last-child');
+    if(tacticalStatus)tacticalStatus.textContent=director?.active>=4?'ON AIR / ENT CHASE':director?.active===3?'ON AIR / ENT POV':'3D / ORBIT';
+    for(const [id,selected] of [['cinema-take-a',director?.active===0],['cinema-take-b',director?.active===1],['cinema-take-c',director?.active===2],['cinema-take-auto',director?.manual==null]]){
+      const button=$(id),pressed=String(selected);
+      if(button.getAttribute('aria-pressed')!==pressed)button.setAttribute('aria-pressed',pressed);
+    }
     if($('cinema-tactical-body').hidden)return;
     const canvas=$('cinema-tactical-map');
     // Reading clientWidth after the HUD's DOM writes forces a full style/layout
@@ -606,58 +823,21 @@
     if(!cinemaTacticalSize){
       cinemaTacticalSize={width:0,height:0};
       new ResizeObserver(([entry])=>{cinemaTacticalSize=entry.contentRect;}).observe(canvas);
+      // Preserve the original map height as the rail resizes. Widen the outer
+      // panel to its rendered height without feeding that width back into height.
+      canvas.style.aspectRatio='auto';
+      new ResizeObserver(([entry])=>{
+        canvas.style.height=Math.max(0,entry.contentRect.width-2)+'px';
+      }).observe($('cinema-overlays'));
+      new ResizeObserver(([entry])=>{
+        panel.style.width=$('cinema-tactical-body').hidden?'100%':(entry.borderBoxSize?.[0]?.blockSize??entry.contentRect.height+2)+'px';
+      }).observe(panel);
     }
     const {width:w,height:h}=cinemaTacticalSize;
     if(!w||!h)return;
     const dpr=Math.min(devicePixelRatio,2),width=Math.floor(w*dpr),height=Math.floor(h*dpr);
     if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
-    const c=canvas.getContext('2d'),p=sim.player,e=sim.enemy,k=sim.station,shuttle=scene.cinemaShuttlePose;
-    const points=[p,e,k,...(shuttle?[{x:shuttle.position.x,z:shuttle.position.z}]:[])];
-    const minX=Math.min(...points.map(s=>s.x)),maxX=Math.max(...points.map(s=>s.x)),minZ=Math.min(...points.map(s=>s.z)),maxZ=Math.max(...points.map(s=>s.z));
-    const centerX=(minX+maxX)/2+cinemaTacticalPan.x,centerZ=(minZ+maxZ)/2+cinemaTacticalPan.z,padding=24;
-    const scale=Math.min((w-padding*2)/Math.max(1500,maxX-minX+700),(h-padding*2)/Math.max(1500,maxZ-minZ+700))*cinemaTacticalZoom;
-    cinemaTacticalProjection={w,h,scale};
-    const project=s=>({x:w/2+(s.x-centerX)*scale,y:h/2+(s.z-centerZ)*scale});
-    c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);c.save();
-    c.strokeStyle='#32506355';c.lineWidth=.6;c.beginPath();
-    const spanX=w/scale,spanZ=h/scale,grid=500;
-    for(let x=Math.ceil((centerX-spanX/2)/grid)*grid;x<centerX+spanX/2;x+=grid){const at=project({x,z:centerZ});c.moveTo(at.x,0);c.lineTo(at.x,h);}
-    for(let z=Math.ceil((centerZ-spanZ/2)/grid)*grid;z<centerZ+spanZ/2;z+=grid){const at=project({x:centerX,z});c.moveTo(0,at.y);c.lineTo(w,at.y);}
-    c.stroke();
-    const station=project(k),radius=Math.max(3,335*scale);c.strokeStyle='#7d929d';
-    c.beginPath();c.arc(station.x,station.y,radius,0,Math.PI*2);c.stroke();
-    c.fillStyle='#8ba0ad';c.font='7px Consolas';c.fillText('K7',station.x+radius+3,station.y+2);
-    for(const [ship,color] of [[p,'#7eb4ff'],[e,'#ed9889']]){
-      const at=project(ship);c.save();c.translate(at.x,at.y);c.rotate(ship.heading*Math.PI/180);
-      c.strokeStyle=color;c.lineWidth=.9;c.lineJoin='round';c.lineCap='round';
-      // Keep the sketch's clean component outlines, using the actual model's
-      // top projection for its saucer, hull, neck, pylons and nacelles.
-      const outline=scene.tacticalShipOutline?.(scene.ships?.[ship.name]);
-      for(const part of outline?.parts||[]){
-        if(part.side&&ship.detachedNacelles?.[part.side])continue;
-        c.beginPath();part.points.forEach(([x,z],i)=>{const px=x*outline.scale,py=(z-outline.centerZ)*outline.scale;if(i)c.lineTo(px,py);else c.moveTo(px,py);});
-        c.closePath();c.stroke();
-      }
-      c.restore();
-    }
-    if(shuttle&&window.BattleCameraShuttleOutline){
-      const at=project(shuttle.position),yaw=Math.atan2(shuttle.gaze.x,-shuttle.gaze.z);
-      // Yorktown's schematic is 25 pixels long; keep the shuttle at 50%.
-      const size=25*.5;
-      c.save();c.translate(at.x,at.y);c.rotate(yaw);c.strokeStyle='#eab273';c.lineWidth=.9;c.lineJoin='round';
-      const viewRadius=Math.max(Math.hypot(at.x,at.y),Math.hypot(w-at.x,at.y),Math.hypot(at.x,h-at.y),Math.hypot(w-at.x,h-at.y))+2,halfView=(shuttle.horizontalFov??Math.PI/3)/2;
-      c.fillStyle='#f5dc6212';c.beginPath();c.moveTo(0,0);c.arc(0,0,viewRadius,-Math.PI/2-halfView,-Math.PI/2+halfView);c.closePath();c.fill();
-      c.strokeStyle='#f5dc624d';c.beginPath();c.arc(0,0,viewRadius,-Math.PI/2-halfView,-Math.PI/2+halfView);c.stroke();
-      c.strokeStyle='#f5dc6226';c.beginPath();
-      for(const angle of [-halfView,halfView]){c.moveTo(0,0);c.lineTo(Math.sin(angle)*viewRadius,-Math.cos(angle)*viewRadius);}c.stroke();c.strokeStyle='#eab273';
-      for(const points of window.BattleCameraShuttleOutline.paths){
-        c.beginPath();points.forEach(([x,z],i)=>{if(i)c.lineTo(x*size,z*size);else c.moveTo(x*size,z*size);});c.closePath();c.stroke();
-      }
-      c.setLineDash([2,2]);c.beginPath();c.moveTo(0,-size*.5);c.lineTo(0,-viewRadius);c.stroke();c.restore();
-    }
-    const distance=w*.23/scale,unit=10**Math.floor(Math.log10(distance)),bar=[5,2,1].find(n=>n*unit<=distance)*unit;
-    c.strokeStyle='#718d9e';c.lineWidth=1;c.beginPath();c.moveTo(8,h-9);c.lineTo(8+bar*scale,h-9);c.stroke();
-    c.fillStyle='#91a6b4';c.font='7px Consolas';c.fillText(Number((bar/100).toPrecision(3))+' KM',8,h-13);c.restore();
+    cinemaTacticalProjection=scene.renderCinemaTactical(canvas,w,h,{zoom:cinemaTacticalZoom,pan:cinemaTacticalPan,...cinemaTacticalOrbit});
   }
   function radar(){
     const canvas=$('radar'),w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(devicePixelRatio,2);if(canvas.width!==Math.floor(w*dpr)||canvas.height!==Math.floor(h*dpr)){canvas.width=w*dpr;canvas.height=h*dpr;}const c=canvas.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);const x=w/2,y=h/2,r=h*.39;
@@ -669,7 +849,10 @@
     c.restore();c.fillStyle='#dce2e7';c.font='7px Consolas';c.fillText('RELATIVE / 3D',14,h-8);c.textAlign='right';c.fillText(sim.contact?'CONTACT 01':'NO CONTACT',w-14,h-8);c.textAlign='left';
   }
   $('spatial-guides').addEventListener('click',()=>{
-    if(!scene||scene.mode==='cinematic')return;scene.spatialEnabled=!scene.spatialEnabled;syncGridButton();
+    if(!scene)return;
+    if(scene.mode==='cinematic')scene.cinemaTacticalGridEnabled=scene.cinemaTacticalGridEnabled===false;
+    else scene.spatialEnabled=!scene.spatialEnabled;
+    syncGridButton();
   });
   function hud(){
     const canvas=$('hud'),w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(devicePixelRatio,2);if(canvas.width!==Math.floor(w*dpr)||canvas.height!==Math.floor(h*dpr)){canvas.width=w*dpr;canvas.height=h*dpr;}const c=canvas.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
@@ -715,8 +898,8 @@
   const bridgeWarnings=window.BattleBridgeWarnings?new window.BattleBridgeWarnings():null;
   let helmQueue=[],helmCurrent=null,helmRemaining=0,enterpriseVoiceLost=false;
   const announcedTorpedoes=new Set();
-  let difficultCommandReply=0,directHitReply=0,collisionVoiceAt=-Infinity;
-  function clearHelm({welcome=true}={}){cinemaQAVoice?.reset();lastSpokenPhrase='';stopHelmSpeech({welcome});bridgeWarnings?.reset();announcedTorpedoes.clear();difficultCommandReply=0;directHitReply=0;collisionVoiceAt=-Infinity;helmQueue=[];helmCurrent=null;helmRemaining=0;helmSpeaking=false;enterpriseVoiceLost=false;$('helm-dialogue').hidden=true;}
+  let difficultCommandReply=0,directHitReply=0,collisionVoiceAt=-Infinity,k7AttackVoiceAt=-Infinity;
+  function clearHelm({welcome=true}={}){cinemaQAVoice?.reset();lastSpokenPhrase='';stopHelmSpeech({welcome});bridgeWarnings?.reset();announcedTorpedoes.clear();difficultCommandReply=0;directHitReply=0;collisionVoiceAt=-Infinity;k7AttackVoiceAt=-Infinity;helmQueue=[];helmCurrent=null;helmRemaining=0;helmSpeaking=false;enterpriseVoiceLost=false;$('helm-dialogue').hidden=true;}
   function helmCommandIsDifficult(){
     const p=sim.player,t=sim.turn;
     if(sim.freeFlight||sim.result)return false;
@@ -768,6 +951,11 @@
       return;
     }
     const pass=sim.turn.number;
+    if(['beam','launch'].includes(event.type)&&event.from===sim.enemy.name&&event.to==='K7'&&!event.practice&&!sim.freeFlight&&sim.time-k7AttackVoiceAt>=12){
+      k7AttackVoiceAt=sim.time;const at=sim.time;
+      const line=queueHelm('k7-under-attack','',"They're attacking K-7!",3,()=>!enterpriseVoiceLost&&!sim.result&&!sim.freeFlight&&sim.time-at<=8,'allison');
+      if(line){helmQueue.splice(helmQueue.indexOf(line),1);helmQueue.unshift(line);}
+    }
     if(event.type==='scan'){
       const at=sim.time;
       queueHelm('sensor-scan','','Scanning',2,()=>!enterpriseVoiceLost&&!sim.result&&sim.turn.number===pass&&sim.time-at<=8,'allison');
@@ -860,7 +1048,7 @@
   }
   function claimReplayPhrase(words){
     const phrase=String(words).toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-    if(!phrase||phrase===replayLastSpokenPhrase&&!['scanning','torpedo incoming','we missed','yorktown missed','collision','let s grab this opportunity fire'].includes(phrase))return false;replayLastSpokenPhrase=phrase;return true;
+    if(!phrase||phrase===replayLastSpokenPhrase&&!['scanning','torpedo incoming','we missed','yorktown missed','they re attacking k 7','weapons are back online','collision','let s grab this opportunity fire','this will work'].includes(phrase))return false;replayLastSpokenPhrase=phrase;return true;
   }
   function stopReplaySpeech(){
     replayVoiceGeneration++;replayReplyAt=0;replayFarewellAt=0;replayVoiceQueue=[];replayVoiceSpeaking=false;replayVoiceAudio?.stop();
@@ -882,8 +1070,9 @@
   }
   function updateHelm(dt){
     if(sim.running||sim.result)helmRemaining-=dt;
+    if(demoMode&&captainNarration?.welcomeAudio)return;
     if(updateEngineLossSpeech())return;
-    if(helmCurrent&&['incoming-torpedo','hull-hit'].includes(helmCurrent.key)&&!helmCurrent.valid()){
+    if(helmCurrent&&(['incoming-torpedo','hull-hit'].includes(helmCurrent.key)||/^erica-.+-(?:offline|online)$/.test(helmCurrent.key))&&!helmCurrent.valid()){
       bridgeVoiceAudio?.stop();helmSpeechGeneration++;helmSpeaking=false;helmCurrent=null;helmRemaining=0;
     }
     if(helmSpeaking||!sim.running&&!sim.result)return;
@@ -964,7 +1153,7 @@
     }
   }
   function frame(now){
-    cinemaQAVoice?.update({visible:scene?.mode==='cinematic'&&!replayView?.active,enabled:audioOn&&helmSpeechEnabled&&!document.hidden,playing:sim.running,sim});
+    cinemaQAVoice?.update({visible:scene?.mode==='cinematic'&&!replayView?.active,enabled:audioOn&&helmSpeechEnabled&&!document.hidden&&!demoMode,playing:sim.running,sim});
     updateViewscreenAudio();updateWelcomeNarration();
     if(sim.result){firingVoice?.abandon();manualShots=[];}
     else if(!sim.running||document.hidden||replayView?.active)cancelFiringVoice();
@@ -973,14 +1162,17 @@
     else if(manualShots.length)tryManualFire();
     const elapsed=Math.max(0,now-lastFrame);
     const dt=Math.min(elapsed/1000,.06);lastFrame=now;if(now>calloutUntil&&!$('combat-callout').hidden)$('combat-callout').hidden=true;
-    if(replayView?.active){replayView.tick(dt);updateReplaySpeech();updateEngineHum(replayView.player.state,!replayView.player.paused&&!replayView.player.ended);updateRedAlert();updateIntroAudio(dt);requestAnimationFrame(frame);return;}
+    if(replayView?.active){directorRecorder?.suspend('replay');replayView.tick(dt);updateLiveCamera();updateReplaySpeech();updateEngineHum(replayView.player.state,!replayView.player.paused&&!replayView.player.ended);updateRedAlert();updateIntroAudio(dt);requestAnimationFrame(frame);return;}
     if(sim.running){sim.tick(dt,keys);if(held.has('phaser')&&!manualShots.length&&sim.status('phaser',sim.player,sim.enemy,false)==='READY')fire('phaser');}
-    if(sim.running&&bestGuessEnabled&&sim.turn.phase==='review'&&canBestGuessTurn())bestGuessTurn();
+    if(sim.running&&bestGuessEnabled&&canBestGuessTurn()){
+      if(takeItFromHereEnabled&&takeItFromHereStrategy)strategyTurn();
+      else bestGuessTurn();
+    }
     else if(sim.running&&randomSelectionEnabled&&sim.turn.phase==='review'&&canBestGuessTurn())randomSelectionTurn();
     updateEngineHum();updateRedAlert();updateIntroAudio(dt);events();updateHelm(dt);if(!sim.running&&!sim.result)weaponAudio?.stopAll();
     let sceneDt=sim.running?dt:0;
-    if(sim.result){if(!endingStarted){endingStarted=true;endingElapsed=0;}sceneDt=Math.min(dt,Math.max(0,B.DESTRUCTION_DURATION-endingElapsed));endingElapsed+=dt;}
-    scene?.update(sceneDt,!sim.running&&!sim.result);hud();radar();cinemaTactical();
+    if(sim.result){if(!endingStarted){endingStarted=true;endingElapsed=0;}sceneDt=sim.result==='victory'?dt:Math.min(dt,Math.max(0,B.DESTRUCTION_DURATION-endingElapsed));endingElapsed+=dt;}
+    scene?.update(sceneDt,!sim.running&&!sim.result);directorRecorder?.tick();updateLiveCamera();hud();radar();cinemaTactical();
     if(now-lastUI>100||sim.result&&endingElapsed>=B.DESTRUCTION_DURATION&&$('result').hidden){ui();lastUI=now;}requestAnimationFrame(frame);
   }
   ui();requestAnimationFrame(frame);

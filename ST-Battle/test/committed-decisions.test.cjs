@@ -77,6 +77,44 @@ test('shield-sector decisions ignore alternating suggestions but accept sustaine
   assert.equal(s.committedAttackArc(mind,'port','1:1'),'port','a new committed maneuver can choose a new approach');
   assert.equal(s.committedAttackArc(mind,'starboard','1:1',true),'starboard','a decisive firing opportunity can override the hold');
 });
+
+test('all Enterprise attack legs discard an obsolete long sweep and curve toward the enemy',()=>{
+  for(const route of ['direct','port','starboard','above','below','behind','hide']){
+    const s=duel(route),p=s.player,n=s.turn.navigation;
+    Object.assign(p,{heading:0,turnRate:0,yawAcceleration:0,sweepTurnSide:-1,steeringHeading:190});
+    const h=170*Math.PI/180;Object.assign(s.enemy,{x:p.x+Math.sin(h)*1500,y:0,z:p.z-Math.cos(h)*1500});
+    Object.assign(n,{stage:'attack',rearPhase:'stern',rearAcquired:true,rearLostFor:0});
+    s.autoHelm(.05);
+    assert.equal(p.sweepTurnSide,0,route);assert(p.turnRate>0,`${route} turns along the shorter inward arc`);
+  }
+});
+
+function yorktownAttack(){
+  const s=duel('port');s.fire=()=>false;s.autoHelm=()=>{};s.thinkEnemy=()=>{};s.enemyHasContact=()=>true;s.stationTrace=()=>null;
+  s.turn.enemyOrders=[{weapon:'phaser',target:'hull',range:1500,status:'pending',maneuvers:[0]}];
+  return s;
+}
+
+test('Yorktown keeps its offensive course through speculative jinks but responds to a real incoming torpedo',()=>{
+  for(const threat of [false,true]){
+    const s=yorktownAttack(),e=s.enemy;
+    e.heading=180;e.speed=0;s.player.speed=0;
+    s.enemyMind.evadeUntil=s.time+10;s.enemyMind.evadeAim={x:e.x+800,y:200,z:e.z-600};
+    if(threat)s.projectiles=[{id:'incoming',from:s.player.name,target:e.name,pos:{x:e.x,y:e.y,z:e.z+400},heading:0,pitch:0,life:0,maxLife:8,strength:1}];
+    let aim,urgent,immediate,shortest;s.steerFlight=(ship,point,dt,yaw,pitch,u,i,c)=>{if(ship===e){aim=point;urgent=u;immediate=i;shortest=c;}};
+    s.tick(.05);
+    if(threat){assert.equal(aim,s.enemyMind.evadeAim);assert.equal(urgent,true);}
+    else{assert.equal(aim,s.player);assert.equal(immediate,true);assert.equal(shortest,true);}
+  }
+});
+
+test('Yorktown attacks by the shorter inward curve instead of holding a stale aft-firing course',()=>{
+  const s=yorktownAttack(),e=s.enemy,p=s.player;
+  Object.assign(e,{x:6000,y:0,z:0,heading:0,pitch:0,speed:0,turnRate:0,yawAcceleration:0,sweepTurnSide:-1,steeringHeading:190});
+  const h=170*Math.PI/180;Object.assign(p,{x:e.x+Math.sin(h)*1500,y:0,z:e.z-Math.cos(h)*1500,speed:0});
+  s.tick(.05);
+  assert.equal(e.sweepTurnSide,0);assert(e.turnRate>0);assert(Math.abs(B.delta(e.steeringHeading,B.bearing(e,p)))<1);
+});
 test('rear attacks keep their acquired attack leg across brief sector-boundary crossings',()=>{
   const s=duel('behind'),n=s.turn.navigation;n.rearPhase='stern';
   s.player.z=s.enemy.z+600;s.autoHelm(.05);assert.equal(n.stage,'attack');

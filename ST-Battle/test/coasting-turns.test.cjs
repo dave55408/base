@@ -4,7 +4,7 @@ function duel(){
   Object.assign(s.player,{x:6000,y:0,z:0,heading:0,pitch:0,turnRate:0,speed:100});
   Object.assign(s.enemy,{x:6700,y:0,z:0,heading:0,pitch:0,turnRate:0,speed:100});return s;
 }
-test('either ship can cut thrust and rotate into forward firing arc while continuing its original trajectory',()=>{
+test('either ship can cut thrust and rotate toward the target while continuing its original trajectory',()=>{
   for(const side of ['player','enemy']){
     const s=duel(),ship=s[side],enemy=side==='player'?s.enemy:s.player;
     const original=B.direction(ship);let acquired=false;
@@ -14,7 +14,7 @@ test('either ship can cut thrust and rotate into forward firing arc while contin
       s.steerFlight(ship,enemy,.05,42,30,false,true,true);
       const v=s.moveFlightVelocity(ship,.05);for(const axis of ['x','y','z'])ship[axis]+=v[axis]*.05;
       if(ship.coastingTurn){assert(Math.abs(v.x-original.x*100)<1e-8);assert(Math.abs(v.z-original.z*100)<1e-8);}
-      if(s.forwardFiringArc('phaser',ship,enemy)){acquired=true;assert(ship.coastingTurn,'the bow can acquire the target before changing the trajectory');break;}
+      if(B.angle(ship,enemy)<=65){acquired=true;assert(ship.coastingTurn,'the bow can acquire the target before changing the trajectory');break;}
     }
     assert(acquired);assert(Math.abs(ship.turnRate)>0);assert.equal(ship.flightAcceleration,0);
   }

@@ -64,7 +64,7 @@ test('live target updates exploit new breaches without adding shots or resetting
   assert.equal(s.enemy.cooldown.phaser,1.2);assert.equal(s.enemy.capacitor,63);assert.equal(s.turn.spent.enemy.phaser,1);assert.equal(s.turn.enemyOrders.length,3);
 });
 test('a retreating captain can repair using finite parts and re-engage after stabilizing',()=>{
-  const s=duel();s.fire=()=>false;s.player.repairBudget=0;s.enemy.hull=24;
+  const s=duel();s.enemyManeuver='engage';s.enemyPersonality='flanker';s.enemyMind.attackK7=false;s.fire=()=>false;s.player.repairBudget=0;s.enemy.hull=24;
   for(let i=0;i<430&&!s.result;i++){if(s.turn.phase==='review')s.commitOrders();s.tick(.1);}
   assert(s.enemy.hull>=35);assert(s.enemy.repairBudget<30);assert(s.enemy.repairBudget>=0);assert.equal(s.enemyRetreating,false);
   assert(s.turn.spent.enemy.phaser<=2&&s.turn.spent.enemy.torpedo<=1);
@@ -107,9 +107,9 @@ test('Yorktown pursues a damaged Enterprise after spending its salvo and during 
   }
 });
 
-test('damaged Enterprise cancels ordinary Yorktown retreat, while emergency retreat and Free Flight remain available',()=>{
+test('damaged Enterprise cancels Yorktown retreat even at critical hull, while Free Flight stays independent',()=>{
   const s=duel();s.player.hull=60;s.enemy.hull=24;s.enemyRetreating=true;s.fire=()=>false;s.tick(.1);assert.equal(s.enemyRetreating,false);
-  s.enemy.hull=10;s.tick(.1);assert.equal(s.enemyPressesAdvantage(),false);assert.equal(s.enemyRetreating,true,'critical Yorktown can still escape');
+  s.enemy.hull=10;s.tick(.1);assert.equal(s.enemyPressesAdvantage(),true);assert.equal(s.enemyRetreating,false,'critical Yorktown keeps pressing a wounded opponent');
   s.freeFlight=true;s.enemy.hull=100;assert.equal(s.enemyPressesAdvantage(),false);
 });
 
@@ -132,7 +132,7 @@ test('Enterprise red alert prevents Yorktown breakaway even with critical hull a
     assert.equal(s.enemyRetreating,false);assert.equal(s.enemyMind.runAwaySince,null);
     assert.equal(mode,'pursuit');assert.equal(aim.x,p.x);assert.equal(aim.z,p.z);
     assert.deepEqual(s.turn.spent.enemy,{phaser:2,torpedo:1});
-    p.hull=25;assert.equal(s.enemyPressesAdvantage(),false,'emergency retreat returns above the red alert threshold');
+    p.hull=25;assert.equal(s.enemyPressesAdvantage(),true,'pressure continues above the red alert threshold while Enterprise is wounded');
     p.hull=24;s.freeFlight=true;assert.equal(s.enemyPressesAdvantage(),false);
   }
 });
@@ -149,7 +149,29 @@ test('Yorktown commits offensive power against wounded Enterprise despite its ow
     assert.equal(s.enemyRetreating,false);assert.equal(s.enemy.tactic,'PRESSING ATTACK');
     assert.equal(s.enemy.power.weapons,34);assert.equal(s.enemy.power.engines,34);
     s.enemyMind.nextThink=0;s.enemyMind.evadeUntil=s.time+2;s.thinkEnemy();
-    assert.equal(s.enemy.tactic,'DEFENSIVE','a short torpedo dodge still takes priority');
+    assert.equal(s.enemy.tactic,'PRESSING ATTACK','a defensive dodge cannot override pressure on wounded Enterprise');
+    assert.equal(s.enemyMind.evadeUntil,0);
+  }
+});
+
+test('Yorktown presses every kind of Enterprise vulnerability despite its own critical damage',()=>{
+  for(const wound of ['hull','reactor','weapons','engines','shields','nacelle']){
+    const s=duel(),p=s.player,e=s.enemy;
+    if(wound==='hull')p.hull=60;
+    else if(wound==='reactor')p.reactor=45;
+    else if(wound==='shields')p.shields.fore=20;
+    else if(wound==='nacelle')p.detachedNacelles.port=true;
+    else p.integrity[wound]=20;
+    e.hull=10;e.integrity.weapons=0;e.repairBudget=0;s.enemyRetreating=true;
+    s.enemyMind.reengageUntil=100;s.enemyMind.evadeUntil=100;s.enemyMind.evadeAim={x:5000,y:500,z:-5000};
+    s.projectiles=[{id:71,target:'Yorktown',pos:{x:e.x,y:e.y,z:e.z+200}}];
+    s.thinkEnemy();assert.equal(e.tactic,'PRESSING ATTACK',wound);assert.equal(s.enemyMind.evadeAim,null);
+    s.projectiles=[];s.stationTrace=()=>null;s.fire=()=>false;s.beforePlayerFire=()=>false;
+    let aim;s.steerFlight=(ship,target)=>{if(ship===e)aim={...target};};
+    s.adjustFlightSpeed=()=>{};s.tick(.05);
+    assert.equal(s.enemyRetreating,false);assert.equal(aim.x,p.x);assert(aim.z>=p.z,'pursuit or a forward firing lead replaces a defensive flank');
+    assert(s.turn.spent.enemy.phaser<=2&&s.turn.spent.enemy.torpedo<=1);
+    s.result='defeat';assert.equal(s.enemyPressesAdvantage(),false);
   }
 });
 

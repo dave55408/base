@@ -10,6 +10,7 @@
         this.selectedPreset=style;this.presetSignature=JSON.stringify([this.editor.turn.draftManeuvers,this.editor.turn.draft]);
         this.maneuverIndex=0;this.editingManeuver=null;
         this.view='maneuver';this.autoAdvancePending=false;this.error('');this.render();this.onChange();
+        this.onQuickSetting?.(style);
       };
       for(let i=0;i<Battle.ATTACK_COUNT;i++)this.$('plan-step-'+i).onclick=()=>this.selectStep(i);
       for(let i=0;i<Battle.MANEUVER_COUNT;i++){
@@ -68,11 +69,13 @@
     }
     open(){
       if(this.sim.result||this.dialog.open)return;
-      this.openWasPlanning=!this.sim.maneuvering;this.openPass=this.sim.turn.number;
+      this.openWasFreeFlight=!!this.sim.freeFlight;
+      this.openWasPlanning=this.openWasFreeFlight||!this.sim.maneuvering;this.openPass=this.sim.turn.number;
       this.selectedPreset=null;this.presetSignature=null;
       this.pausedForPlanning=this.openWasPlanning&&this.sim.running;
       if(this.openWasPlanning)this.sim.running=false;
       this.editor=Object.create(this.sim);this.editor.turn=copy(this.sim.turn);if(!this.openWasPlanning)this.editor.running=true;
+      if(this.openWasFreeFlight){this.editor.freeFlight=false;this.editor.turnBased=true;this.editor.turn.phase='planning';}
       if(this.hasAppliedRevision){this.editor.turn.draft=copy(this.pendingRevision.plan);this.editor.turn.draftManeuvers=[...this.pendingRevision.routes];}
       this.maneuverIndex=this.openWasPlanning?0:this.sim.turn.stageIndex;this.editingManeuver=null;
       this.view='maneuver';this.editingManeuver=null;
@@ -227,6 +230,7 @@
       this.$('maneuver-next').hidden=true;
       this.$('wizard-title').textContent=!planning?'Adjust pending attack targets':choosing?this.editingManeuver!==null?'Edit selected maneuver':'Choose up to two maneuvers':flee?'Repair turn':`Attack ${this.index+1} / configure once`;
       this.$('wizard-intro').textContent=planning?'Choose up to two maneuvers. Configure three attacks, then select Commit plan.':'Select pending attack targets, then Apply changes. Commit below resumes the turn.';
+      if(this.openWasFreeFlight)this.$('wizard-intro').textContent='Review or edit your battle plan. Commit plan starts combat from your current position. Cancel returns to Free Flight.';
       this.$('attack-maneuver-hint').textContent=planning?'Toggle the maneuvers for this attack. Lit means selected. Three scheduled shots, plus manual firing while energy and ammunition permit.':'Maneuver assignments, weapon and firing range are locked until the turn ends.';
       this.$('editing-step').textContent=`ATTACK ${this.index+1} / ${planning?'WEAPON AND MANEUVERS':'TARGET ONLY'}`;
       for(const weapon of ['phaser','torpedo']){

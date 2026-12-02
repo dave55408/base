@@ -15,7 +15,7 @@ function view(s,kind,screenAt,key=kind){
   s.camera.position.copy(position);return {position,target,cut};
 }
 
-test('turn replay uses continuous Cinema coverage around preserved close-up inserts',()=>{
+test('turn replay uses the Cinema shuttles and Enterprise POV through action and detail beats',()=>{
   const s=cameraScene(),T=s.T;s.orbit={x:0,y:0};s.zoom=1;s.mode='cinematic';
   const position=new T.Vector3(),target=new T.Vector3();
   const take=(kind,time,extra={})=>{
@@ -29,18 +29,35 @@ test('turn replay uses continuous Cinema coverage around preserved close-up inse
   assert(s.sim.replayShot.cinema);assert.equal(s.cinemaTracking.focus,'pair');
   const state=s.cinemaTracking,shuttlePosition=state.position.clone();
   take('component',7,{damageInsert:true,event:{system:'engines'}});
-  assert.equal(s.sim.replayShot.cinema,false);assert.equal(s.replayComposition.framing,'close');
-  assert.equal(s.sim.replayShot.cameraKind,'component');
-  assert(state.position.distanceTo(shuttlePosition)<=state.maxSpeed*.05+1e-7,'the shuttle continues behind the inserted close-up within its current speed limit');
+  assert.equal(s.sim.replayShot.cinema,true);assert.equal(s.replayComposition.framing,'close');
+  assert.equal(s.cinemaShuttlePoses.length,3);
+  assert(state.position.distanceTo(shuttlePosition)<=state.maxSpeed*.05+1e-7,'both shuttles keep flying during detail beats');
   take('duel',10);
   assert(s.sim.replayShot.cinema);assert.equal(s.cinemaTracking,state,'returning from detail resumes the same camera flight');
-  assert(position.distanceTo(state.position)<1e-7);assert.equal(s.camera.zoom,state.lensZoom);
-  assert.equal(s.sim.replayShot.cameraFocus,'Enterprise & Yorktown');
+  assert(position.distanceTo(s.cinemaActiveTracking.position)<1e-7);assert.equal(s.camera.zoom,s.cinemaActiveTracking.lensZoom);
+  assert(['A','B','C','ENT POV'].includes(s.sim.replayShot.cameraShuttle));
   const paused=state.position.clone(),lens=state.lensZoom;
   take('duel',10,{frameDt:0});assert(state.position.distanceTo(paused)<1e-7);assert.equal(state.lensZoom,lens);
   take('destruction',12,{focus:'Yorktown'});
-  assert.equal(s.sim.replayShot.cinema,false);assert.equal(s.sim.replayShot.cameraKind,'destruction');
+  assert.equal(s.sim.replayShot.cinema,true);assert.equal(s.cinemaThirdTracking.focus,'Yorktown');
 });
+test('replay stays primarily with Cinema and uses infrequent held damage close-ups',()=>{
+  const s=cameraScene(),T=s.T;s.orbit={x:0,y:0};s.zoom=1;s.mode='cinematic';
+  const position=new T.Vector3(),target=new T.Vector3();let details=0,start=null,previous=false,finished=0;
+  for(let i=0;i<1200;i++){
+    const time=i*.05;
+    s.sim.replayShot={kind:'component',focus:'Yorktown',key:'damage-'+Math.floor(time/4),damageInsert:true,screenAt:time,at:time,frameDt:.05,event:{hullDamage:5,hit:{point:{x:0,y:0,z:0},normal:{x:1,y:0,z:0}}}};
+    s.replayCinemaCamera(position,target,.05);s.camera.position.copy(position);s.camera.lookAt(target);s.camera.updateMatrixWorld();s.frameEnterpriseLow(.05);
+    const close=s.sim.replayShot.cinemaCloseup;
+    assert(s.sim.replayShot.cinema,'Cinema remains the shared rendering path');
+    if(close){details++;assert.equal(s.sim.replayShot.cameraShuttle,'DETAIL');assert.equal(s.camera.zoom,1);if(!previous)start=time;}
+    if(previous&&!close){assert(time-start>=2.75-1e-8,'close-up is held long enough to read');assert.equal(s.sim.replayShot.cameraShuttle,'A','A bridges back to Cinema');finished++;}
+    previous=close;
+  }
+  assert(details>0&&finished>0,'confirmed damage occasionally receives a close-up');
+  assert(details/1200<.2,'over 80 percent of replay remains Cinema coverage');
+});
+
 test('quiet travel is omitted instead of adding empty tracking beats',()=>{
   const sim=new B.Simulation(),frame={player:sim.player,enemy:sim.enemy,projectiles:[],stageIndex:0,maneuver:'direct',phase:'attack'};
   const record={pass:1,startTime:0,station:sim.station,planet:sim.planet,environment:'space',duration:120,events:[],frames:[{...frame,at:0},{...frame,at:120}]};

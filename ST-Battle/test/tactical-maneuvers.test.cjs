@@ -117,103 +117,43 @@ test('Chase commands maximum speed at every clear range even after its attacks a
   assert.equal(p.flightTargetSpeed,maximum,'full pursuit thrust resumes promptly after the turn');
 });
 
-test('Yorktown fires phasers and torpedoes aft while Enterprise retains forward arcs',()=>{
-  const s=new B.Simulation(97,{turnBased:false});s.running=true;
-  Object.assign(s.enemy,{x:6000,y:0,z:0,heading:0,pitch:0});Object.assign(s.player,{x:6000,y:0,z:800,heading:180,pitch:0});
-  assert.equal(s.status('phaser',s.enemy,s.player),'READY');assert(s.fire('phaser',s.enemy,s.player));
-  assert.equal(s.status('phaser',s.enemy,s.player),'RECHARGING');
-  assert.equal(s.status('phaser'),'OUTSIDE FIRING ARC');
-  assert(s.fire('torpedo',s.enemy,s.player));const torpedo=s.projectiles.at(-1);
-  assert(torpedo.pos.z>s.enemy.z);assert(Math.abs(B.delta(torpedo.heading,180))<1);
-  assert.equal(s.enemy.torpedoes,23);
-  s.enemy.cooldown.phaser=0;s.player.x=6800;s.player.z=0;
-  assert.equal(s.status('phaser',s.enemy,s.player),'OUTSIDE FIRING ARC');
-  s.player.x=6000;s.player.z=800;s.enemy.integrity.weapons=0;
-  assert.equal(s.status('phaser',s.enemy,s.player),'WEAPONS OFFLINE');
-});
-
-test('Yorktown uses its existing salvo budget to fire aft while retreating',()=>{
-  const s=duel('chase');Object.assign(s.enemy,{z:-800,heading:0});s.enemyRetreating=true;s.player.integrity.weapons=0;
-  s.turn.enemyOrders=['phaser','phaser','torpedo'].map(weapon=>({weapon,target:'hull',range:1500,status:'pending'}));
-  for(let i=0;i<3;i++){s.enemy.cooldown.phaser=s.enemy.cooldown.torpedo=0;s.enemy.capacitor=100;s.advanceTurn(.05);}
-  assert.deepEqual(s.turn.spent.enemy,{phaser:1,torpedo:0});
-  assert.equal(s.turn.offArcSpent.enemy,true);
-  assert.equal(s.status('phaser',s.enemy,s.player),'OUTSIDE FIRING ARC');
-  s.enemyRetreating=false;s.enemy.heading=180;
-  for(let i=0;i<2;i++){s.enemy.cooldown.phaser=s.enemy.cooldown.torpedo=0;s.enemy.capacitor=100;s.advanceTurn(.05);}
-  assert.deepEqual(s.turn.spent.enemy,{phaser:2,torpedo:1});
-  s.enemy.cooldown.phaser=0;s.enemy.capacitor=100;assert.equal(s.fire('phaser',s.enemy,s.player),false);
-});
-
-test('Close battle lets both ships fire phasers and torpedoes aft and broadside',()=>{
-  for(const heading of [90,180])for(const weapon of ['phaser','torpedo'])for(const side of ['player','enemy']){
-    const s=duel('close'),shooter=s[side],target=side==='player'?s.enemy:s.player;
-    Object.assign(shooter,{x:6000,y:0,z:0,heading,pitch:0});Object.assign(target,{x:6000,y:0,z:-250});
-    const orders=side==='player'?s.turn.orders:s.turn.enemyOrders;
-    for(const order of orders){order.status='skipped';delete order.attackArc;}
-    Object.assign(orders[0],{weapon,target:'hull',range:1500,status:'pending',maneuvers:[0]});
-    assert.equal(s.status(weapon,shooter,target),'READY');assert(s.fire(weapon,shooter,target));
-    assert.equal(s.turn.spent[side][weapon],1);
-    if(weapon==='torpedo'){
-      const torpedo=s.projectiles.at(-1);assert(torpedo.pos.z<shooter.z);
-      assert(Math.abs(B.delta(torpedo.heading,0))<1);
-    }
+test('both ships can repeatedly fire aft, broadside, above and below within their normal turn budget',()=>{
+ for(const heading of [0,90,180,270])for(const pitch of [-75,0,75])for(const side of ['player','enemy']){
+  const s=duel('direct'),shooter=s[side],target=side==='player'?s.enemy:s.player;s.turn.navigation.stage='attack';
+  Object.assign(shooter,{x:6000,y:0,z:0,heading,pitch});Object.assign(target,{x:6000,y:0,z:-250});
+  const orders=side==='player'?s.turn.orders:s.turn.enemyOrders;
+  for(const order of orders){order.range=1500;order.target='hull';delete order.attackArc;}
+  for(const weapon of ['phaser','phaser','torpedo']){
+   shooter.cooldown[weapon]=0;shooter.capacitor=100;
+   assert.equal(s.status(weapon,shooter,target),'READY');assert(s.fire(weapon,shooter,target));
   }
+  assert.deepEqual(s.turn.spent[side],{phaser:2,torpedo:1});
+  const missile=s.projectiles.at(-1);assert(missile.pos.z<shooter.z);assert(Math.abs(B.delta(missile.heading,0))<1);
+  shooter.cooldown.phaser=0;shooter.capacitor=100;assert.equal(s.fire('phaser',shooter,target),false,'normal turn budget still applies');
+ }
 });
 
-test('Close battle keeps normal resource and range rules, and all-angle fire ends with the maneuver',()=>{
-  const s=duel('close');s.player.heading=90;s.enemy.z=-250;
-  s.player.capacitor=0;assert.equal(s.status('phaser'),'LOW CAPACITOR');
-  s.player.capacitor=100;s.player.cooldown.phaser=2;assert.equal(s.status('phaser'),'RECHARGING');
-  s.player.cooldown.phaser=0;s.enemy.z=-1800;assert.equal(s.status('phaser'),'CLOSE TO ORDERED RANGE');
-  s.enemy.z=-250;s.turn.maneuver='direct';assert.equal(s.status('phaser'),'READY');
-  s.turn.offArcSpent.player=true;assert.equal(s.status('phaser'),'OUTSIDE FIRING ARC');
-  s.turn.maneuver='close';s.turn.phase='review';assert.equal(s.closeBattleFire(),false);
-  s.turn.phase='approach';s.freeFlight=true;assert.equal(s.closeBattleFire(),false);
+test('Yorktown can spend its normal salvo while retreating in any orientation',()=>{
+ const s=duel('chase');Object.assign(s.enemy,{z:-800,heading:0});s.enemyRetreating=true;s.player.integrity.weapons=0;
+ s.turn.enemyOrders=['phaser','phaser','torpedo'].map(weapon=>({weapon,target:'hull',range:1500,status:'pending'}));
+ for(let i=0;i<3;i++){s.enemy.cooldown.phaser=s.enemy.cooldown.torpedo=0;s.enemy.capacitor=100;s.advanceTurn(.05);}
+ assert.deepEqual(s.turn.spent.enemy,{phaser:2,torpedo:1});
 });
 
-test('Each ship gets exactly one aft or broadside attack per turn outside Close battle',()=>{
-  for(const route of ['direct','port','starboard','above','below','behind','hide','distance','ram','chase']){
-    const s=duel(route);s.turn.navigation.stage='attack';
-    Object.assign(s.player,{heading:180});Object.assign(s.enemy,{z:-250,heading:0});
-    for(const orders of [s.turn.orders,s.turn.enemyOrders])for(const order of orders){order.range=1500;order.target='hull';delete order.attackArc;}
-    for(const [side,shooter,target] of [['player',s.player,s.enemy],['enemy',s.enemy,s.player]]){
-      assert.equal(s.status('phaser',shooter,target),'READY',route);
-      assert.equal(s.status('phaser',shooter,target),'READY','checking status never consumes the allowance');
-      assert(s.fire('phaser',shooter,target));assert.equal(s.turn.offArcSpent[side],true);
-      shooter.cooldown.phaser=0;shooter.capacitor=100;
-      assert.equal(s.status('phaser',shooter,target),'OUTSIDE FIRING ARC',route);
-    }
-  }
+test('all-direction weapons retain resources, range and maneuver holds',()=>{
+ const s=duel('close');s.player.heading=90;s.enemy.z=-250;
+ s.player.capacitor=0;assert.equal(s.status('phaser'),'LOW CAPACITOR');
+ s.player.capacitor=100;s.player.cooldown.phaser=2;assert.equal(s.status('phaser'),'RECHARGING');
+ s.player.cooldown.phaser=0;s.enemy.z=-1800;assert.equal(s.status('phaser'),'CLOSE TO ORDERED RANGE');
+ s.enemy.z=-250;s.turn.maneuver='direct';assert.equal(s.status('phaser'),'READY');
+ s.turn.phase='withdraw';assert.equal(s.status('phaser'),'WITHDRAWING / WEAPONS HOLD');
 });
 
-test('Forward fire does not consume the shared allowance; phasers and torpedoes share it',()=>{
-  const s=duel('direct');s.enemy.z=-250;
-  assert(s.fire('phaser'));assert.equal(s.turn.offArcSpent.player,false);
-  s.player.heading=180;s.player.cooldown.phaser=0;assert(s.fire('phaser'));
-  assert.equal(s.turn.offArcSpent.player,true);assert.equal(s.status('torpedo'),'OUTSIDE FIRING ARC');
-  s.player.heading=0;assert(s.fire('torpedo'));assert.equal(s.player.torpedoes,23);
-  const t=duel('direct');t.enemy.z=-250;t.player.heading=90;
-  t.turn.orders[0].weapon='torpedo';t.turn.orders[2].weapon='phaser';
-  assert(t.fire('torpedo'));assert(t.projectiles[0].pos.z<t.player.z);
-  assert.equal(t.status('phaser'),'OUTSIDE FIRING ARC');
-});
-
-test('Failed shots preserve the allowance and live maneuver edits cannot replenish it',()=>{
-  const s=duel('direct');s.enemy.z=-250;s.player.heading=180;s.player.capacitor=0;
-  assert.equal(s.fire('phaser'),false);assert.equal(s.turn.offArcSpent.player,false);
-  s.player.capacitor=100;assert(s.fire('phaser'));
-  assert(s.applyRevisions(s.turn.draft,['above',null]));assert.equal(s.turn.offArcSpent.player,true);
-  s.startStage(0);assert.equal(s.turn.offArcSpent.player,true);
-  s.finishPass();assert(s.applyPlanPreset('strong'));assert(s.commitOrders());
-  assert.deepEqual(s.turn.offArcSpent,{player:false,enemy:false});
-});
-
-test('Close battle neither consumes nor replenishes the one-attack allowance',()=>{
-  const s=duel('close');s.enemy.z=-250;s.player.heading=180;
-  assert(s.fire('phaser'));s.player.cooldown.phaser=0;assert(s.fire('phaser'));
-  assert.equal(s.turn.offArcSpent.player,false);
-  s.turn.maneuver='direct';assert(s.fire('torpedo'));assert.equal(s.turn.offArcSpent.player,true);
-  s.turn.maneuver='close';assert(s.inFiringArc('phaser',s.player,s.enemy));
-  s.turn.maneuver='direct';assert(!s.inFiringArc('phaser',s.player,s.enemy));
+test('both ships can fire in any direction in real-time combat',()=>{
+ for(const side of ['player','enemy'])for(const weapon of ['phaser','torpedo']){
+  const s=new B.Simulation(97,{turnBased:false});s.running=true;const shooter=s[side],target=side==='player'?s.enemy:s.player;
+  Object.assign(shooter,{x:6000,y:0,z:0,heading:180,pitch:0});Object.assign(target,{x:6700,y:0,z:0,speed:0});
+  assert.equal(s.status(weapon,shooter,target),'READY');assert(s.fire(weapon,shooter,target));
+  if(weapon==='torpedo'){const missile=s.projectiles[0];assert(missile.pos.x>shooter.x);assert(Math.abs(missile.pos.z-shooter.z)<1e-8);assert(Math.abs(B.delta(missile.heading,90))<1);}
+ }
 });

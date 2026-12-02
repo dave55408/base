@@ -28,15 +28,16 @@ function interfaceHarness(options={}){
     removeAttribute(name){delete this.attrs[name];}
     getContext(){return drawing;}
     setPointerCapture(){}
+    click(){if(this.disabled)return;this.onclick?.();this.handlers.click?.({detail:0,preventDefault(){},stopPropagation(){}});}
     focus(){document.activeElement=this;}
     showModal(){this.open=true;}
     close(){this.open=false;}
   }
   const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
   for(const m of html.matchAll(/<(\w+)[^>]*\bid="([^"]+)"[^>]*>/g))elements[m[2]]=new Element(m[1]);
-  elements.environment.value='nebula';elements['repair-system'].value='sensors';elements['camera-shuttle-speed'].max='100';
+  elements.environment.value='nebula';elements['repair-system'].value='sensors';
   const document={getElementById:id=>elements[id]||null,createElement:tag=>new Element(tag),querySelectorAll:()=>[],addEventListener:(event,fn)=>handlers['document:'+event]=fn,activeElement:null};
-  class Scene{constructor(host,sim){this.sim=sim;this.mode='chase';this.recordedEvents=[];}event(event){this.recordedEvents.push(event);}update(dt){this.lastDt=dt;}reset(){}setCamera(mode){this.mode=mode;}project(){return{x:.7,y:.3,visible:true};}}
+  class Scene{constructor(host,sim){this.sim=sim;this.mode='chase';this.recordedEvents=[];}event(event){this.recordedEvents.push(event);}update(dt){this.lastDt=dt;}reset(){}renderCinemaTactical(canvas,w,h,controls){this.insetControls={...controls};return {w,h,scale:1,right:{x:1,z:0},up:{x:0,z:1}};}setCamera(mode){this.mode=mode;}project(){return{x:.7,y:.3,visible:true};}}
   const TestBattle={...B,Simulation:class extends B.Simulation{constructor(seed,settings){super(97,{...settings,randomStart:options.randomStart??false});}}};
   const context={Battle:TestBattle,BattleReplay:Replay,BattleScene:Scene,window:{},document,console,ResizeObserver:class{constructor(callback){this.callback=callback;}observe(element){this.callback([{contentRect:{width:element.clientWidth,height:element.clientHeight}}]);}},performance:{now:()=>0},devicePixelRatio:1,setTimeout:fn=>{timers.set(++timerId,fn);return timerId;},clearTimeout:id=>timers.delete(id),addEventListener:(name,fn)=>handlers[name]=fn,requestAnimationFrame:fn=>frame=fn};
   context.window.addEventListener=context.addEventListener;
@@ -49,6 +50,32 @@ function interfaceHarness(options={}){
 }
 
 
+test('number keys activate the lower-left toolbar in displayed order and respect text entry',()=>{
+  const h=interfaceHarness({turnBased:true});
+  for(const [i,mode] of ['chase','forward','tactical','cinematic'].entries()){h.handlers.keydown(h.key(String(i+1)));assert.equal(h.scene.mode,mode);}
+  let panels=0,grid=0,replay=0;
+  h.elements['toggle-ship-panels'].onclick=()=>panels++;
+  h.elements['spatial-guides'].onclick=()=>grid++;
+  h.elements['replay-last-pass'].onclick=()=>replay++;
+  h.handlers.keydown(h.key('5'));h.handlers.keydown(h.key('6'));assert.equal(panels,1);assert.equal(grid,1);
+  h.elements['replay-last-pass'].disabled=true;h.handlers.keydown(h.key('7'));assert.equal(replay,0);
+  h.elements['replay-last-pass'].disabled=false;h.handlers.keydown(h.key('7'));assert.equal(replay,1);
+  for(const event of [{...h.key('1'),target:{tagName:'INPUT'}},{...h.key('1'),ctrlKey:true},{...h.key('1'),repeat:true}]){h.handlers.keydown(event);assert.equal(h.scene.mode,'cinematic');}
+});
+
+test('top toolbar names the actual live camera, including Cinema automatic and manual feeds',()=>{
+  const h=interfaceHarness({turnBased:true}),label=h.elements['live-camera-name'];
+  assert.equal(label.textContent,'CHASE');
+  for(const [mode,name] of [['forward','FORWARD'],['tactical','TACTICAL'],['chase','CHASE']]){
+    h.scene.mode=mode;h.step(120);assert.equal(label.textContent,name);
+  }
+  h.scene.mode='cinematic';
+  for(const [active,name] of ['A / WIDE','B / ENTERPRISE','C / YORKTOWN','ENTERPRISE POV','ENTERPRISE CHASE','CHASE / REAR QUARTER'].entries()){
+    h.scene.cinemaDirector={active,manual:active<3?active:null};h.step(240+active*120);
+    assert.equal(label.textContent,name,'label follows the actual feed rather than the manual/Auto setting');
+  }
+});
+
 function renderedHarness(players,options={}){
   const manifest={window:{BattleVoiceClips:{}}};
   vm.runInNewContext(fs.readFileSync(path.join(root,'assets/voices/voice-overrides.js'),'utf8'),manifest);
@@ -60,9 +87,9 @@ test('Yorktown personality dropdown shows the rolled personality and allows manu
   const h=interfaceHarness({turnBased:true}),e=h.elements,s=h.sim;
   const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
   const selector=html.match(/<select id="yorktown-personality"[^>]*>(.*?)<\/select>/)[1];
-  assert(!selector.includes('value="random"'));assert.equal((selector.match(/<option /g)||[]).length,4);
+  assert(!selector.includes('value="random"'));assert.equal((selector.match(/<option /g)||[]).length,5);
   assert.equal(e['yorktown-personality'].value,s.enemyPersonality);
-  for(const choice of ['cautious','hunter','aggressive','flanker']){
+  for(const choice of ['cautious','hunter','k7','aggressive','flanker']){
     e['yorktown-personality'].onchange({target:{value:choice}});
     assert.equal(s.enemyPersonality,choice);assert.equal(e['yorktown-personality'].value,choice);
   }
@@ -81,6 +108,42 @@ test('Enter leaves the focused action in control instead of starting combat or r
     // The browser follows the uncancelled Enter key with the focused button click.
     h.elements.help.onclick();assert.equal(h.elements.briefing.open,true);assert.equal(h.sim.running,false);
   }
+});
+
+test('Demo Mode selects Aggressive takeover, Cinema and collapsed panels, then restores welcome',()=>{
+  const panelState={visible:true,setVisible(value){this.visible=value;}};
+  const h=interfaceHarness({turnBased:true,window:{BattlePanelDocks:panelState}}),e=h.elements,s=h.sim;
+  e['cinema-tactical-body'].hidden=true;e['cinema-camera-body'].hidden=true;
+  e['launch-demo'].onclick();
+  assert.equal(s.running,true);assert.equal(s.freeFlight,false);assert.equal(s.captainEnabled,true);assert.equal(s.turn.bestGuessStyle,'aggressive');
+  assert.equal(e['take-it-from-here'].checked,true);assert.equal(h.scene.mode,'cinematic');assert.equal(panelState.visible,false);
+  assert.equal(e['cinema-tactical-body'].hidden,true);assert.equal(e['cinema-camera-body'].hidden,true);
+  assert.equal(e['cinema-tactical-title'].attrs['aria-expanded'],'false');assert.equal(e['cinema-camera-title'].attrs['aria-expanded'],'false');
+  assert.equal(e['launch-card'].hidden,true);assert.equal(e['exit-demo-mode'].hidden,false);assert.equal(h.document.activeElement,e['exit-demo-mode']);
+  s.finishPass();h.step(120);assert.equal(s.turn.bestGuessStyle,'aggressive');assert.equal(s.running,true,'takeover continues subsequent demo turns');
+  e['exit-demo-mode'].onclick();
+  assert.equal(s.running,false);assert.equal(s.time,0);assert.equal(h.scene.mode,'chase');assert.equal(e['launch-card'].hidden,false);assert.equal(e['exit-demo-mode'].hidden,true);
+  assert.equal(e['take-it-from-here'].checked,false);assert.equal(e['best-guess-state'].textContent,'OFF');assert.equal(panelState.visible,true);
+  assert.equal(e['cinema-tactical-body'].hidden,true);assert.equal(e['cinema-camera-body'].hidden,true);
+});
+
+test('Demo Mode plays Declans full welcome intro over the action without the normal opening overlapping',async()=>{
+  const players=[],h=renderedHarness(players,{turnBased:true,narration:true}),e=h.elements;
+  await new Promise(setImmediate);const previous=players.at(-1);
+  e['launch-demo'].onclick();await new Promise(setImmediate);
+  const intro=players.at(-1);assert.notEqual(intro,previous);assert.equal(previous.paused,true);assert.equal(intro.url,'assets/Welcome introduction_short_Declan.mp3');
+  assert.equal(h.sim.running,true);const count=players.length;
+  h.step(120);h.step(3120);assert.equal(players.length,count,'bridge speech waits for Declans introduction');assert.notEqual(intro.paused,true,'the hidden welcome card does not stop narration');
+  intro.onended();h.step(3240);assert(!players.some(audio=>/Yorktown's closing/.test(audio.url)),'demo does not interrupt with the standard battle opening');
+  e['exit-demo-mode'].onclick();assert.equal(e['launch-card'].hidden,false);
+});
+
+test('Demo Mode silences computer announcements for the entire demo and restores them afterward',()=>{
+  const spoken=[],h=interfaceHarness({turnBased:true,cinemaQA:true,window:{speechSynthesis:{speak:line=>spoken.push(line.text),cancel(){},getVoices:()=>[]},SpeechSynthesisUtterance:class{constructor(text){this.text=text;}}}}),e=h.elements;
+  e['launch-demo'].onclick();h.step(120);h.sim.finishPass();h.step(240);h.step(360);
+  assert.equal(spoken.length,0,'computer stays silent beyond the intro and across demo maneuvers');
+  e['exit-demo-mode'].onclick();e['quick-battle'].onclick();h.scene.setCamera('cinematic');h.step(480);
+  assert(spoken.length>0,'normal Cinema computer announcements still work after exiting Demo Mode');
 });
 
 test('Declan welcome yields to one fight opening before normal bridge dialogue without holding battle',()=>{
@@ -446,6 +509,68 @@ test('Random Selection sits after Best Guess, continues QA turns, and switches e
   e['random-turn'].onclick();assert.equal(e['random-selection-state'].textContent,'OFF');
 });
 
+test('Take it from here waits for a Quick Pick and repeats the selected strategy until unchecked',()=>{
+  for(const style of ['timid','disabling','strong','aggressive','berserk']){
+    const {sim,elements:e,step}=interfaceHarness({turnBased:true});
+    e.start.onclick();e['preset-strong'].onclick();
+    const before=JSON.stringify(sim.turn);
+    e['take-it-from-here'].checked=true;e['take-it-from-here'].onchange();
+    assert.equal(e['plan-wizard'].open,true);assert.equal(sim.running,false);
+    assert.equal(e['best-guess-state'].textContent,'ON');assert.equal(e['random-turn'].attrs['aria-checked'],'true');
+    assert.equal(JSON.stringify(sim.turn),before,'checking the box does not start or change the plan');
+    const bestGuess=sim.bestGuessPlan.bind(sim),guesses=[];
+    sim.bestGuessPlan=strategy=>{guesses.push(strategy);return bestGuess(strategy);};
+    e['preset-'+style].onclick();
+    assert.equal(e['plan-wizard'].open,false);assert.equal(sim.running,true);
+    assert.equal(sim.captainEnabled,true);assert.equal(sim.turn.bestGuessStyle,style);
+    assert.equal(e['best-guess-state'].textContent,'ON');
+    assert.deepEqual(guesses,[style]);
+    const routes=new Set([JSON.stringify(sim.turn.maneuvers)]),plans=new Set([JSON.stringify(sim.turn.draft)]);
+    for(let i=1;i<=4;i++){
+      sim.finishPass();step(i*120);
+      assert.equal(sim.turn.number,i+1);assert(sim.maneuvering);
+      routes.add(JSON.stringify(sim.turn.maneuvers));assert.equal(sim.turn.bestGuessStyle,style,'maneuver variety retains the selected Quick Pick philosophy');
+      assert.equal(guesses.length,i+1);assert.equal(guesses.at(-1),style);
+      plans.add(JSON.stringify(sim.turn.draft));
+      assert.equal(sim.captainEnabled,true);
+    }
+    assert(plans.size>1,'Best Guess adapts orders within the selected strategy');
+    assert(routes.size>1,'Take it from here varies maneuvers within the selected strategy');
+    e['open-planner'].onclick();assert.equal(e['take-it-from-here'].checked,true);
+    assert.equal(sim.captainEnabled,true,'reviewing the planner must not silently disable Best Guess');
+    e['take-it-from-here'].checked=false;e['take-it-from-here'].onchange();
+    assert.equal(e['best-guess-state'].textContent,'OFF');
+    e['close-planner'].onclick();sim.finishPass();step(720);
+    assert.equal(sim.turn.phase,'review');assert.equal(sim.turn.number,5);
+  }
+});
+
+test('automatic strategy variety announces the above and below bridge orders',()=>{
+  for(const [number,route,order] of [[2,'above','Take us above.'],[3,'below','Take us below.']]){
+    const h=interfaceHarness({turnBased:true}),s=h.sim;
+    s.turn.number=number;s.time=10;s.turn.phase='planning';s.running=true;h.elements['launch-card'].hidden=true;
+    assert(s.bestGuessPlan('strong'));assert.equal(s.turn.draftManeuvers[0],route);assert(s.commitOrders());
+    h.step(120);assert.equal(h.elements['helm-order'].textContent,order);
+  }
+});
+
+test('Take it from here can change strategy and yields to other automatic modes',()=>{
+  const {sim,elements:e,step}=interfaceHarness({turnBased:true});
+  e['random-turn'].onclick();assert.equal(e['take-it-from-here'].checked,false);
+  sim.finishPass();e['open-planner'].onclick();
+  e['take-it-from-here'].checked=true;e['take-it-from-here'].onchange();
+  assert.equal(e['best-guess-state'].textContent,'ON');
+  e['preset-timid'].onclick();assert(sim.turn.maneuvers.some(route=>['distance','flee'].includes(route)));assert.equal(sim.turn.bestGuessStyle,'timid');
+  sim.finishPass();e['open-planner'].onclick();e['preset-berserk'].onclick();
+  assert.equal(sim.turn.maneuvers[1],'ram');
+  sim.player.torpedoes=0;sim.finishPass();step(120);
+  assert(sim.turn.draft.every(shot=>shot.weapon==='phaser'));
+  e['random-selection'].onclick();assert.equal(e['take-it-from-here'].checked,false);
+  sim.finishPass();step(240);assert.equal(e['random-selection-state'].textContent,'ON');
+  sim.result='victory';sim.running=false;step(360);
+  assert.equal(e['take-it-from-here'].disabled,true);
+});
+
 test('Best Guess continues across turns and toggling off finishes only the current turn',()=>{
   const {sim,elements:e,step}=interfaceHarness({turnBased:true});
   e['random-turn'].onclick();assert.equal(e['random-turn'].attrs['aria-checked'],'true');assert.equal(sim.maneuvering,true);
@@ -574,7 +699,7 @@ test('actual interface starts, fires, pauses and supports keyboard events withou
   assert.equal(sim.target,'hull');assert.equal(elements['repair-system'].value,'sensors');assert.equal(sim.running,true);
 });
 
-test('destruction shows the end screen as soon as wreckage stops moving',()=>{
+test('victory shows the end screen while Enterprise and wreckage keep coasting',()=>{
   const {sim,scene,elements:e,step}=interfaceHarness();
   for(const arc of B.arcs)sim.enemy.shields[arc]=0;sim.enemy.hull=1;sim.damage(sim.enemy,sim.player,999,'torpedo','hull');
   const battleTime=sim.time;
@@ -584,7 +709,7 @@ test('destruction shows the end screen as soon as wreckage stops moving',()=>{
   assert(scene.lastDt>0,'wreckage continues drifting through the fifth second');
   assert.equal(e.result.hidden,true);
   for(let i=81;i<=85;i++)step(i*60);
-  assert.equal(scene.lastDt,0,'the end screen appears without an extra frozen hold');
+  assert(scene.lastDt>0,'victory does not freeze the drifting aftermath');
   assert.equal(e.result.hidden,false);assert.match(e['result-title'].textContent,/Yorktown neutralized/);assert.equal(sim.time,battleTime);
   e.rematch.onclick();assert.equal(e.result.hidden,true);
 });
@@ -610,6 +735,56 @@ test('Free Flight enables manual controls without a planner and Engage returns t
   handlers.keydown(key('ArrowRight'));step(60);handlers.keyup(key('ArrowRight'));assert(sim.player.heading>0);
   assert.equal(e['target-tag'].hidden,true);
   e.start.onclick();assert.equal(sim.freeFlight,false);assert.equal(sim.turnBased,true);assert.equal(e['plan-wizard'].open,true);
+});
+
+test('Free Flight starts without grids and hides consoles once its help disappears',()=>{
+  const changes=[],h=interfaceHarness({window:{BattlePanelDocks:{setVisible:value=>changes.push(value)}}});
+  h.elements['launch-practice'].onclick();assert.deepEqual(changes,[]);
+  assert.equal(h.scene.spatialEnabled,false);assert.equal(h.scene.cinemaTacticalGridEnabled,false);assert.equal(h.elements['spatial-guides'].textContent,'Grid off');
+  h.handlers.keydown(h.key('3'));assert.equal(h.scene.mode,'tactical');assert.equal(h.scene.spatialEnabled,false,'changing views does not switch Free Flight grids on');
+  h.runTimers();assert.deepEqual(changes,[false]);h.runTimers();assert.deepEqual(changes,[false],'panels are hidden only once');
+});
+
+test('an old Free Flight help timer cannot hide the consoles after returning to combat',()=>{
+  const changes=[],h=interfaceHarness({window:{BattlePanelDocks:{setVisible:value=>changes.push(value)}}});
+  h.elements['launch-practice'].onclick();h.elements.start.onclick();changes.length=0;h.runTimers();assert.deepEqual(changes,[]);
+});
+
+test('Free Flight can review and edit a plan, cancel safely, then commit into combat without moving the ships',()=>{
+  const h=interfaceHarness({turnBased:true}),e=h.elements,s=h.sim;
+  e['launch-practice'].onclick();assert.equal(e['open-planner'].disabled,false);
+  Object.assign(s.player,{x:6000,y:700,z:8000,heading:123});
+  const positions=[s.player,s.enemy].map(ship=>[ship.x,ship.y,ship.z,ship.heading]);
+  const before=JSON.stringify(s.turn.draft);
+  e['open-planner'].onclick();assert(e['plan-wizard'].open);assert.equal(s.running,false);assert.equal(s.freeFlight,true);
+  e['preset-strong'].onclick();assert.equal(e['wizard-commit'].disabled,false);e['wizard-cancel'].onclick();
+  assert.equal(s.freeFlight,true);assert.equal(s.running,true);assert.equal(JSON.stringify(s.turn.draft),before);
+  assert.deepEqual([s.player,s.enemy].map(ship=>[ship.x,ship.y,ship.z,ship.heading]),positions);
+  e.pause.onclick();e['open-planner'].onclick();e['wizard-cancel'].onclick();assert.equal(s.running,false,'cancel preserves an existing Free Flight pause');
+  e['open-planner'].onclick();e['preset-strong'].onclick();e['wizard-commit'].onclick();
+  assert.equal(e['plan-wizard'].open,false);assert.equal(s.freeFlight,false);assert.equal(s.turnBased,true);assert.equal(s.running,true);assert(s.turn.orders);
+  assert.deepEqual([s.player,s.enemy].map(ship=>[ship.x,ship.y,ship.z,ship.heading]),positions,'combat starts from the current flight positions');
+});
+
+test('Take it from here is available while planning from Free Flight and starts only on Commit',()=>{
+  const h=interfaceHarness({turnBased:true}),e=h.elements,s=h.sim;
+  e['launch-practice'].onclick();e['open-planner'].onclick();
+  assert.equal(e['take-it-from-here'].disabled,false);
+  e['take-it-from-here'].checked=true;e['take-it-from-here'].onchange();
+  assert.equal(e['take-it-from-here'].checked,true);assert.equal(s.freeFlight,true);assert.equal(s.running,false);assert.equal(s.captainEnabled,false);
+  e['preset-strong'].onclick();assert(e['plan-wizard'].open);assert.equal(s.freeFlight,true);assert.equal(s.running,false);
+  assert.match(e['wizard-error'].textContent,/Commit plan/);
+  e['wizard-commit'].onclick();assert.equal(s.freeFlight,false);assert.equal(s.running,true);assert.equal(s.captainEnabled,true);
+  s.finishPass();h.step(120);assert.equal(s.turn.phase,'approach');assert.equal(s.turn.bestGuessStyle,'strong','automatic turns keep the selected strategy');
+});
+
+test('canceling automatic planning from Free Flight leaves flight under manual control',()=>{
+  const h=interfaceHarness({turnBased:true}),e=h.elements,s=h.sim;
+  e['launch-practice'].onclick();e['open-planner'].onclick();
+  e['take-it-from-here'].checked=true;e['take-it-from-here'].onchange();e['preset-aggressive'].onclick();e['wizard-cancel'].onclick();
+  assert.equal(s.freeFlight,true);assert.equal(s.running,true);assert.equal(s.captainEnabled,false);
+  e['open-planner'].onclick();assert.equal(e['take-it-from-here'].disabled,false);
+  e['take-it-from-here'].checked=false;e['take-it-from-here'].onchange();assert.equal(e['take-it-from-here'].checked,false);
 });
 
 test('Free Flight control keys resume a pause and still perform their control action',()=>{
@@ -640,23 +815,38 @@ test('the game randomizes both starting locations again for a new engagement',()
   assert.equal(e['plan-wizard'].open,true);assert(sim.range>3900);
 });
 
-test('Cinema camera controls select flight modes and speed limits and show actual shuttle speed',()=>{
-  const h=interfaceHarness({turnBased:true}),e=h.elements; e['quick-battle'].onclick();h.scene.setCamera('cinematic');h.step(120);
-  assert.equal(e['cinema-camera-controls'].hidden,false);assert.equal(e['camera-cautious'].attrs['aria-pressed'],'true');
-  assert.equal(e['camera-shuttle-speed'].value,'100');
-  e['camera-reckless'].onclick();assert.equal(h.scene.cinemaFlightMode,'reckless');assert.equal(e['camera-reckless'].attrs['aria-pressed'],'true');
-  e['camera-shuttle-speed'].handlers.input({target:{value:'40'}});assert.equal(h.scene.cinemaSpeedPercent,40);assert.equal(e['camera-shuttle-speed-limit'].textContent,'40% / LIMIT 750 M/S');
-  h.scene.cinemaTracking={velocity:{length:()=>73.4}};h.step(240);assert.equal(e['camera-shuttle-speed-current'].textContent,'734 M/S');
-  h.scene.cinemaTracking.reversing=true;h.step(300);assert.equal(e['camera-shuttle-speed-current'].textContent,'734 M/S ASTERN');
-  e['camera-cautious'].onclick();assert.equal(h.scene.cinemaFlightMode,'cautious');
-  h.sim.running=false;h.sim.player.speed=73;h.sim.enemy.speed=-21;h.step(360);assert.equal(e['camera-shuttle-speed-current'].textContent,'0 M/S');
-  assert.equal(e['camera-enterprise-speed'].textContent,'730 M/S');assert.equal(e['camera-yorktown-speed'].textContent,'210 M/S ASTERN');
-  assert.equal(Number(e['camera-shuttle-speed'].max),100);
-  e['camera-shuttle-speed'].handlers.input({target:{value:'100'}});assert.equal(h.scene.cinemaSpeedPercent,100,'the slider top tracks Enterprise automatically');
-  h.sim.player.detachedNacelles.port=true;h.step(420);
-  assert.equal(Number(e['camera-shuttle-speed'].max),100,'the percentage scale stays fixed');
-  assert.equal(e['camera-shuttle-speed-limit'].textContent,'100% / LIMIT '+Math.round(125*h.sim.flightMobility(h.sim.player)*1.5*10)+' M/S','engine loss updates the selected speed capacity');
-  h.scene.setCamera('tactical');h.step(480);assert.equal(e['cinema-camera-controls'].hidden,true);
+test('director keys select Camera A and Enterprise chase and numpad zoom takes precedence over toolbar shortcuts',()=>{
+  const h=interfaceHarness(),takes=[],zooms=[];h.scene.mode='cinematic';h.scene.takeCinemaCamera=index=>takes.push(index);h.scene.adjustCinemaZoom=direction=>zooms.push(direction);
+  let replay=0;h.elements['replay-last-pass'].disabled=false;h.elements['replay-last-pass'].onclick=()=>replay++;
+  for(const key of ['9','0','-','='])h.handlers.keydown(h.key(key));assert.deepEqual(takes,[0,4,1,2]);
+  h.handlers.keydown({...h.key('7'),code:'Numpad7',location:3});h.handlers.keydown({...h.key('8'),code:'Numpad8',location:3});
+  h.handlers.keydown({...h.key('Home'),code:'Numpad7',location:3});assert.deepEqual(zooms,[-1,1,-1],'physical numpad keys work with Num Lock off too');assert.equal(replay,0);
+  for(const event of [{...h.key('0'),repeat:true},{...h.key('-'),ctrlKey:true},{...h.key('='),target:{tagName:'INPUT',type:'text'}},{...h.key('7'),code:'Numpad7',target:{tagName:'DIV',isContentEditable:true}}])h.handlers.keydown(event);
+  assert.deepEqual(takes,[0,4,1,2]);assert.deepEqual(zooms,[-1,1,-1]);
+  h.elements['plan-wizard'].open=true;h.handlers.keydown({...h.key('8'),code:'Numpad8'});h.elements['plan-wizard'].open=false;
+  h.scene.mode='chase';h.handlers.keydown(h.key('0'));assert.deepEqual(takes,[0,4,1,2]);assert.deepEqual(zooms,[-1,1,-1]);
+});
+
+test('director shortcuts work while the show-camera-shuttles checkbox retains focus',()=>{
+  const h=interfaceHarness(),takes=[],zooms=[];h.scene.mode='cinematic';h.scene.showCinemaCameraShuttles=true;
+  h.scene.takeCinemaCamera=index=>takes.push(index);h.scene.adjustCinemaZoom=direction=>zooms.push(direction);
+  const target={tagName:'INPUT',type:'checkbox',id:'show-camera-shuttles'};
+  for(const key of ['9','0','-','='])h.handlers.keydown({...h.key(key),target});
+  h.handlers.keydown({...h.key('7'),code:'Numpad7',target});h.handlers.keydown({...h.key('8'),code:'Numpad8',target});
+  assert.deepEqual(takes,[0,4,1,2]);assert.deepEqual(zooms,[-1,1]);assert.equal(h.scene.showCinemaCameraShuttles,true);
+});
+
+test('Cinema personality sliders select independent manual overrides and Auto resumes at the chosen value',()=>{
+  const h=interfaceHarness({turnBased:true}),e=h.elements,s=h.scene;e['quick-battle'].onclick();s.setCamera('cinematic');h.step(120);
+  assert.equal(e['cinema-camera-controls'].hidden,false);
+  for(const [index,key] of ['a','b','c'].entries()){
+    e['camera-personality-'+key].handlers.input({target:{value:String(20+index*30)}});
+    if(index===0){assert.equal(e['camera-personality-a'].disabled,true);assert.equal(e['camera-personality-a-auto'].disabled,true);assert.equal(e['camera-personality-a-mode'].textContent,'ALWAYS CAUTIOUS');continue;}
+    assert.equal(s.cinemaPersonalities[index].value,(20+index*30)/100);assert.equal(s.cinemaPersonalities[index].automatic,false);
+    assert.equal(e['camera-personality-'+key+'-mode'].textContent,'MANUAL');
+  }
+  e['camera-personality-b-auto'].onclick();assert.equal(s.cinemaPersonalities[1].automatic,true);assert.equal(s.cinemaPersonalities[1].value,.5);
+  assert.equal(s.cinemaPersonalities[0].automatic,false);assert.equal(s.cinemaPersonalities[2].automatic,false);
 });
 
 test('Cinema tactical inset appears after Quick Battle without closing the welcome panel first',()=>{
@@ -666,6 +856,18 @@ test('Cinema tactical inset appears after Quick Battle without closing the welco
   h.scene.setCamera('chase');h.step(360);assert.equal(e['cinema-tactical'].hidden,true);
 });
 
+test('Cinema exposes independent A B C capacities and speed readouts with the fixed starship ceiling',()=>{
+  const h=interfaceHarness({turnBased:true}),e=h.elements,s=h.scene;
+  e['quick-battle'].onclick();s.setCamera('cinematic');h.step(120);
+  assert.equal(e['camera-shuttle-speed-b'].value,'75');assert.equal(e['camera-shuttle-speed-c'].value,'75');assert.equal(e['camera-personality-b-value'].textContent,'100%');assert.equal(e['camera-personality-c-value'].textContent,'100%');
+  e['camera-shuttle-speed-b'].handlers.input({target:{value:'25'}});e['camera-shuttle-speed-c'].handlers.input({target:{value:'100'}});
+  assert.deepEqual(Array.from(s.cinemaSpeedPercents),[200,25,100]);
+  s.cinemaTracking={velocity:{length:()=>10}};s.cinemaSecondTracking={velocity:{length:()=>50}};s.cinemaThirdTracking={velocity:{length:()=>120},reversing:true};h.step(240);
+  assert.equal(e['camera-shuttle-speed-b-current'].textContent,'500 M/S');assert.equal(e['camera-shuttle-speed-c-current'].textContent,'1200 M/S ASTERN');
+  h.sim.player.integrity.engines=h.sim.enemy.integrity.engines=0;h.step(300);
+  assert.equal(e['camera-shuttle-speed-b-limit'].textContent,'25% / LIMIT 750 M/S');assert.equal(e['camera-shuttle-speed-c-limit'].textContent,'100% / LIMIT 3000 M/S');
+});
+
 test('Cinema panel headers collapse independently and suppress fullscreen double-clicks',()=>{
   const {elements:e}=interfaceHarness();
   for(const [titleId,bodyId] of [['cinema-tactical-title','cinema-tactical-body'],['cinema-camera-title','cinema-camera-body']]){
@@ -673,6 +875,32 @@ test('Cinema panel headers collapse independently and suppress fullscreen double
     e[titleId].handlers.dblclick(event);assert(e[bodyId].hidden);assert.equal(e[titleId].attrs['aria-expanded'],'false');assert.equal(prevented,1);assert.equal(stopped,1);
     e[titleId].handlers.dblclick(event);assert.equal(e[bodyId].hidden,false);assert.equal(e[titleId].attrs['aria-expanded'],'true');
   }
+});
+
+test('Cinema 3D inset orbits and resets independently of the live camera',()=>{
+  const h=interfaceHarness({turnBased:true}),e=h.elements,map=e['cinema-tactical-map'];
+  e['quick-battle'].onclick();h.scene.setCamera('cinematic');h.step(120);
+  const initial={...h.scene.insetControls};
+  const event={clientX:50,clientY:50,pointerId:1,preventDefault(){},stopPropagation(){}};
+  map.handlers.pointerdown(event);map.handlers.pointermove({...event,clientX:110,clientY:75});map.handlers.pointerup(event);h.step(240);
+  assert.notEqual(h.scene.insetControls.yaw,initial.yaw);assert.notEqual(h.scene.insetControls.elevation,initial.elevation);
+  assert.equal(h.scene.mode,'cinematic');assert.equal(h.scene.insetControls.zoom,initial.zoom);
+  map.handlers.pointerdown(event);map.handlers.pointermove({...event,clientY:-300});map.handlers.pointerup(event);h.step(300);
+  assert(h.scene.insetControls.elevation<0,'the tactical view can orbit beneath the ships');
+  e['cinema-tactical'].handlers.dblclick(event);h.step(360);
+  assert.equal(h.scene.insetControls.yaw,initial.yaw);assert.equal(h.scene.insetControls.elevation,initial.elevation);
+});
+
+test('Cinema grid control toggles its inset without turning off the Chase grid',()=>{
+  const h=interfaceHarness(),s=h.scene,button=h.elements['spatial-guides'];s.spatialEnabled=true;
+  s.setCamera('cinematic');button.handlers.click();
+  assert.equal(s.cinemaTacticalGridEnabled,false);assert.equal(s.spatialEnabled,true);assert.equal(button.attrs['aria-pressed'],'false');
+  h.handlers.keydown(h.key('v','KeyV'));
+  assert.equal(s.mode,'chase');assert.equal(button.textContent,'Grid on');assert.equal(button.disabled,false);
+  button.handlers.click();assert.equal(s.spatialEnabled,false);
+  s.setCamera('cinematic');button.handlers.click();
+  assert.equal(s.cinemaTacticalGridEnabled,true);assert.equal(s.spatialEnabled,false);
+  h.handlers.keydown(h.key('v','KeyV'));assert.equal(button.textContent,'Grid off');
 });
 
 test('Cinema tactical inset appears when Plan Attack hides the welcome panel',()=>{
@@ -1088,7 +1316,7 @@ test('range bar shrinks with separation and shares target colors',()=>{
   Object.assign(sim.player,{x:0,y:0,z:0,heading:0,pitch:0});Object.assign(sim.enemy,{x:0,y:0,z:-1000});
   h.step(120);assert.equal(elements['distance-fill'].style.width,'50%');assert.equal(elements['distance-value'].textContent,'10.0 KM');assert.equal(elements['distance-hud'].style.color,'#79f0a3');
   sim.enemy.z=-500;h.step(240);assert.equal(elements['distance-fill'].style.width,'25%');
-  sim.player.heading=180;h.step(360);assert.equal(elements['distance-hud'].style.color,'#ffad45');
+  sim.player.heading=180;h.step(360);assert.equal(elements['distance-hud'].style.color,'#79f0a3');
   sim.enemy.z=-2100;h.step(480);assert.equal(elements['distance-fill'].style.width,'100%');assert.equal(elements['distance-value'].textContent,'OUT OF RANGE');
   sim.enemy.z=-500;sim.player.integrity.sensors=0;h.step(600);assert.equal(elements['distance-hud'].hidden,true);
 });
@@ -1373,7 +1601,7 @@ test('unchanged turn and strategy panels retain their rows while genuine plan ch
   for(let i=2;i<20;i++)h.step(i*120);
   assert.equal(e['live-plan'].children[0],turn,'routine refreshes do not rebuild the turn list');
   assert.equal(e['yorktown-strategy-orders'].children[0],strategy,'routine refreshes do not rebuild the strategy list');
-  h.sim.turn.orders[0].target='bridge';h.sim.turn.enemyOrders[0].target='reactor';h.step(2500);
+  h.sim.turn.orders[0].target='bridge';h.sim.turn.enemyOrders[0].target='reactor';h.sim.turn.enemyOrders[0].station=false;h.step(2500);
   assert.notEqual(e['live-plan'].children[0],turn);assert.match(e['live-plan'].children[0].children[0].textContent,/Bridge/);
   assert.notEqual(e['yorktown-strategy-orders'].children[0],strategy);assert.match(e['yorktown-strategy-orders'].children[0].children[0].textContent,/Reactor/);
 });
@@ -1387,7 +1615,7 @@ test('Yorktown strategy toggles and follows the actual attack plan through execu
   assert.equal(e['toggle-yorktown-strategy'].textContent,'Hide Yorktown Strategy');
   assert.match(e['yorktown-strategy-orders'].children[0].textContent,/after Commit/);
   e['quick-battle'].onclick();
-  const orders=sim.turn.enemyOrders;
+  const orders=sim.turn.enemyOrders;for(const order of orders)order.station=false;
   assert.equal(e['yorktown-strategy-orders'].children.length,1);
   assert.match(e['yorktown-strategy-orders'].children[0].children[1].textContent,/NEXT/);
   sim.running=false;orders[0].status='fired';orders[1].target='engines';orders[1].range=1250;
@@ -1752,6 +1980,26 @@ test('firing commands share the voice queue and rapid manual requests each retai
   assert.deepEqual(started,['captain.mp3','helm.mp3','assets/Fire phasers.mp3','assets/Fire torpedo.mp3']);assert(players.every(audio=>!audio.paused));
 });
 
+test('an optimal current attack queues the exact captain cue and releases only while its window remains valid',async()=>{
+  const players=[],started=[];
+  class Audio{constructor(url){this.url=url;players.push(this);}play(){started.push(this.url);return Promise.resolve();}pause(){}}
+  class AudioContext{constructor(){this.state='running';this.currentTime=0;}async resume(){}}
+  class WeaponAudio{setEnabled(){}stopAll(){}playPhaser(){}playTorpedo(){}playHit(){}}
+  const firing={window:{Audio}};vm.createContext(firing);vm.runInContext(fs.readFileSync(path.join(root,'firing-voices.js'),'utf8'),firing);
+  const h=interfaceHarness({turnBased:true,voiceClips:{'captain\nCome to port.':'captain.mp3','helm\nComing to port.':'helm.mp3'},window:{Audio,AudioContext,BattleWeaponAudio:WeaponAudio,BattleFiringVoices:firing.window.BattleFiringVoices}});
+  h.handlers['document:pointerdown']();await Promise.resolve();await Promise.resolve();h.sim.tick=()=>{};
+  h.elements['quick-battle'].onclick();h.step(3060);
+  const s=h.sim;Object.assign(s.player,{x:10000,y:0,z:0,heading:0,pitch:0});Object.assign(s.enemy,{x:10000,y:0,z:-600,heading:180,pitch:0});
+  Object.assign(s.turn,{phase:'approach',weaponsReadyAt:0,remaining:20});s.turn.navigation.stage='position';s.time=1;
+  Object.assign(s.turn.orders[0],{weapon:'phaser',range:1500,target:'hull',attackArc:null,status:'pending'});s.turn.orders.slice(1).forEach(order=>order.status='skipped');
+  assert(s.optimalPositionAttack());assert.equal(s.fire('phaser'),false);
+  s.enemy.z=-1100;players[0].onended();h.runTimers();players.find(audio=>audio.url==='helm.mp3').onended();h.step(3120);
+  assert.equal(s.shots,0);assert(!started.includes('assets/voices/captain-this-will-work.wav'),'an expired optimal window cannot play the cue');
+  s.enemy.z=-600;assert.equal(s.fire('phaser'),false);h.step(3180);
+  assert.equal(s.shots,1);assert.equal(started.at(-1),'assets/voices/captain-this-will-work.wav');
+  assert.equal(h.elements['helm-order'].textContent,'This will work.');
+});
+
 test('expired firing opportunities cannot produce spoken torpedo orders or block later valid requests',async()=>{
   for(const mode of ['manual-range','scheduled-ended']){
     const players=[],started=[];
@@ -1869,6 +2117,20 @@ test('damage warnings play the selected Erica recording through the real dialogu
   assert.equal(players.length,count,'muted system failures never start an audio clip');
 });
 
+test('a playing weapons-offline report stops immediately when a temporary outage recovers',()=>{
+  const players=[],h=renderedHarness(players,{turnBased:true});h.sim.tick=()=>{};
+  h.elements['quick-battle'].onclick();h.step(3060);players.at(-1).onended();h.runTimers();players.at(-1).onended();
+  Object.assign(h.sim.player,{x:6000,y:0,z:0});Object.assign(h.sim.enemy,{x:6000,y:0,z:-700});h.sim.time=1;h.sim.player.systemFailures={weapons:5};
+  h.step(3200);const warning=players.at(-1);assert.equal(warning.url,'assets/Weapons are offline.mp3');assert.equal(h.elements['helm-reply'].textContent,'Weapons are offline');
+  assert.equal(h.sim.weaponStatus('torpedo',h.sim.player,h.sim.enemy),'WEAPONS OFFLINE');
+  h.sim.time=5.1;h.step(3260);assert.equal(warning.paused,true,'restored weapons cancel the obsolete recording');assert.equal(warning.onended,null);
+  assert.equal(h.sim.weaponStatus('torpedo',h.sim.player,h.sim.enemy),'READY');assert(h.elements['helm-dialogue'].hidden||h.elements['helm-reply'].textContent!=='Weapons are offline','an obsolete warning is no longer shown');
+  assert.equal(players.at(-1).url,'assets/voices/allison-weapons-back-online.mp3');assert.equal(h.elements['helm-speaker'].textContent,'HELM (Allison)');assert.equal(h.elements['helm-reply'].textContent,'Weapons are back online');
+  players.at(-1).onended();const count=players.length;h.step(3320);assert.equal(players.length,count,'recovery is not repeated while weapons remain online');
+  h.elements['voices-mute'].onclick();h.sim.time=20;h.sim.player.systemFailures.weapons=24;h.step(3380);h.sim.time=24.1;h.step(3440);assert.equal(players.length,count,'mute also suppresses recovery recordings');
+  assert(fs.statSync(path.join(root,'assets/voices/allison-weapons-back-online.mp3')).size>1000);
+});
+
 test('captain and helm recordings play by default, respect mute, and resume for new dialogue',async()=>{
   const players=[],h=renderedHarness(players,{turnBased:true});h.sim.tick=()=>{};
   h.elements['quick-battle'].onclick();h.step(3060);
@@ -1915,11 +2177,32 @@ test('Allison plays the lock-loss report after a sustained loss of an acquired w
   const players=[],h=renderedHarness(players,{turnBased:true});h.sim.tick=()=>{};
   Object.assign(h.sim.player,{x:6000,y:0,z:0,heading:0,pitch:0});Object.assign(h.sim.enemy,{x:6000,y:0,z:-900});
   h.elements['quick-battle'].onclick();h.step(3060);players.at(-1).onended();h.runTimers();players.at(-1).onended();
-  h.sim.player.heading=180;h.sim.time=1;h.step(3200);
+  h.sim.stationTrace=()=>({});h.sim.time=1;h.step(3200);
   h.sim.time=1.4;h.step(3260);
   assert.equal(players.at(-1).url,'assets/voices/allison-weapon-lock-lost.mp3');assert.equal(players.at(-1).volume,.85);
   assert.equal(h.elements['helm-speaker'].textContent,'HELM (Allison)');assert.equal(h.elements['helm-reply'].textContent,"Weapon's lock lost.");
   assert(fs.statSync(path.join(root,'assets/voices/allison-weapon-lock-lost.mp3')).size>1000);
+});
+
+test('Allison warns when Yorktown fires at K7, groups a salvo, and respects voice mute',()=>{
+  const players=[],h=renderedHarness(players,{turnBased:true});h.sim.tick=()=>{};
+  h.elements['quick-battle'].onclick();h.step(3060);players.at(-1).onended();h.runTimers();players.at(-1).onended();
+  const before=players.length;h.sim.time=1;
+  h.sim.events.push({type:'beam',from:'Yorktown',to:'K7'},{type:'launch',from:'Yorktown',to:'K7'});h.step(3200);
+  assert.equal(players.length,before+1);assert.equal(players.at(-1).url,'assets/voices/allison-attacking-k7.mp3');assert.equal(players.at(-1).volume,.85);
+  assert.equal(h.elements['helm-speaker'].textContent,'HELM (Allison)');assert.equal(h.elements['helm-reply'].textContent,"They're attacking K-7!");players.at(-1).onended();
+  h.sim.time=2;h.sim.events.push({type:'beam',from:'Yorktown',to:'K7'});h.step(3260);assert.equal(players.length,before+1,'one warning covers the salvo');
+  h.sim.time=14;h.sim.events.push({type:'launch',from:'Yorktown',to:'K7'});h.step(3320);assert.equal(players.length,before+2,'a later attack can trigger another warning');players.at(-1).onended();
+  h.elements['voices-mute'].onclick();h.sim.time=27;h.sim.events.push({type:'beam',from:'Yorktown',to:'K7'});h.step(3380);assert.equal(players.length,before+2);
+  assert(fs.statSync(path.join(root,'assets/voices/allison-attacking-k7.mp3')).size>1000);
+});
+
+test('K7 attack callout ignores ship-to-ship fire, Enterprise shots, practice and Free Flight',()=>{
+  const players=[],h=renderedHarness(players,{turnBased:true});h.sim.tick=()=>{};
+  h.elements['quick-battle'].onclick();h.step(3060);players.at(-1).onended();h.runTimers();players.at(-1).onended();
+  h.sim.events.push({type:'beam',from:'Yorktown',to:'Enterprise'},{type:'beam',from:'Enterprise',to:'K7'},{type:'launch',from:'Yorktown',to:'K7',practice:true});h.step(3200);
+  assert(!players.some(p=>p.url==='assets/voices/allison-attacking-k7.mp3'));
+  h.elements['launch-practice'].onclick();h.sim.events.push({type:'beam',from:'Yorktown',to:'K7'});h.step(3260);assert(!players.some(p=>p.url==='assets/voices/allison-attacking-k7.mp3'));
 });
 
 test('Allison says Scanning once for each successful sensor scan and respects voice mute',()=>{
@@ -2086,3 +2369,80 @@ test('system integrity bullets show damage independently of power and hide unkno
   assert.equal(e['yorktown-intact-weapons'].attrs['aria-valuetext'],'Integrity unknown');
 });
 
+
+
+test('Best Guess remains selected across reloads and rematches and starts with the saved mode',()=>{
+  const saved={},localStorage={getItem:key=>saved[key]||null,setItem:(key,value)=>saved[key]=value};
+  const first=interfaceHarness({turnBased:true,window:{localStorage}});first.elements['random-turn'].onclick();
+  first.elements['quick-rematch'].onclick();assert.equal(first.sim.captainEnabled,true);assert.equal(first.elements['best-guess-state'].textContent,'ON');
+  const reloaded=interfaceHarness({turnBased:true,window:{localStorage}});
+  assert.equal(reloaded.elements['best-guess-state'].textContent,'ON');assert.equal(reloaded.sim.running,false,'restoring preferences does not launch a battle');
+  reloaded.elements.start.onclick();assert.equal(reloaded.sim.captainEnabled,true);assert(reloaded.sim.maneuvering);assert.equal(reloaded.elements['plan-wizard'].open,false);
+  reloaded.elements['random-turn'].onclick();
+  const disabled=interfaceHarness({turnBased:true,window:{localStorage}});assert.equal(disabled.elements['best-guess-state'].textContent,'OFF');
+});
+
+test('Take it from here starts unchecked after reload while Best Guess remembers its setting',()=>{
+  const saved={},localStorage={getItem:key=>saved[key]||null,setItem:(key,value)=>saved[key]=value};
+  const first=interfaceHarness({turnBased:true,window:{localStorage}});first.elements.start.onclick();
+  first.elements['take-it-from-here'].checked=true;first.elements['take-it-from-here'].onchange();first.elements['preset-disabling'].onclick();
+  const reloaded=interfaceHarness({turnBased:true,window:{localStorage}});
+  assert.equal(reloaded.elements['take-it-from-here'].checked,false);assert.equal(reloaded.elements['best-guess-state'].textContent,'ON');
+  reloaded.elements['plan-attack'].onclick();assert.equal(reloaded.elements['plan-wizard'].open,true);assert.equal(reloaded.sim.running,false);
+  reloaded.elements['take-it-from-here'].checked=true;reloaded.elements['take-it-from-here'].onchange();reloaded.elements['preset-disabling'].onclick();
+  assert.equal(reloaded.sim.turn.bestGuessStyle,'disabling');assert.equal(reloaded.sim.captainEnabled,true);assert(reloaded.sim.maneuvering);
+  reloaded.sim.finishPass();reloaded.step(120);assert.equal(reloaded.sim.turn.number,2);assert.equal(reloaded.sim.turn.bestGuessStyle,'disabling');
+});
+
+test('turning Best Guess ON during a turn activates the captain immediately without replacing orders',()=>{
+  const {sim,elements:e}=interfaceHarness({turnBased:true});e['quick-battle'].onclick();assert.equal(sim.captainEnabled,false);
+  const orders=JSON.stringify(sim.turn.orders);e['random-turn'].onclick();
+  assert.equal(e['best-guess-state'].textContent,'ON');assert.equal(sim.captainEnabled,true);assert.equal(sim.playerMind.nextThink,0);assert.equal(JSON.stringify(sim.turn.orders),orders);
+});
+
+
+test('Take it from here continues when the Quick Pick was selected before the checkbox',()=>{
+  const {sim,elements:e,step}=interfaceHarness({turnBased:true});e.start.onclick();e['preset-disabling'].onclick();
+  e['take-it-from-here'].checked=true;e['take-it-from-here'].onchange();
+  assert.equal(sim.running,false);assert.equal(e['plan-wizard'].open,true);
+  e['wizard-commit'].onclick();assert.equal(sim.running,true);assert.equal(sim.captainEnabled,true);
+  for(let i=1;i<=4;i++){
+    sim.finishPass();step(i*120);assert.equal(sim.turn.number,i+1);assert.equal(sim.turn.bestGuessStyle,'disabling');assert(sim.maneuvering);
+  }
+});
+
+test('Take it from here falls back to Best Guess if enabled during a turn without a captured Quick Pick',()=>{
+  const {sim,elements:e,step}=interfaceHarness({turnBased:true});e['quick-battle'].onclick();e['open-planner'].onclick();
+  e['take-it-from-here'].checked=true;e['take-it-from-here'].onchange();e['close-planner'].onclick();
+  assert.equal(sim.captainEnabled,true);
+  const original=sim.bestGuessPlan.bind(sim);let guesses=0;sim.bestGuessPlan=(...args)=>{guesses++;return original(...args);};
+  for(let i=1;i<=4;i++){sim.finishPass();step(i*120);assert.equal(sim.turn.number,i+1);assert(sim.maneuvering);}
+  assert.equal(guesses,4);assert.equal(e['best-guess-state'].textContent,'ON');
+});
+
+
+test('welcome Plan Attack always opens the planner even with saved automatic play enabled',()=>{
+  for(const settings of [{bestGuess:true,takeOver:false,strategy:null},{bestGuess:true,takeOver:true,strategy:'strong'}]){
+    const h=interfaceHarness({turnBased:true,window:{localStorage:{getItem:key=>key==='st-battle-automatic-settings'?JSON.stringify(settings):null}}}),e=h.elements;
+    assert.equal(e['best-guess-state'].textContent,'ON');assert.equal(e['launch-card'].hidden,false);
+    e['plan-attack'].onclick();assert.equal(e['plan-wizard'].open,true);assert.equal(h.sim.running,false);assert.equal(h.sim.maneuvering,false);assert.equal(h.sim.turn.orders,null);
+    for(let i=1;i<=10;i++)h.step(i*120);
+    assert.equal(e['plan-wizard'].open,true);assert.equal(h.sim.turn.phase,'planning');assert.equal(h.sim.time,0);
+  }
+});
+
+
+test('Cinema tactical view starts two more zoom steps out and resets to that wider overview',()=>{
+  const {sim,scene,elements:e,step}=interfaceHarness({turnBased:true});e['quick-battle'].onclick();scene.setCamera('cinematic');step(120);
+  const initial=scene.insetControls.zoom;assert(Math.abs(initial-Math.exp(-6*120*.0015))<1e-10);
+  const event={deltaY:120,deltaMode:0,clientX:400,clientY:220,preventDefault(){},stopPropagation(){}};
+  e['cinema-tactical'].handlers.wheel(event);step(240);assert(scene.insetControls.zoom<initial);
+  e['cinema-tactical'].handlers.dblclick(event);step(360);assert.equal(scene.insetControls.zoom,initial);assert(sim.running);
+});
+
+
+test('Camera A exposes personality and a capacity that defaults to maximum',()=>{
+  const {scene,elements:e,step}=interfaceHarness({turnBased:true});scene.cinemaAutoSpeed=true;e['quick-battle'].onclick();scene.setCamera('cinematic');step(120);
+  assert(e['camera-personality-a']);assert.equal(e['camera-shuttle-speed'].value,'200');assert.equal(e['camera-shuttle-speed-limit'].textContent,'200% BASE / AUTO SPEED');
+  for(const id of ['camera-shuttle-speed-b','camera-shuttle-speed-c'])assert.equal(e[id+'-limit'].textContent,'75% / LIMIT 2250 M/S');
+});

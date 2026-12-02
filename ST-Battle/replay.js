@@ -3,7 +3,7 @@
   const copy=value=>JSON.parse(JSON.stringify(value));
   const DESTRUCTION_DURATION=5;
   const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
-  const actionTypes=new Set(['beam','launch','nacelle-detached','torpedo-missed','impact','destroyed','warp','station-impact','station-collision','ship-collision','shield-disrupted']);
+  const actionTypes=new Set(['beam','launch','nacelle-detached','torpedo-missed','impact','destroyed','warp','station-impact','station-destroyed','station-collision','ship-collision','shield-disrupted']);
   class Recorder{
     constructor(sim){
       this.start=sim.time;this.last=-1;this.seen=new WeakSet(sim.events);
@@ -17,7 +17,7 @@
         r.events.push({at,event:copy(event)});if(actionTypes.has(event.type))action=true;
       }
       if(!force&&!action&&at-this.last<.1-1e-6)return;
-      const frame={at,player:copy(sim.player),enemy:copy(sim.enemy),enemyRetreating:!!sim.enemyRetreating,stageIndex:sim.turn.stageIndex,maneuver:sim.turn.maneuver,phase:sim.turn.phase,
+      const frame={at,station:{hull:sim.station.hull,destroyed:sim.station.destroyed,lastHit:sim.station.lastHit,damage:copy(sim.station.damage||[])},player:copy(sim.player),enemy:copy(sim.enemy),enemyRetreating:!!sim.enemyRetreating,stageIndex:sim.turn.stageIndex,maneuver:sim.turn.maneuver,phase:sim.turn.phase,
         projectiles:sim.projectiles.map(p=>({id:p.id,from:p.from,target:p.target,heading:p.heading,pitch:p.pitch,pos:{...p.pos}})),result:sim.result};
       const previous=r.frames[r.frames.length-1];if(previous&&Math.abs(previous.at-at)<1e-8)r.frames[r.frames.length-1]=frame;else r.frames.push(frame);
       this.last=at;r.duration=at;r.result=sim.result;r.endedEarly=!!sim.turn.endedEarly;r.endHold=sim.result?DESTRUCTION_DURATION:2;
@@ -128,6 +128,7 @@
       const frames=this.record.frames;let lo=0,hi=frames.length-1;
       while(lo<hi){const mid=Math.ceil((lo+hi)/2);if(frames[mid].at<=at)lo=mid;else hi=mid-1;}
       const a=frames[lo],b=frames[Math.min(lo+1,frames.length-1)],t=b.at>a.at?Math.min(1,(at-a.at)/(b.at-a.at)):0;
+      Object.assign(this.state.station,a.station||this.record.station);
       this.state.player=interpolate(a.player,b.player,t);this.state.enemy=interpolate(a.enemy,b.enemy,t);
       this.state.replayPoses={Enterprise:interpolate(this.poseFrames[lo].player,this.poseFrames[Math.min(lo+1,frames.length-1)].player,t),Yorktown:interpolate(this.poseFrames[lo].enemy,this.poseFrames[Math.min(lo+1,frames.length-1)].enemy,t)};
       this.state.projectiles=a.projectiles.map(p=>{const next=b.projectiles.find(v=>v.id===p.id);return {...p,pos:next?interpolate(p.pos,next.pos,t):{...p.pos}};});

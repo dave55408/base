@@ -3,6 +3,7 @@
   const IMPULSE_SPEED_MULTIPLIER=1.5,MIN_IMPULSE_SPEED=15,PHASER_DURATION=1.4,MAX_BANK=40*Math.PI/180;
   // Heavy hulls take time to build thrust and shed speed, even after a new order.
   const FLIGHT_ACCELERATION=28,FLIGHT_BRAKING=32,FLIGHT_JERK=32;
+  const MAX_STARSHIP_SPEED=125*1.6*IMPULSE_SPEED_MULTIPLIER;
   const RAD=Math.PI/180,clamp=(n,a=0,b=100)=>Math.max(a,Math.min(b,n));
   const wrap=n=>(n%360+360)%360,delta=(a,b)=>((b-a+540)%360)-180;
   const arcs=['fore','starboard','aft','port','dorsal','ventral'];
@@ -12,8 +13,16 @@
   const targets={hull:'Primary hull',engines:'Impulse engines',mainEngines:'Warp engines',bridge:'Bridge',shields:'Shield generators',weapons:'Weapons',sensors:'Sensors',reactor:'Reactor',...Object.fromEntries(arcs.map(a=>['shield-'+a,a[0].toUpperCase()+a.slice(1)+' shield']))};
   const weaponSpecs={phaser:{name:'Phaser',energy:28,reserve:3,maxRange:1500,optimal:[500,1000]},torpedo:{name:'Torpedo',energy:24,reserve:1.5,maxRange:1900,optimal:[300,700]}};
   const maneuvers={direct:{name:'Direct assault',description:'Line up a strafing run, fire while passing Yorktown, then come about for another pass.'},flank:{name:'Flanking attack',description:'Curve around the nearer side of Yorktown, then turn in to attack.'},port:{name:'Curving attack — to port',description:'Sweep to your port side before turning in to attack.'},starboard:{name:'Curving attack — to starboard',description:'Sweep to your starboard side before turning in to attack.'},above:{name:'Attack from above',description:'Climb above Yorktown, dive into the attack, then fly past before turning back.'},below:{name:'Attack from below',description:'Descend below Yorktown, climb into the attack, then fly past before re-engaging.'},behind:{name:'Attack from behind',description:'Sweep around Yorktown, get astern, then fire from behind.'},hide:{name:'Hide then direct assault',description:'Seek cover behind K7, wait six seconds, then attack.'},ram:{name:'Ram',description:'Attempt a high-speed collision. A solid impact causes massive damage to both ships.'},close:{name:'Close battle',description:'Match Yorktown\'s course and speed. Both ships can fire in any direction.'},chase:{name:'Chase',description:'Pursue Yorktown at maximum available speed, even after assigned attacks are spent.'},distance:{name:'Keep your distance',description:'Hold near your selected firing range and pull away when Yorktown closes in.'},flee:{name:'Flee and effect repairs',description:'Withdraw during your share of the turn. Divert power and repair the most damaged areas with available parts.'}};
+  maneuvers.defend={name:'Defend K7',description:'Intercept Yorktown between the attacker and K7 while firing your assigned attacks.'};
   // Legacy route names remain readable in old recordings, but are not listed in the planner.
   for(const key of ['port','starboard'])Object.defineProperty(maneuvers,key,{enumerable:false});
+  const QUICK_PLANS={
+    timid:{routes:['distance','flee'],shots:[['phaser','weapons',1400],['phaser','weapons',1200],['torpedo','engines',1600]]},
+    disabling:{routes:['flank','behind'],shots:[['phaser','weapons',900],['phaser','weapons',800],['torpedo','engines',650]]},
+    strong:{routes:['flank','distance'],shots:[['phaser','shields',1000],['phaser','weapons',1200],['torpedo','hull',1400]]},
+    aggressive:{routes:['direct','flank'],shots:[['phaser','weapons',1000],['phaser','bridge',900],['torpedo','reactor',700]]},
+    berserk:{routes:['direct','ram'],shots:[['phaser','weapons',500],['phaser','bridge',400],['torpedo','reactor',300]]}
+  };
   const DEFAULT_SALVO=Object.freeze({phaser:2,torpedo:1}),ATTACK_COUNT=3,MANEUVER_COUNT=2;
   const TURN={execution:30,planning:30,closing:5,directApproach:30,approach:12,attack:12,disengage:3,withdraw:30,review:30};
   const COMBO=Object.freeze({window:6,systemMultiplier:1.5});
@@ -21,6 +30,7 @@
     aggressive:{name:'Aggressive',range:.82,retreatHull:18,styles:{press:6,flank:3,standoff:1},targets:{hull:5,weapons:2,engines:1}},
     flanker:{name:'Flanker',range:1,retreatHull:25,styles:{press:2,flank:6,standoff:2},targets:{hull:3,weapons:3,engines:2}},
     hunter:{name:'Engine hunter',range:.95,retreatHull:25,styles:{press:4,flank:5,standoff:1},targets:{hull:1,weapons:2,mainEngines:7}},
+    k7:{name:'K-7 attacker',range:1.2,retreatHull:40,styles:{press:1,flank:3,standoff:6},targets:{hull:4,weapons:4,engines:2}},
     cautious:{name:'Cautious',range:1.25,retreatHull:38,styles:{press:1,flank:3,standoff:6},targets:{hull:2,weapons:5,engines:3}}
   });
   const COMBAT_VARIATION=Object.freeze({damage:.1,failureChance:.12,failureDuration:4,failureCooldown:12});
@@ -148,7 +158,7 @@
       for(const axis of ['x','y','z'])part[axis]=station[axis]+(part[axis]-station[axis])*station.scale;
       for(const axis of ['rx','ry','rz'])part[axis]*=station.scale;
     }
-    return station;
+    return Object.assign(station,{hull:100,destroyed:false,lastHit:-100,damage:[],heading:0,pitch:0,speed:0});
   }
   class Simulation{
     constructor(seed=97,{turnBased=true,randomStart=false,openingApproach=randomStart}={}){this.seed=seed;this.turnBased=turnBased;this.randomStart=randomStart;this.openingApproach=openingApproach;this.reset();}
@@ -160,6 +170,8 @@
       this.enemyPersonality=selection;
       this.enemyMind.nextTactic=-1;this.enemyMind.nextThink=0;this.enemyMind.appliedTactic=null;
       this.chooseEnemyTactics();
+      this.enemyMind.attackK7=selection==='k7'&&!this.station.destroyed;
+      if(this.turnBased&&this.turn.enemyOrders?.length){const station=this.enemyMind.attackK7;for(const order of this.turn.enemyOrders){if(order.status!=='pending')continue;order.station=station;order.tactical=!station;order.attackArc=null;order.target='hull';order.baseRange=station?1300:1000;order.range=order.baseRange;}}
       if(this.running&&this.turnBased&&this.maneuvering&&!this.freeFlight)this.thinkEnemy();
       return true;
     }
@@ -290,53 +302,85 @@
     setPhase(phase){const t=this.turn,remaining=t.phase==='approach'&&phase==='attack'?t.remaining:['approach','attack','withdraw'].includes(phase)?t.stageDuration??TURN[phase]:TURN[phase];t.phase=phase;t.remaining=remaining;t.elapsed=0;this.events.push({type:'phase',phase,pass:t.number});}
     applyPlanPreset(style){
       if(!this.turnBased||this.freeFlight||this.result||!['planning','review'].includes(this.turn.phase))return false;
-      const presets={
-        timid:{routes:['distance','flee'],shots:[['phaser','weapons',1400],['phaser','weapons',1200],['torpedo','engines',1600]]},
-        disabling:{routes:['flank','behind'],shots:[['phaser','weapons',900],['phaser','weapons',800],['torpedo','engines',650]]},
-        strong:{routes:['flank','distance'],shots:[['phaser','shields',1000],['phaser','weapons',1200],['torpedo','hull',1400]]},
-        aggressive:{routes:['direct','flank'],shots:[['phaser','weapons',1000],['phaser','bridge',900],['torpedo','reactor',700]]},
-        berserk:{routes:['direct','ram'],shots:[['phaser','weapons',500],['phaser','bridge',400],['torpedo','reactor',300]]}
-      },preset=Object.hasOwn(presets,style)?presets[style]:null;if(!preset)return false;
+      const preset=Object.hasOwn(QUICK_PLANS,style)?QUICK_PLANS[style]:null;if(!preset)return false;
       // Keep all three shots eligible across both offensive maneuvers. Wary
       // and Berserk fire during M1, leaving M2 for repairs or the ram.
       const attackRoutes=preset.routes.map((route,i)=>route!=='flee'&&route!=='ram'?i:-1).filter(i=>i>=0);
       const draft=preset.shots.map(([weapon,target,range])=>({weapon,target,range,maneuvers:[...attackRoutes]}));
       if(!this.planReady(draft,preset.routes))return false;
-      Object.assign(this.turn,{draft,draftManeuvers:[...preset.routes],draftManeuver:preset.routes[0]});return true;
+      Object.assign(this.turn,{draft,draftManeuvers:[...preset.routes],draftManeuver:preset.routes[0],bestGuessStyle:null});return true;
     }
     randomizePlan(){return this.bestGuessPlan();}
     randomMotionPlan(){
       if(!this.turnBased||this.freeFlight||this.result||!['planning','review'].includes(this.turn.phase))return false;
       const keys=Object.keys(maneuvers),route=keys[Math.min(keys.length-1,Math.floor(this.random()*keys.length))];
       const draft=route==='flee'?Array(ATTACK_COUNT).fill(null):['phaser','phaser',this.player.torpedoes>0?'torpedo':'phaser'].map(weapon=>({weapon,target:'hull',range:weapon==='torpedo'?700:1000,maneuvers:[0]}));
-      Object.assign(this.turn,{draft,draftManeuvers:[route,null],draftManeuver:route});return true;
+      Object.assign(this.turn,{draft,draftManeuvers:[route,null],draftManeuver:route,bestGuessStyle:null});return true;
     }
-    bestGuessPlan(){
+    strategyManeuvers(style,turnIndex){
+      // Keep the opening Quick Pick recognizable, then vary the approach while
+      // retaining its risk appetite and purpose. No dice rolls during editing.
+      const variations={
+        timid:[['distance','flee'],['above','distance'],['below','distance'],['hide','distance'],['behind','distance']],
+        disabling:[['flank','behind'],['above','behind'],['below','flank'],['behind','distance'],['flank','above'],['below','behind']],
+        strong:[['flank','distance'],['above','distance'],['below','distance'],['behind','distance'],['direct','flank'],['hide','flank']],
+        aggressive:[['direct','flank'],['above','direct'],['below','direct'],['behind','direct'],['flank','above'],['flank','below']],
+        berserk:[['direct','ram'],['above','ram'],['below','ram'],['flank','ram'],['behind','ram']]
+      };
+      const choices=variations[style];return [...choices[turnIndex%choices.length]];
+    }
+    bestGuessPlan(strategy=null){
       if(!this.turnBased||this.freeFlight||this.result||!['planning','review'].includes(this.turn.phase))return false;
+      if(strategy!==null&&!Object.hasOwn(QUICK_PLANS,strategy))return false;
       const p=this.player,seen=this.captainObservation(),repairable=p.repairBudget>0;
-      const finishNow=seen.detailed&&seen.hull<=1&&seen.shields[facing(seen,p)]<25&&distance(p,seen)<=700&&angle(p,seen)<65&&p.torpedoes>0&&p.capacitor>=24&&p.cooldown.torpedo===0&&p.integrity.weapons>=10&&p.reactor>=25&&!this.stationTrace(p,seen);
+      const finishNow=seen.detailed&&seen.hull<=1&&seen.shields[facing(seen,p)]<25&&distance(p,seen)<=700&&p.torpedoes>0&&p.capacitor>=24&&p.cooldown.torpedo===0&&p.integrity.weapons>=10&&p.reactor>=25&&!this.stationTrace(p,seen);
       const emergency=!finishNow&&repairable&&(p.hull<32||p.integrity.weapons<10||p.integrity.engines<12||p.integrity.mainEngines<15||p.integrity.sensors<10||p.reactor<25);
       const noWeapons=p.integrity.weapons<10;
       if(emergency||noWeapons&&repairable){
-        Object.assign(this.turn,{draft:Array(ATTACK_COUNT).fill(null),draftManeuvers:['flee',null],draftManeuver:'flee'});
+        Object.assign(this.turn,{draft:Array(ATTACK_COUNT).fill(null),draftManeuvers:['flee',null],draftManeuver:'flee',bestGuessStyle:strategy});
         this.captainStatus=repairable?'Withdraw, recharge shields and repair the weakest essential system.':'Disengage: preserve Enterprise while weapons or hull are critical.';return true;
       }
       const arc=seen.detailed?this.captainAttackArc(seen):null;
       const candidates=['direct','flank','above','below','behind','hide'].map(route=>({route,score:this.captainRouteScore(route,seen,arc)})).sort((a,b)=>a.score-b.score);
-      const first=noWeapons?'close':candidates[0].route,routes=[first,null],internal=this.captainInternalTarget(seen),breached=seen.detailed&&seen.shields[arc]<25;
-      const phaseTarget=seen.detailed&&!breached?'shield-'+arc:internal;
+      const internal=this.captainInternalTarget(seen),breached=seen.detailed&&seen.shields[arc]<25;
+      const cautious=p.hull<50||p.capacitor<35||p.heat>70,turnIndex=Math.max(0,this.turn.number-1+(this.turn.phase==='review'?1:0));
+      // Rotate coherent Quick Pick families between turns, never while a plan is executing.
+      // Reopening the same unchanged planning turn produces the same decisions.
+      const families=cautious&&repairable?['timid','strong','disabling']:['strong','disabling','aggressive'];
+      const style=strategy||(finishNow||breached&&seen.hull<55?'aggressive':families[turnIndex%families.length]),preset=QUICK_PLANS[style];
+      const routes=strategy?this.strategyManeuvers(style,turnIndex):[...preset.routes];
+      const preferred=candidates.find(candidate=>candidate.route===routes[0]);
+      if(noWeapons)routes[0]='close';
+      else if(!strategy&&finishNow)routes[0]='direct';
+      else if(!strategy&&(arc==='dorsal'||arc==='ventral'))routes[0]=arc==='dorsal'?'above':'below';
+      else if(!strategy&&preferred&&preferred.score>candidates[0].score+180)routes[0]=candidates[0].route;
+      if(routes[0]===routes[1])routes[1]=style==='aggressive'?'behind':'direct';
+      const assignments=routes.map((route,index)=>route&&route!=='flee'&&route!=='ram'?index:-1).filter(index=>index>=0);
+      const variant=Math.floor(turnIndex/3),usable=keys=>keys.filter(key=>!seen.detailed||key==='hull'||key==='shields'||(key==='reactor'?seen.reactor:seen.integrity[key])>8);
+      const pick=(keys,offset=0)=>{const pool=usable(keys);return pool.length?pool[(variant+offset)%pool.length]:internal;};
+      let firstTarget,secondTarget,torpedoTarget;
+      if(style==='strong'){
+        firstTarget=seen.detailed&&!breached?'shield-'+arc:pick(['weapons','shields','reactor']);
+        secondTarget=pick(['weapons','reactor','bridge'].filter(key=>key!==firstTarget));torpedoTarget='hull';
+      }else if(style==='disabling'){
+        firstTarget=this.captainTargetEscaping(seen)?'engines':pick(['weapons','sensors','mainEngines']);
+        secondTarget=pick(['weapons','sensors','engines','mainEngines'].filter(key=>key!==firstTarget),1);torpedoTarget=pick(['engines','mainEngines','weapons']);
+      }else if(style==='timid'){
+        firstTarget=pick(['weapons','shields']);secondTarget=pick(['sensors','weapons','shields'].filter(key=>key!==firstTarget));torpedoTarget='engines';
+      }else{
+        firstTarget=pick(['weapons','bridge','reactor']);secondTarget=pick(['bridge','reactor','weapons'].filter(key=>key!==firstTarget));torpedoTarget=seen.detailed&&seen.hull<55?'hull':'reactor';
+      }
       const fleeing=this.captainTargetEscaping(seen),longRange=fleeing&&p.integrity.engines<60;
-      const cautious=p.hull<50||p.capacitor<35||p.heat>70;
-      const phasers=[{weapon:'phaser',target:phaseTarget,range:longRange?1500:1000,maneuvers:[0]},
-        {weapon:'phaser',target:phaseTarget,range:longRange?1500:cautious?1000:900,maneuvers:[0]}];
-      const torpedo={weapon:'torpedo',target:internal,range:finishNow?700:longRange?1800:cautious?700:650,maneuvers:[0]};
-      const bursts=Array.from({length:DEFAULT_SALVO.phaser},(_,i)=>({...phasers[i%phasers.length],maneuvers:[0]})),torpedoes=Array.from({length:DEFAULT_SALVO.torpedo},()=>({...torpedo,maneuvers:[0]}));
-      const draft=breached&&p.torpedoes>0&&p.cooldown.torpedo<=2?[...torpedoes,...bursts]:[...bursts,...torpedoes];
-      if(arc)for(const order of draft)order.attackArc=arc;
+      const targets=[firstTarget,secondTarget,torpedoTarget];
+      const shots=preset.shots.map(([weapon,,baseRange],index)=>({weapon,target:seen.detailed?(breached&&seen.hull<55?'hull':targets[index]):'hull',range:finishNow&&weapon==='torpedo'?700:longRange?weapon==='phaser'?1500:1800:cautious?Math.max(baseRange,weapon==='phaser'?1000:700):baseRange,maneuvers:[...assignments],...(arc?{attackArc:arc}:{})}));
+      let torpedoes=p.torpedoes;
+      for(const shot of shots)if(shot.weapon==='torpedo'&&torpedoes--<=0){shot.weapon='phaser';shot.range=Math.min(shot.range,weaponSpecs.phaser.maxRange);}
+      const draft=breached&&p.torpedoes>0&&p.cooldown.torpedo<=2?[shots[2],shots[0],shots[1]]:turnIndex%2?[shots[0],shots[2],shots[1]]:shots;
       if(!this.planReady(draft,routes))return false;
-      Object.assign(this.turn,{draft,draftManeuvers:routes,draftManeuver:first});this.playerMind.arc=arc;
-      this.captainStatus=noWeapons?'Weapons disabled. Holding close contact.':!seen.contact?'Restore sensors and close on the last known contact.':breached?'Exploit the '+arc+' breach; '+internal+' targeted.':'Open the '+(arc||'facing')+' shield, then hit '+internal+'.';return true;
+      Object.assign(this.turn,{draft,draftManeuvers:routes,draftManeuver:routes[0],bestGuessStyle:style});this.playerMind.arc=arc;
+      this.captainStatus=style[0].toUpperCase()+style.slice(1)+' Quick Pick / '+(!seen.contact?'Reacquire contact.':breached?'Exploit '+arc+' breach.':'Coordinated attack on '+(arc||'the facing shield')+'.');return true;
     }
+
     captainObservation(){
       const p=this.player,m=this.playerMind;
       if(this.contact){
@@ -408,7 +452,7 @@
       }
       // Charge the weapons before the firing window, then sustain maximum useful
       // output during the salvo. Chase with engines when a shot is not imminent.
-      const firing=order&&seen.contact&&distance(p,seen)<=order.range+(m.firing?350:180)&&angle(p,seen)<(m.firing?85:65);m.firing=!!firing;
+      const firing=order&&seen.contact&&distance(p,seen)<=order.range+(m.firing?350:180);m.firing=!!firing;
       const profile=withdrawing?{engines:42,shields:38,weapons:5,sensors:15}:incoming?{engines:34,shields:30,weapons:22,sensors:14}:!seen.contact?{engines:40,shields:16,weapons:14,sensors:30}:firing?{engines:24,shields:22,weapons:40,sensors:14}:p.capacitor<35||p.heat>70?{engines:28,shields:18,weapons:40,sensors:14}:p.hull<40?{engines:30,shields:30,weapons:26,sensors:14}:{engines:36,shields:24,weapons:26,sensors:14};
       Object.assign(p.power,profile);if(seen.contact)redistribute(p.bias,facing(p,seen),60);
       if(seen.contact&&!seen.detailed&&p.capacitor>=40&&p.cooldown.scan===0)this.scan();
@@ -424,7 +468,10 @@
         const exploit=proposed===current&&seen.shields[current]<25&&seen.shields[m.arcDecision?.arc]>=25;
         const arc=this.committedAttackArc(m,proposed,t.number+':'+t.stageIndex,exploit);
         order.attackArc=arc;m.arc=arc;
-        order.target=order.weapon==='phaser'&&seen.shields[arc]>=25?'shield-'+arc:this.captainInternalTarget(seen);
+        if(t.bestGuessStyle){
+          if(order.target.startsWith('shield-'))order.target=seen.shields[arc]>=25?'shield-'+arc:this.captainInternalTarget(seen);
+          else if(seen.hull<25&&seen.shields[arc]<25)order.target='hull';
+        }else order.target=order.weapon==='phaser'&&seen.shields[arc]>=25?'shield-'+arc:this.captainInternalTarget(seen);
         this.captainStatus=seen.shields[arc]<25?'Exploit '+arc+' breach / '+order.target+'.':'Concentrate fire on '+arc+' / shields '+Math.round(seen.shields[arc])+'%.';
       }else{delete order.attackArc;if(order.target.startsWith('shield-'))order.target='hull';this.captainStatus='Reacquire contact; avoid precision targeting without sensors.';}
       if(this.captainTargetEscaping(seen)||this.time-m.waitingSince>15)order.range=Math.min(weaponSpecs[order.weapon].maxRange,Math.max(order.range,distance(p,seen)+50));
@@ -437,6 +484,10 @@
     }
     planEnemy(){
       this.chooseEnemyTactics();
+      const stationChance=this.enemyPersonality==='aggressive'?.4:this.enemyPersonality==='cautious'?.12:.25;
+      const attackStation=!this.previewNacelleBreakoff&&!this.station.destroyed&&(this.enemyPersonality==='k7'||!this.enemyRetreating&&this.enemy.hull>35&&(this.enemyManeuver==='attackK7'||this.enemyManeuver!=='engage'&&distance(this.enemy,this.station)<2200&&this.random()<stationChance));
+      this.enemyMind.attackK7=attackStation;
+      if(attackStation){this.message('TACTICAL','Yorktown is moving to attack K7.');return ['phaser','phaser','torpedo'].map(weapon=>({weapon,target:'hull',range:weapon==='phaser'?1300:1100,station:true}));}
       if(this.previewNacelleBreakoff&&this.previewEngineSide()){
 
         return [{weapon:'phaser',range:1000},{weapon:'phaser',range:900},{weapon:'torpedo',range:800}].map(order=>({...order,target:'mainEngines',attackArc:this.previewAttackArc}));
@@ -449,6 +500,25 @@
       return (detailed&&shield<25?[...torpedoes,...bursts]:[...bursts,...torpedoes]).map(order=>({...order,tactical:true,baseRange:order.range,range:clamp(Math.round(order.range*this.enemyMind.rangeScale/25)*25,400,weaponSpecs[order.weapon].maxRange-50),attackArc:detailed?arc:null}));
     }
     enemyHasContact(detailed=false){return this.range<2000&&this.enemy.integrity.sensors>12&&this.output(this.enemy,'sensors')>=(detailed?10:3.5);}
+    enemyCombatTarget(){
+      if(!this.freeFlight&&this.enemyPersonality==='k7'&&!this.station.destroyed)this.enemyMind.attackK7=true;
+      if(this.enemyMind.attackK7&&!this.station.destroyed&&!this.freeFlight)return this.station;
+      if(this.enemyMind.attackK7){this.enemyMind.attackK7=false;for(const order of this.turn.enemyOrders||[]){order.station=false;order.attackArc=null;order.target='hull';}}
+      return this.player;
+    }
+    stationGuardPoint(){
+      const s=this.station,e=this.enemy,r=distance(s,e)||1,clearance=Math.min(s.radius+260,Math.max(s.radius+140,r*.65));
+      return {x:s.x+(e.x-s.x)/r*clearance,y:s.y+(e.y-s.y)/r*clearance,z:s.z+(e.z-s.z)/r*clearance};
+    }
+    stationAttackCourse(ship=this.enemy){
+      const station=this.station,m=this.enemyMind,dx=ship.x-station.x,dz=ship.z-station.z,r=Math.hypot(dx,dz)||1;
+      const radial={x:dx/r,z:dz/r},tangent={x:-radial.z,z:radial.x},forward=direction(ship);
+      m.k7OrbitSide??=forward.x*tangent.x+forward.z*tangent.z>=0?1:-1;
+      const side=m.k7OrbitSide;
+      if(r<station.radius+280)return {x:ship.x+radial.x*800+tangent.x*side*200,y:Math.max(ship.y,station.y+200),z:ship.z+radial.z*800+tangent.z*side*200};
+      const radius=station.radius+470,angle=.45;
+      return {x:station.x+(radial.x*Math.cos(angle)+tangent.x*side*Math.sin(angle))*radius,y:station.y+180,z:station.z+(radial.z*Math.cos(angle)+tangent.z*side*Math.sin(angle))*radius};
+    }
     rememberEnemyContact(){const p=this.player;this.enemyMind.lastKnown={x:p.x,y:p.y,z:p.z,heading:p.heading,pitch:p.pitch,speed:p.speed,at:this.time};}
     enemyTrack(){
       if(this.enemyHasContact()){this.rememberEnemyContact();return this.player;}
@@ -504,6 +574,7 @@
       if(distance(this.enemy,point)<180){m.returnLegComplete=true;return target;}return point;
     }
     enemyPursuesRepairs(){
+      if(this.enemyMind.attackK7||this.enemyPersonality==='k7')return false;
       const p=this.player,e=this.enemy,t=this.turn;
       if(this.freeFlight||this.result||p.hull<=0||e.hull<15||e.integrity.weapons<10||!this.enemyHasContact(true))return false;
       if(!['approach','attack','withdraw','disengage'].includes(t.phase))return false;
@@ -512,15 +583,25 @@
       return condition(e)>condition(p)+2;
     }
     enemyPressesAdvantage(){
+      if(this.enemyMind.attackK7||this.enemyPersonality==='k7')return false;
       const p=this.player,e=this.enemy;
+      if(this.freeFlight||this.result||p.hull<=0||e.hull<=0)return false;
       if(this.enemyPursuesRepairs())return true;
-      // Enterprise red alert overrides even Yorktown's emergency retreat.
-      if(!this.freeFlight&&p.hull>0&&p.hull<25)return true;
       const vulnerable=p.hull<99.99||p.reactor<99.99||Object.values(p.integrity).some(value=>value<99.99)||Object.values(p.detachedNacelles||{}).some(Boolean)||Object.values(p.shields).some(value=>value<25);
-      return !this.freeFlight&&p.hull>0&&e.hull>=15&&e.integrity.weapons>=10&&vulnerable;
+      // A vulnerable Enterprise takes priority even when Yorktown is damaged.
+      return vulnerable;
     }
     thinkEnemy(){
       const e=this.enemy,p=this.player,m=this.enemyMind;if(this.time<m.nextThink)return;m.nextThink=this.time+.75;this.chooseEnemyTactics();
+      if(this.enemyCombatTarget()===this.station){
+        if(e.hull<40||e.integrity.engines<25||e.reactor<25)this.enemyRetreating=true;
+        if(this.enemyRetreating&&e.hull>=55&&e.integrity.engines>=40&&e.reactor>=40)this.enemyRetreating=false;
+        e.repair=e.hull<55?'hull':e.integrity.engines<40?'engines':e.reactor<40?'reactor':'weapons';
+        const incoming=this.projectiles.find(shot=>!shot.practice&&shot.target===e.name&&distance(shot.pos,e)<650&&!this.stationTrace(e,shot.pos,2));
+        if(incoming&&m.threatId!==incoming.id){m.threatId=incoming.id;m.evadeUntil=this.time+2.4;const h=e.heading*RAD;m.evadeAim={x:e.x+Math.cos(h)*700,y:e.y+200,z:e.z+Math.sin(h)*700};}
+        Object.assign(e.power,this.enemyRetreating?{engines:40,shields:38,weapons:10,sensors:12}:m.evadeUntil>this.time?{engines:34,shields:38,weapons:16,sensors:12}:{engines:30,shields:25,weapons:33,sensors:12});
+        e.tactic=this.enemyRetreating?'RETREATING / REPAIRING':m.evadeUntil>this.time?'EVADING / ATTACK K7':'ATTACK K7';return;
+      }
       const contact=this.enemyHasContact(),detailed=this.enemyHasContact(true);if(contact)this.rememberEnemyContact();
       const repairPursuit=this.enemyPursuesRepairs(),pressing=this.enemyPressesAdvantage();if(pressing)this.enemyRetreating=false;
       const threat=contact?p:this.enemyTrack(),exposed=facing(e,threat),order=this.nextOrder(e);
@@ -532,7 +613,8 @@
       else if(!this.enemyRetreating&&e.integrity.sensors<=12)e.repair='sensors';
       else if(!this.enemyRetreating&&e.integrity.weapons<10)e.repair='weapons';
       const incoming=this.output(e,'sensors')>=3.5?this.projectiles.filter(t=>t.target===e.name&&distance(t.pos,e)<550&&!this.stationTrace(e,t.pos,2)).sort((a,b)=>distance(a.pos,e)-distance(b.pos,e))[0]:null;
-      if(incoming&&m.threatId!==incoming.id){
+      if(pressing){m.evadeUntil=0;m.evadeAim=null;}
+      else if(incoming&&m.threatId!==incoming.id){
         m.threatId=incoming.id;const h=e.heading*RAD,side=e.shields.port>=e.shields.starboard?1:-1;
         m.evadeAim={x:e.x+Math.cos(h)*650*side,y:e.y+(incoming.pos.y>=e.y?-240:240),z:e.z+Math.sin(h)*650*side};m.evadeUntil=this.time+2.4;
       }else if(!incoming&&e.shields[exposed]<20&&order&&(e.cooldown[order.weapon]>1||e.capacitor<14)&&this.time>=m.evadeUntil){
@@ -544,7 +626,7 @@
       if(this.enemyRetreating){profile={engines:45,shields:35,weapons:10,sensors:10};stance='RETREATING';}
       else if(!pressing&&m.reengageUntil>this.time){profile={engines:34,shields:28,weapons:26,sensors:12};stance='RE-ENGAGING';}
       else if(!contact){profile={engines:25,shields:30,weapons:15,sensors:30};stance='REACQUIRING CONTACT';}
-      else if(!pressing&&(e.hull<45||e.shields[exposed]<20)||m.evadeUntil>this.time){profile={engines:34,shields:38,weapons:16,sensors:12};stance='DEFENSIVE';}
+      else if(!pressing&&(e.hull<45||e.shields[exposed]<20||m.evadeUntil>this.time)){profile={engines:34,shields:38,weapons:16,sensors:12};stance='DEFENSIVE';}
       else if(repairPursuit){profile={engines:42,shields:17,weapons:29,sensors:12};stance='PURSUING REPAIR WITHDRAWAL';}
       else if(pressing){profile={engines:34,shields:20,weapons:34,sensors:12};stance='PRESSING ATTACK';}
       else if(order&&this.range<=order.range+(m.firing?300:120)&&angle(e,p)<(m.firing?70:45)){profile={engines:20,shields:24,weapons:44,sensors:12};stance='ATTACKING';}
@@ -576,6 +658,7 @@
         if(this.time-m.waitingSince>10){order.attackArc=angle(e,p)<45&&this.range<=order.range+300?current:this.enemyAttackArc();if(order.target.startsWith('shield-'))order.target='shield-'+order.attackArc;}
         const engineSide=this.enemyWarpEngineSide();
         if(engineSide){order.attackArc=engineSide;order.target=order.weapon==='phaser'&&p.shields[engineSide]>=25?'shield-'+engineSide:'mainEngines';}
+        if(pressing){order.attackArc=current;if(order.target.startsWith('shield-'))order.target='shield-'+current;}
         if(repairPursuit){
           order.attackArc=current;order.target=order.weapon==='phaser'&&p.shields[current]>=25?'shield-'+current:this.enemyInternalTarget();
           order.range=Math.max(order.range,Math.min(weaponSpecs[order.weapon].maxRange-50,this.range+75));
@@ -585,7 +668,7 @@
           const clearShot=!engineSide&&!this.previewNacelleBreakoff&&this.time-m.waitingSince>=2.5&&angle(e,p)<45&&this.range<=order.range&&e.cooldown[order.weapon]===0&&e.capacitor>=weaponSpecs[order.weapon].energy&&e.integrity.weapons>=10&&!this.stationTrace(e,p,2);
           if(clearShot)order.attackArc=current;
           const exploit=order.attackArc===current&&breached&&p.shields[m.arcDecision?.arc]>=25;
-          order.attackArc=this.committedAttackArc(m,order.attackArc,this.turn.number+':'+this.turn.stageIndex,!!engineSide||repairPursuit||this.previewNacelleBreakoff||exploit||clearShot);
+          order.attackArc=this.committedAttackArc(m,order.attackArc,this.turn.number+':'+this.turn.stageIndex,pressing||!!engineSide||repairPursuit||this.previewNacelleBreakoff||exploit||clearShot);
           if(order.target.startsWith('shield-'))order.target='shield-'+order.attackArc;
         }
       }
@@ -780,7 +863,7 @@
       const flank=t.maneuver==='flank'?this.flankApproach():null;if(flank)Object.assign(waypoint,flank.waypoint);
       if(t.maneuver==='above'||t.maneuver==='below')waypoint.y+=t.maneuver==='above'?800:-800;
       if(t.maneuver==='hide')Object.assign(waypoint,this.coverPosition());
-      t.navigation={stage:['direct','distance','ram','close','chase','flee'].includes(t.maneuver)?'attack':'position',elapsed:0,wait:6,waypoint};
+      t.navigation={stage:['direct','distance','ram','close','chase','flee','defend'].includes(t.maneuver)?'attack':'position',elapsed:0,wait:6,waypoint};
       t.navigation.relativeAnchor={x:p.x-e.x,y:p.y-e.y,z:p.z-e.z};
       t.navigation.relativeStillTime=0;t.navigation.relativeStalled=false;
       if(flank){t.navigation.flankSide=flank.side;t.navigation.flankTurn=flank.turn;t.navigation.flankGoal=flank.goal;}
@@ -835,6 +918,11 @@
         speed=target.speed+((slot.x-ship.x)*f.x+(slot.y-ship.y)*f.y+(slot.z-ship.z)*f.z)*.4;reason='MATCHING YORKTOWN COURSE AND SPEED';
       }
       else if(mode==='cover'){speed=MIN_IMPULSE_SPEED;reason='HOLDING COVER';}
+      else if(mode==='station'){
+        const clearance=Math.max(0,distance(ship,this.station)-this.station.radius-180);
+        speed=Math.min(maximum,110,Math.sqrt(2*FLIGHT_BRAKING*clearance));reason='CIRCLING K7 AT FIRING DISTANCE';
+        if(distance(ship,this.station)<this.station.radius+280)speed=MIN_IMPULSE_SPEED;
+      }
       
       else if(mode==='escape'||mode==='breakaway')reason=mode==='escape'?'OPENING ESCAPE RANGE':'BREAKING AWAY';
       else if(mode==='position'){
@@ -935,15 +1023,20 @@
       for(const [key,wanted,current,rate,threshold] of [['steeringHeading',heading,ship.heading,ship.turnRate,1.2],['steeringPitch',pitch,ship.pitch,ship.pitchRate||0,.8]]){
         const yaw=key==='steeringHeading',difference=(a,b)=>yaw?delta(a,b):b-a;
         const error=difference(current,wanted),oldError=difference(current,ship[key]);
-        const pendingKey=key+'Reversal';let pending=ship[pendingKey];
-        if(!urgent&&!immediate&&Number.isFinite(ship[key])&&Math.abs(error)<60&&error*(Math.abs(rate)>1?rate:oldError)<0){
+        const pendingKey=key+'Reversal',sideKey=key+'TurnSide',holdKey=key+'Hold';let pending=ship[pendingKey];ship[holdKey]=false;
+        const changing=Math.abs(difference(ship[key],wanted))>threshold||!!pending;
+        const reference=Math.abs(rate)>1?rate:immediate?ship[sideKey]||oldError:oldError;
+        const smallReversal=immediate&&Math.abs(error)<(yaw?8:6)&&changing;
+        if(!urgent&&(!immediate||smallReversal)&&Number.isFinite(ship[key])&&Math.abs(error)<60&&error*reference<0){
           const side=Math.sign(error);pending=pending?.side===side?{side,elapsed:pending.elapsed+dt}:{side,elapsed:dt};ship[pendingKey]=pending;
-          if(pending.elapsed<2.25)continue;
+          // Brake into a steady heading while a doubtful correction is tested,
+          // rather than continuing the old turn and then swinging back.
+          if(pending.elapsed<(immediate?1.25:2.25)){ship[holdKey]=true;continue;}
         }else ship[pendingKey]=null;
-        if(urgent||shortest||!Number.isFinite(ship[key])||Math.abs(difference(ship[key],wanted))>threshold)ship[key]=wanted;
+        if(urgent||shortest||!Number.isFinite(ship[key])||Math.abs(difference(ship[key],wanted))>threshold){ship[key]=wanted;if(Math.abs(error)>.2)ship[sideKey]=Math.sign(error);}
       }
-      let yawError=delta(ship.heading,ship.steeringHeading);
-      const pitchError=ship.steeringPitch-ship.pitch;
+      let yawError=ship.steeringHeadingHold?0:delta(ship.heading,ship.steeringHeading);
+      const pitchError=ship.steeringPitchHold?0:ship.steeringPitch-ship.pitch;
       // Retain the chosen side while a target crosses directly behind the ship.
       // Release once it is well forward of the rear hemisphere, or avoidance needs a new turn.
       if(urgent||shortest||Math.abs(yawError)<110)ship.sweepTurnSide=0;
@@ -951,6 +1044,9 @@
         ship.sweepTurnSide||=Math.abs(ship.turnRate)>2?Math.sign(ship.turnRate):Math.sign(yawError);
         if(Math.sign(yawError)!==ship.sweepTurnSide)yawError+=ship.sweepTurnSide*360;
       }
+      // At almost exactly astern, a few degrees of target drift must not flip
+      // an attack's chosen side every frame. Genuine course changes still win.
+      if(!urgent&&shortest&&Math.abs(yawError)>174&&Math.abs(ship.turnRate)>.05&&Math.sign(yawError)!==Math.sign(ship.turnRate))yawError+=Math.sign(ship.turnRate)*360;
       const sweepYaw=maxYaw*(urgent?1:.6);
       // Damped angular acceleration brakes into alignment instead of overshooting
       // and repeatedly reversing. Tiny course corrections have a quiet deadband.
@@ -958,16 +1054,24 @@
       const yawAcceleration=clamp(yawError*2-ship.turnRate*2.8,-yawLimit,yawLimit);
       const pitchLimit=maxPitch*(urgent?.85:.55);
       const pitchAcceleration=clamp(pitchError*2.4-(ship.pitchRate||0)*3.1,-pitchLimit,pitchLimit);
-      ship.yawAcceleration=(ship.yawAcceleration||0)+clamp(yawAcceleration-(ship.yawAcceleration||0),-maxYaw*3*dt,maxYaw*3*dt);
-      ship.pitchAcceleration=(ship.pitchAcceleration||0)+clamp(pitchAcceleration-(ship.pitchAcceleration||0),-maxPitch*3*dt,maxPitch*3*dt);
+      const response=urgent?3:1.2,oldYaw=ship.turnRate,oldPitch=ship.pitchRate||0;
+      ship.yawAcceleration=(ship.yawAcceleration||0)+clamp(yawAcceleration-(ship.yawAcceleration||0),-maxYaw*response*dt,maxYaw*response*dt);
+      ship.pitchAcceleration=(ship.pitchAcceleration||0)+clamp(pitchAcceleration-(ship.pitchAcceleration||0),-maxPitch*response*dt,maxPitch*response*dt);
       ship.turnRate=clamp(ship.turnRate+ship.yawAcceleration*dt,-sweepYaw,sweepYaw);
       ship.pitchRate=clamp((ship.pitchRate||0)+ship.pitchAcceleration*dt,-maxPitch,maxPitch);
+      if(ship.steeringHeadingHold&&oldYaw*ship.turnRate<=0){ship.turnRate=0;ship.yawAcceleration=0;}
+      if(ship.steeringPitchHold&&oldPitch*ship.pitchRate<=0){ship.pitchRate=0;ship.pitchAcceleration=0;}
       ship.heading=wrap(ship.heading+ship.turnRate*dt);ship.pitch=clamp(ship.pitch+ship.pitchRate*dt,-85,85);
       const bank=-clamp(ship.turnRate/sweepYaw,-1,1)*MAX_BANK;
-      ship.bank+=(bank-ship.bank)*(1-Math.exp(-(urgent?1.8:1.3)*dt));
+      ship.bank+=(bank-ship.bank)*(1-Math.exp(-(urgent?1.8:.85)*dt));
     }
     circlingBreakaway(dt,ship=this.player){
       const t=this.turn,enemyActor=ship===this.enemy,n=enemyActor?this.enemyMind:t.navigation,p=ship,e=enemyActor?this.player:this.enemy;
+      // "Attack run" commits Enterprise to Direct Assault. A circling
+      // heuristic must not replace that order with an outward escape leg.
+      if(n&&!enemyActor&&t.maneuver==='direct'&&['approach','attack'].includes(t.phase)){
+        n.breakaway=null;n.circleWatch=null;n.resumeDirect=false;return null;
+      }
       if(n&&enemyActor&&(this.freeFlight||!this.turnBased||this.enemyRetreating||!this.enemyHasContact()||!['approach','attack'].includes(t.phase))){n.breakaway=null;n.circleWatch=null;return null;}
       if(!n||dt<=0)return n?.breakaway?.aim||null;
       if(n.breakaway){
@@ -1015,6 +1119,8 @@
       if(t.phase==='disengage'||t.maneuver==='flee'||n.retiring){
         const d=direction(p),v={x:p.x-e.x,y:p.y-e.y,z:p.z-e.z};if(Math.hypot(v.x,v.y,v.z)<1)Object.assign(v,d);
         aim={x:p.x+v.x,y:p.y+v.y+150,z:p.z+v.z};
+      }else if(t.maneuver==='defend'){
+        aim=this.station.destroyed?e:this.stationGuardPoint();n.waypoint={...aim};n.stage='attack';
       }else if(t.maneuver==='chase'){
         // Pursuit points at Yorktown immediately and closes at available speed.
         n.waypoint={x:e.x,y:e.y,z:e.z};n.stage='attack';aim=e;
@@ -1122,8 +1228,8 @@
           }
         }
       }
-      if(!attackRun&&this.captainEnabled&&this.playerMind.evadeUntil>this.time&&this.playerMind.evadeAim&&t.phase!=='disengage'&&!['flee','ram','close','chase'].includes(t.maneuver)&&!n.retiring)aim=this.playerMind.evadeAim;
-      const breakout=this.circlingBreakaway(dt);if(breakout)aim=breakout;
+      if(!attackRun&&this.captainEnabled&&this.playerMind.evadeUntil>this.time&&this.playerMind.evadeAim&&t.phase!=='disengage'&&!['flee','ram','close','chase','defend'].includes(t.maneuver)&&!n.retiring)aim=this.playerMind.evadeAim;
+      const breakout=t.maneuver==='defend'?null:this.circlingBreakaway(dt);if(breakout)aim=breakout;
       if(!breakout&&n.resumeDirect){
         n.resumeDirect=false;n.stage='attack';n.flyPast=null;n.flyPastComplete=false;aim=e;
         this.message('HELM','Circling pattern cleared. Resuming Direct Assault.');
@@ -1148,8 +1254,8 @@
         if(altitude)steeringAim={x:aim.x,y:p.y+Math.sign(altitude)*Math.max(0,Math.abs(altitude)-220),z:aim.z};
       }
       p.verticalThrust=(p.verticalThrust||0)+clamp(wantedLift-(p.verticalThrust||0),-18*mobility*dt,18*mobility*dt);
-      this.steerFlight(p,steeringAim,dt,rate,30*mobility,n.avoiding||!!p.collisionAvoidance||evading,t.maneuver==='chase'||attackRun||!!breakout,!!breakout||attackRun&&t.maneuver==='direct');
-      const mode=breakout?'breakaway':t.maneuver==='flee'?'escape':t.phase==='disengage'||n.retiring?'breakaway':t.maneuver==='ram'?'ram':t.maneuver==='chase'?'pursuit':t.maneuver==='close'&&n.matchingCourse?'close':t.maneuver==='distance'?(n.openingRange?'escape':'distance'):n.stage==='hiding'?'cover':n.stage==='position'?'position':'attack';
+      this.steerFlight(p,steeringAim,dt,rate,30*mobility,n.avoiding||!!p.collisionAvoidance||evading,t.maneuver==='chase'||attackRun||!!breakout,!!breakout||attackRun||t.maneuver==='chase');
+      const mode=breakout?'breakaway':t.maneuver==='flee'?'escape':t.phase==='disengage'||n.retiring?'breakaway':t.maneuver==='ram'?'ram':t.maneuver==='chase'?'pursuit':t.maneuver==='close'&&n.matchingCourse?'close':t.maneuver==='defend'&&!this.station.destroyed?'position':t.maneuver==='distance'?(n.openingRange?'escape':'distance'):n.stage==='hiding'?'cover':n.stage==='position'?'position':'attack';
       const strafing=t.maneuver==='direct'&&!!n.flyPast&&!breakout;
       const inbound=!n.flyPast||dot3({x:e.x-p.x,y:e.y-p.y,z:e.z-p.z},n.flyPast.direction)>0;
       const firingPass=t.maneuver==='direct'&&attackRun&&!breakout&&inbound&&distance(p,e)<=1200&&p.integrity.weapons>=10&&this.output(p,'weapons')>=3&&!!this.nextPlannedOrder(p);
@@ -1167,12 +1273,18 @@
     idealAttackOrder(order,shooter,target){
       if(!order?.weapon||order.status!=='pending')return false;
       const range=distance(shooter,target),optimal=weaponSpecs[order.weapon].optimal,arc=facing(target,shooter);
-      if(range<optimal[0]||range>optimal[1]||range>order.range||!this.forwardFiringArc(order.weapon,shooter,target))return false;
+      if(range<optimal[0]||range>optimal[1]||range>order.range)return false;
       if(order.attackArc&&arc!==order.attackArc||order.target.startsWith('shield-')&&arc!==order.target.slice(7))return false;
       return this.weaponStatus(order.weapon,shooter,target)==='READY';
     }
+    optimalPositionAttack(order=this.nextPlannedOrder(),shooter=this.player,target=this.enemy){
+      const t=this.turn;
+      if(!this.turnBased||this.freeFlight||this.result||shooter!==this.player||!order||order!==this.nextPlannedOrder(shooter)||t.maneuver==='flee'||!['approach','attack'].includes(t.phase)||t.remaining<=0||this.time+1e-8<(t.weaponsReadyAt??0))return false;
+      const positioning=['position','hiding'].includes(t.navigation?.stage)||t.maneuver==='behind'&&facing(target,shooter)!=='aft';
+      return positioning&&this.idealAttackOrder(order,shooter,target);
+    }
     nextOrder(shooter=this.player){
-      const t=this.turn,normal=this.nextPlannedOrder(shooter),target=shooter===this.player?this.enemy:this.player;
+      const t=this.turn,normal=this.nextPlannedOrder(shooter),target=shooter===this.player?this.enemy:this.enemyCombatTarget();
       const salvo=shooter===this.player&&t.maneuver==='direct'?this.directAssaultSalvo():null;
       if(salvo&&['approach','attack'].includes(t.phase)){
         const combo=target.phaserCombo,torpedo=salvo[2];
@@ -1191,12 +1303,13 @@
     }
     turnStatus(type,shooter,target,scheduled=true){
       const t=this.turn,order=this.nextOrder(shooter);
-      const opportunity=scheduled&&order&&order!==this.nextPlannedOrder(shooter);
+      const positionOpportunity=scheduled&&this.optimalPositionAttack(order,shooter,target);
+      const opportunity=scheduled&&order&&(order!==this.nextPlannedOrder(shooter)||positionOpportunity);
       if(t.phase==='withdraw'&&shooter===this.player)return 'WITHDRAWING / WEAPONS HOLD';
       if(!['approach','attack','withdraw'].includes(t.phase))return t.phase.toUpperCase()+' / WEAPONS HOLD';
       if(t.stageCompletedAt!==null&&this.nextStageIndex()<0)return 'TURN COMPLETE / WEAPONS HOLD';
       if(this.time+1e-8<(t.weaponsReadyAt??0))return 'COMMITTING ORDERS / WEAPONS HOLD';
-      if(shooter===this.player&&t.maneuver==='hide'&&t.navigation.stage!=='attack')return 'K7 COVER MANEUVER';
+      if(!positionOpportunity&&shooter===this.player&&t.maneuver==='hide'&&t.navigation.stage!=='attack')return 'K7 COVER MANEUVER';
       if(!opportunity&&shooter===this.player&&order&&t.maneuver==='behind'&&facing(target,shooter)!=='aft')return 'POSITIONING BEHIND YORKTOWN';
       if(!opportunity&&shooter===this.player&&t.navigation.stage==='position')return 'POSITIONING FOR ATTACK';
       if(!scheduled)return null;
@@ -1237,9 +1350,8 @@
         else n.relativeStillTime+=dt;
         if(n.relativeStillTime>3)n.relativeStalled=true;
         const stalled=n.relativeStalled;
-        for(const [shooter,target] of [[this.player,this.enemy],[this.enemy,this.player]]){
+        for(const [shooter,target] of [[this.player,this.enemy],[this.enemy,this.enemyCombatTarget()]]){
           if(this.result)break;
-          if(shooter===this.enemy&&this.enemyRetreating&&!this.closeBattleFire()&&!(angle(shooter,target)>90&&this.inFiringArc(this.nextOrder(shooter)?.weapon,shooter,target)))continue;
           if(shooter===this.player&&(t.remaining<=0||stalled))continue;
           const order=this.nextOrder(shooter);if(order)this.fire(order.weapon,shooter,target,true);
         }
@@ -1398,15 +1510,9 @@
     get detailed(){return this.contact&&(this.output(this.player,'sensors')>=10||this.scanUntil>this.time);}
     get yorktownTelemetry(){return this.player.integrity.sensors>=100;}
     get range(){return distance(this.player,this.enemy);}
-    get lock(){return this.contact&&angle(this.player,this.enemy)<65&&!this.stationTrace(this.player,this.enemy);}
+    get lock(){return this.contact&&!this.stationTrace(this.player,this.enemy);}
     closeBattleFire(){return this.turnBased&&!this.freeFlight&&this.turn.maneuver==='close'&&['approach','attack'].includes(this.turn.phase);}
-    forwardFiringArc(type,shooter,target){return angle(shooter,target)<=65;}
-    inFiringArc(type,shooter,target){
-      if(this.closeBattleFire()||this.forwardFiringArc(type,shooter,target))return true;
-      if(this.turnBased&&!this.freeFlight&&['approach','attack','withdraw'].includes(this.turn.phase))return !this.turn.offArcSpent?.[shooter===this.player?'player':'enemy'];
-      const a=angle(shooter,target),limit=65;
-      return !this.turnBased&&shooter===this.enemy&&180-a<=limit;
-    }
+    inFiringArc(type){return Object.hasOwn(weaponSpecs,type);}
     status(type,shooter=this.player,target=this.enemy,scheduled=true){
       if(this.freeFlight&&shooter!==this.player)return 'FREE FLIGHT / WEAPONS SECURED';
       if(this.result)return 'ENGAGEMENT ENDED';if(!this.running)return 'STANDING BY';
@@ -1422,9 +1528,10 @@
       if(shooter.capacitor<weaponSpecs[type].energy)return 'LOW CAPACITOR';
       if(type==='phaser'&&shooter.heat>85)return 'PHASERS OVERHEATED';
       if(distance(shooter,target)>=2000||distance(shooter,target)>(type==='phaser'?1500:2000))return 'OUT OF RANGE';
-      if(!this.inFiringArc(type,shooter,target))return 'OUTSIDE FIRING ARC';
-      if((shooter===this.player&&!this.contact)||(this.turnBased&&shooter===this.enemy&&!this.enemyHasContact()))return 'SENSOR LOCK LOST';
-      if(this.stationTrace(shooter,target))return 'K7 BLOCKING SHOT';
+      if(target===this.station&&target.destroyed)return 'K7 DESTROYED';
+      if(target===this.station&&shooter===this.enemy&&this.enemyRetreating)return 'RETREATING / WEAPONS HOLD';
+      if((shooter===this.player&&!this.contact)||(shooter===this.enemy&&(target===this.station?shooter.integrity.sensors<=12||this.output(shooter,'sensors')<3.5:this.turnBased&&!this.enemyHasContact())))return 'SENSOR LOCK LOST';
+      if(target!==this.station&&this.stationTrace(shooter,target))return 'K7 BLOCKING SHOT';
       return 'READY';
     }
     selfDestruct(){
@@ -1454,12 +1561,10 @@
         }
         return true;
       }
-      if(this.turnBased&&!this.closeBattleFire()&&!this.forwardFiringArc(type,shooter,target)){
-        this.turn.offArcSpent??={player:false,enemy:false};this.turn.offArcSpent[shooter===this.player?'player':'enemy']=true;
-      }
       const order=this.turnBased&&scheduled?this.nextOrder(shooter):null;
-      const opportunity=order&&order!==this.nextPlannedOrder(shooter);
-      if(opportunity)this.events.push({type:'opportunity-attack',ship:shooter.name,weapon:type,target:order.target,stage:this.turn.stageIndex,assignedManeuvers:order.maneuvers?[...order.maneuvers]:null});
+      const positionOpportunity=this.optimalPositionAttack(order,shooter,target);
+      const opportunity=order&&(order!==this.nextPlannedOrder(shooter)||positionOpportunity);
+      if(opportunity)this.events.push({type:'opportunity-attack',ship:shooter.name,weapon:type,target:order.target,stage:this.turn.stageIndex,...(positionOpportunity?{reason:'optimal-position'}:{}),assignedManeuvers:order.maneuvers?[...order.maneuvers]:null});
       if(order){order.status=type==='phaser'?'hit':'in-flight';order.firedAt=this.time;if(shooter===this.player)order.firedStage=this.turn.stageIndex;if(this.turn.phase==='approach')this.setPhase('attack');}
       if(this.turnBased)this.turn.spent[shooter===this.player?'player':'enemy'][type]++;
       this.drawEnergy(shooter,weaponSpecs[type].reserve);
@@ -1473,14 +1578,23 @@
         shooter.heat+=23;this.events.push({type:'beam',from:shooter.name,to:target.name,duration:PHASER_DURATION,hit,missed});
         if(!missed)this.damage(target,shooter,17*strength,'phaser',aim,hit);
       }else{
-        shooter.torpedoes--;const aft=shooter===this.enemy&&angle(shooter,target)>90,close=this.closeBattleFire()||this.turnBased&&!this.forwardFiringArc(type,shooter,target),r=distance(shooter,target)||1,d=close?{x:(target.x-shooter.x)/r,y:(target.y-shooter.y)/r,z:(target.z-shooter.z)/r}:direction(shooter),sign=!close&&aft?-1:1,pos={x:shooter.x+d.x*30*sign,y:shooter.y+d.y*30*sign,z:shooter.z+d.z*30*sign};
+        shooter.torpedoes--;const r=distance(shooter,target)||1,d={x:(target.x-shooter.x)/r,y:(target.y-shooter.y)/r,z:(target.z-shooter.z)/r},pos={x:shooter.x+d.x*30,y:shooter.y+d.y*30,z:shooter.z+d.z*30};
         const targetSystem=order?order.target:shooter===this.player?this.target:null,contact=this.resolveWeaponHit?.(shooter,target,targetSystem,'torpedo');
         const aim=this.torpedoAim(pos,target,contact?.worldPoint||target);
         this.projectiles.push({id:this.time+'-'+shooter.name,from:shooter.name,target:target.name,pos,life:0,maxLife:8,strength,targetSystem,order,heading:bearing(pos,aim),pitch:elevation(pos,aim)});
         this.events.push({type:'launch',from:shooter.name,to:target.name});
       }return true;
     }
+    damageStation(source,amount,weapon,hit=null,pos=null){
+      const station=this.station;if(this.freeFlight||this.result||station.destroyed)return;
+      const hullDamage=Math.min(station.hull,Math.max(0,amount)*.3);station.hull=clamp(station.hull-hullDamage);station.lastHit=this.time;
+      pos=hit?.worldPoint||pos||this.stationTrace(source,station)?.pos||{x:station.x,y:station.y,z:station.z};
+      station.damage.push({id:station.damage.length,weapon,hit,pos:{...pos},at:this.time});
+      this.events.push({type:'station-impact',ship:'K7',from:source.name,weapon,hullDamage,hull:station.hull,hit,pos:{...pos}});
+      if(station.hull<=0){station.destroyed=true;this.events.push({type:'station-destroyed',ship:'K7',pos:{x:station.x,y:station.y,z:station.z}});this.message('TACTICAL','K7 has been destroyed. The battle continues.');this.enemyCombatTarget();}
+    }
     damage(target,source,amount,weapon,aim,hit=null){
+      if(target===this.station){this.damageStation(source,amount,weapon,hit);return;}
       if(this.freeFlight||this.result)return;
       const damageRoll=amount>0&&Object.hasOwn(weaponSpecs,weapon)?1+(this.random()*2-1)*COMBAT_VARIATION.damage:1;
       amount*=damageRoll;
@@ -1626,6 +1740,9 @@
       else{
       if(turn){
         const maxRate=42*mobility;
+        // An explicit opposite helm command selects the new direction on its
+        // first frame instead of spending the press reducing the old turn.
+        if(p.turnRate*turn<0)p.turnRate=0;
         p.turnRate=clamp(p.turnRate+turn*28*mobility*dt,-maxRate,maxRate);
         if(Math.abs(p.turnRate)<.05)p.turnRate=0;
         const bank=-p.turnRate/maxRate*MAX_BANK;p.bank+=(bank-p.bank)*(1-Math.exp(-2.2*dt));
@@ -1655,8 +1772,8 @@
       if(runningAway){m.runAwaySince??=this.time;if(this.time-m.runAwaySince>=10-1e-8)this.reengageEnemy();}
       else m.runAwaySince=null;
       const enemyReturning=!pressing&&!this.freeFlight&&m.reengageUntil>this.time;
-      if(this.turnBased)this.thinkEnemy();
-      const enemyLocked=!this.turnBased||this.enemyHasContact(),enemyTarget=this.turnBased?this.enemyTrack():p;
+      if(this.turnBased||this.enemyPersonality==='k7')this.thinkEnemy();
+      const attackingK7=this.enemyCombatTarget()===this.station,enemyLocked=attackingK7?e.integrity.sensors>12&&this.output(e,'sensors')>=3.5:!this.turnBased||this.enemyHasContact(),enemyTarget=attackingK7?this.station:this.turnBased?this.enemyTrack():p;
       const range=this.range,weak=Object.entries(p.shields).sort((a,b)=>a[1]-b[1])[0][0];
       const flank={fore:0,starboard:90,aft:180,port:270,dorsal:0,ventral:0}[weak]+p.heading;
       const waypoint=range<800?{x:p.x+Math.sin(flank*RAD)*430,y:p.y+(weak==='dorsal'?270:weak==='ventral'?-270:Math.sin(this.time*.055)*80),z:p.z-Math.cos(flank*RAD)*430}:p;
@@ -1666,22 +1783,26 @@
       let aim=enemyReturning?enemyTarget:this.enemyRetreating?away:this.turnBased?enemyTarget:pressing||attackRun?p:waypoint;
       if(this.freeFlight){const o=this.freeFlightOrbit,a=o.angle+.25;aim={x:this.station.x+Math.cos(a)*o.radius,y:this.station.y+o.height,z:this.station.z+Math.sin(a)*o.radius};}
       const enemyOrder=this.nextPlannedOrder(e);let enemyPositioning=!enemyLocked;
-      if(this.turnBased&&enemyLocked&&this.turn.phase!=='disengage'&&!this.enemyRetreating&&!repairPursuit&&enemyOrder&&(enemyOrder.attackArc||enemyOrder.target.startsWith('shield-'))){
+      if(this.turnBased&&enemyLocked&&this.turn.phase!=='disengage'&&!this.enemyRetreating&&!pressing&&!repairPursuit&&enemyOrder&&(enemyOrder.attackArc||enemyOrder.target.startsWith('shield-'))){
         const sector=enemyOrder.attackArc||enemyOrder.target.slice(7),offset={fore:0,starboard:90,aft:180,port:270,dorsal:0,ventral:0}[sector],a=(p.heading+offset)*RAD;
         if(facing(p,e)!==sector){enemyPositioning=true;const vertical=sector==='dorsal'||sector==='ventral',offset=enemyOrder.range*.8;aim={x:p.x+(vertical?0:Math.sin(a)*offset),y:p.y+(sector==='dorsal'?offset:sector==='ventral'?-offset:0),z:p.z-(vertical?0:Math.cos(a)*offset)};}
       }
       if(this.turnBased&&enemyLocked&&!this.enemyRetreating&&this.turn.phase!=='disengage'){
-        if(this.enemyMind.evadeUntil>this.time&&this.enemyMind.evadeAim){aim=this.enemyMind.evadeAim;enemyPositioning=true;}
+        const incomingThreat=this.projectiles.some(shot=>!shot.practice&&shot.target===e.name&&distance(shot.pos,e)<650&&!this.stationTrace(e,shot.pos,2));
+        // Outside advantage pursuit, a real incoming torpedo can interrupt an
+        // attack; speculative shield-preserving jinks cannot.
+        if(!pressing&&this.enemyMind.evadeUntil>this.time&&this.enemyMind.evadeAim&&(incomingThreat||!enemyOrder)){aim=this.enemyMind.evadeAim;enemyPositioning=true;}
         else if(!enemyPositioning&&enemyOrder?.weapon==='torpedo'){
           const lead=direction(p),seconds=Math.min(1.5,this.range/400*.3);aim={x:p.x+lead.x*p.speed*seconds,y:p.y+lead.y*p.speed*seconds,z:p.z+lead.z*p.speed*seconds};
         }
       }
-      if(!pressing&&enemyOrder&&enemyLocked&&!enemyPositioning&&angle(e,p)>90&&this.inFiringArc(enemyOrder.weapon,e,p)&&this.range<=enemyOrder.range&&!enemyReturning){const d=direction(e);aim={x:e.x+d.x*1000,y:e.y+d.y*1000,z:e.z+d.z*1000};}
+      if(!this.turnBased&&!pressing&&enemyOrder&&enemyLocked&&!enemyPositioning&&angle(e,p)>90&&this.inFiringArc(enemyOrder.weapon,e,p)&&this.range<=enemyOrder.range&&!enemyReturning){const d=direction(e);aim={x:e.x+d.x*1000,y:e.y+d.y*1000,z:e.z+d.z*1000};}
       if(enemyReturning){aim=this.enemyReturnAim(enemyTarget);enemyPositioning=!m.returnLegComplete;}
       const enemyReacquiring=!this.enemyRetreating&&enemyLocked&&this.time<(m.circleReengageUntil||0);
       if(enemyReacquiring){aim=enemyTarget;enemyPositioning=false;}
-      const enemyBreakout=this.circlingBreakaway(dt,e);
+      const enemyBreakout=attackingK7?null:this.circlingBreakaway(dt,e);
       if(enemyBreakout){aim=enemyBreakout;enemyPositioning=false;}
+      if(attackingK7&&!this.enemyRetreating&&m.evadeUntil<=this.time){aim=this.stationAttackCourse(e);enemyPositioning=false;}
       if(!this.freeFlight)aim=this.avoidShipCollision(e,p,aim);
       const forward=direction(e),ahead={x:e.x+forward.x*300,y:e.y+forward.y*300,z:e.z+forward.z*300};
       let enemyAvoiding=!!(this.stationTrace(e,aim,90)||this.stationTrace(e,ahead,90));
@@ -1690,14 +1811,15 @@
       if(m.stationSide&&m.stationClearFor<1.5)enemyAvoiding=true;
       else if(!enemyAvoiding)m.stationSide=null;
       if(enemyAvoiding){
-        aim={x:this.station.x+m.stationSide*430*this.station.scale,y:this.station.y+330*this.station.scale,z:this.station.z};
+        aim=attackingK7?this.stationAttackCourse(e):{x:this.station.x+m.stationSide*430*this.station.scale,y:this.station.y+330*this.station.scale,z:this.station.z};
       }
       const rate=26*this.flightMobility(e,.1,1.5);
-      const coasting=this.turnBased&&this.turn.stageCompletedAt!==null&&this.nextStageIndex()<0;
+      const coasting=!attackingK7&&!pressing&&this.turnBased&&this.turn.stageCompletedAt!==null&&this.nextStageIndex()<0;
       const enemyEvading=m.evadeUntil>this.time&&aim===m.evadeAim;
-      if(!this.freeFlight&&!coasting)this.steerFlight(e,aim,dt,rate,18,enemyAvoiding||!!e.collisionAvoidance||enemyEvading,!!enemyBreakout,!!enemyBreakout);
-      if(this.turnBased&&!coasting){
-        const mode=enemyBreakout?'breakaway':enemyReacquiring?'attack':enemyReturning?'position':this.enemyRetreating?'escape':repairPursuit&&!enemyPositioning&&!enemyAvoiding?'pursuit':this.turn.phase==='disengage'||!enemyOrder?'pursuit':enemyPositioning||enemyAvoiding?'position':'attack';
+      const enemyAttacking=this.turnBased&&enemyLocked&&!enemyPositioning&&!this.enemyRetreating&&!enemyReturning&&!enemyBreakout&&!enemyAvoiding&&!e.collisionAvoidance&&this.turn.phase!=='disengage';
+      if(!this.freeFlight&&!coasting)this.steerFlight(e,aim,dt,rate,18,enemyAvoiding||!!e.collisionAvoidance||enemyEvading,!!enemyBreakout||enemyAttacking,!!enemyBreakout||enemyAttacking);
+      if((this.turnBased||attackingK7)&&!coasting){
+        const mode=attackingK7&&!this.enemyRetreating?'station':enemyBreakout?'breakaway':enemyReacquiring?'attack':enemyReturning?'position':this.enemyRetreating?'escape':repairPursuit&&!enemyPositioning&&!enemyAvoiding?'pursuit':this.turn.phase==='disengage'||!enemyOrder?'pursuit':enemyPositioning||enemyAvoiding?'position':'attack';
         this.adjustFlightSpeed(e,enemyTarget,aim,{mode,order:enemyOrder,avoiding:enemyAvoiding,turnRate:rate},dt);
       }else if(!this.turnBased)this.easeFlightSpeed(e,this.freeFlight?Math.max(MIN_IMPULSE_SPEED,55*this.nacelleSpeedFactor(e)):Math.max(MIN_IMPULSE_SPEED,(this.enemyRetreating?110:range>700?70:range<240?20:43)*this.flightMobility(e,.1,1.5)*IMPULSE_SPEED_MULTIPLIER),dt);
       if(p.fullStop){p.speed=0;p.throttle=0;p.flightAcceleration=0;}
@@ -1716,10 +1838,11 @@
       this.resolveShipCollision(previousPositions);
       // Yorktown tracks through a low-visibility region, but needs a closer fire solution.
       this.aiShot-=dt;this.aiTorp-=dt;
-      if(!this.turnBased&&(!this.enemyRetreating||angle(e,p)>90&&this.inFiringArc('phaser',e,p))&&this.aiShot<=0&&range<(this.environment==='nebula'?1250:1500)&&this.fire('phaser',e,p))this.aiShot=4.2;
-      if(!this.turnBased&&(!this.enemyRetreating||angle(e,p)>90&&this.inFiringArc('torpedo',e,p))&&this.aiTorp<=0&&range<1800&&this.fire('torpedo',e,p))this.aiTorp=11;
+      const enemyFiringRange=distance(e,enemyTarget);
+      if(!this.turnBased&&this.aiShot<=0&&enemyFiringRange<(this.environment==='nebula'&&!attackingK7?1250:1500)&&this.fire('phaser',e,enemyTarget))this.aiShot=4.2;
+      if(!this.turnBased&&this.aiTorp<=0&&enemyFiringRange<1800&&this.fire('torpedo',e,enemyTarget))this.aiTorp=11;
       for(const t of [...this.projectiles]){
-        t.life+=dt;const target=t.target===p.name?p:e;
+        t.life+=dt;const target=t.target==='K7'?this.station:t.target===p.name?p:e;
         const d=direction(t),step=400*dt;
         const end={x:t.pos.x+d.x*step,y:t.pos.y+d.y*step,z:t.pos.z+d.z*step};
         if(t.practice){
@@ -1727,14 +1850,14 @@
           else Object.assign(t.pos,end);
           continue;
         }
-        const previousTarget=previousPositions[target.name],rx=t.pos.x-previousTarget.x,ry=t.pos.y-previousTarget.y,rz=t.pos.z-previousTarget.z;
+        const previousTarget=previousPositions[target.name]||target,rx=t.pos.x-previousTarget.x,ry=t.pos.y-previousTarget.y,rz=t.pos.z-previousTarget.z;
         const vx=end.x-target.x-rx,vy=end.y-target.y-ry,vz=end.z-target.z-rz,denominator=vx*vx+vy*vy+vz*vz;
         const fraction=denominator?clamp(-(rx*vx+ry*vy+rz*vz)/denominator,0,1):0;
         const near=Math.hypot(rx+vx*fraction,ry+vy*fraction,rz+vz*fraction)<(this.resolveWeaponHit?100:40);
         const source=t.from===p.name?p:e,hit=near?this.resolveWeaponHit?.(source,target,t.targetSystem,'torpedo',t.pos,end):null;
         const struck=!t.missReported&&near&&(!this.resolveWeaponHit||!!hit);
         const obstruction=this.stationTrace(t.pos,end,2);
-        if(obstruction){this.events.push({type:'station-impact',pos:obstruction.pos,weapon:'torpedo'});this.reportTorpedoMiss(t,'blocked');this.projectiles.splice(this.projectiles.indexOf(t),1);}
+        if(obstruction){const stationHit=this.resolveWeaponHit?.(source,this.station,'hull','torpedo',t.pos,end);this.damageStation(source,38*t.strength,'torpedo',stationHit,obstruction.pos);if(target===this.station){if(t.order)t.order.status='hit';}else this.reportTorpedoMiss(t,'blocked');this.projectiles.splice(this.projectiles.indexOf(t),1);}
         else if(struck){if(t.order)t.order.status='hit';this.damage(target,source,38*t.strength,'torpedo',t.targetSystem,hit);this.projectiles.splice(this.projectiles.indexOf(t),1);}
         else if(t.life>t.maxLife){this.reportTorpedoMiss(t,'expired');this.projectiles.splice(this.projectiles.indexOf(t),1);}
         else{
@@ -1748,5 +1871,5 @@
       this.captureReplay();
     }
   }
-  return {Simulation,shipCollisionShapes,shipContact,ENEMY_PERSONALITIES,COMBAT_VARIATION,VULNERABILITY,COMBO,DEFAULT_SALVO,ATTACK_COUNT,MANEUVER_COUNT,TURN,PLANET,targets,weaponSpecs,maneuvers,PHASER_DURATION,DESTRUCTION_DURATION,MIN_IMPULSE_SPEED,K7_ROTATION_RATE,targetingColor,makeK7,clamp,wrap,delta,direction,distance,bearing,elevation,angle,facing,redistribute,arcs,systems};
+  return {Simulation,MAX_STARSHIP_SPEED,shipCollisionShapes,shipContact,ENEMY_PERSONALITIES,COMBAT_VARIATION,VULNERABILITY,COMBO,DEFAULT_SALVO,ATTACK_COUNT,MANEUVER_COUNT,TURN,PLANET,targets,weaponSpecs,maneuvers,PHASER_DURATION,DESTRUCTION_DURATION,MIN_IMPULSE_SPEED,K7_ROTATION_RATE,targetingColor,makeK7,clamp,wrap,delta,direction,distance,bearing,elevation,angle,facing,redistribute,arcs,systems};
 });

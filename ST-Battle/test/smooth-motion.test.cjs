@@ -110,3 +110,36 @@ test('broad course changes settle without repeated reversals and avoidance can r
     assert(ship.turnRate<0,'urgent avoidance can turn the other way');
   }
 });
+
+test('attack tracking ignores small alternating yaw and pitch corrections without shimmies',()=>{
+  for(const side of ['player','enemy']){
+    const s=new B.Simulation(97),ship=s[side];Object.assign(ship,{x:6000,y:0,z:0,heading:0,pitch:0,turnRate:0,pitchRate:0});
+    const aim=(yaw,pitch)=>{const h=yaw*Math.PI/180,v=pitch*Math.PI/180;return {x:ship.x+Math.sin(h)*Math.cos(v)*1000,y:ship.y+Math.sin(v)*1000,z:ship.z-Math.cos(h)*Math.cos(v)*1000};};
+    for(let i=0;i<300;i++)s.steerFlight(ship,aim(8,6),.05,42,30,false,true,true);
+    let yawReversals=0,pitchReversals=0;
+    for(let i=0;i<500;i++){
+      s.steerFlight(ship,aim(i%2?6:10,i%2?4.5:7.5),.05,42,30,false,true,true);
+      if(ship.turnRate<-.15)yawReversals++;if(ship.pitchRate<-.15)pitchReversals++;
+    }
+    assert.equal(yawReversals,0,side+' holds its course instead of twitching left and right');
+    assert.equal(pitchReversals,0,side+' does not nod up and down');
+    for(let i=0;i<300;i++)s.steerFlight(ship,aim(-12,-6),.05,42,30,false,true,true);
+    assert(Math.abs(B.delta(ship.heading,-12))<.1);assert(Math.abs(ship.pitch+6)<.1,'a sustained new course still gets followed');
+  }
+});
+
+test('attack tracking commits across small astern crossings while urgent avoidance can reverse it',()=>{
+  for(const side of ['player','enemy']){
+    const s=new B.Simulation(97),ship=s[side];Object.assign(ship,{x:6000,y:0,z:0,heading:0,pitch:0,turnRate:0});
+    for(let i=0;i<200;i++){
+      const h=(ship.heading+(i%2?176:-176))*Math.PI/180;
+      s.steerFlight(ship,{x:ship.x+Math.sin(h)*1000,y:0,z:ship.z-Math.cos(h)*1000},.05,42,30,false,true,true);
+      assert(ship.turnRate<=0,side+' keeps the chosen grand sweep');
+    }
+    const h=(ship.heading+30)*Math.PI/180;
+    const emergency={x:ship.x+Math.sin(h)*1000,y:0,z:ship.z-Math.cos(h)*1000};
+    s.steerFlight(ship,emergency,.05,42,30,true,true,true);
+    assert(Math.abs(B.delta(ship.steeringHeading,B.bearing(ship,emergency)))<.001);
+    assert.equal(ship.steeringHeadingHold,false,'a safety correction never waits for a commitment timer');
+  }
+});

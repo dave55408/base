@@ -7,6 +7,20 @@ function sceneHarness(){
   scene.ships={Enterprise:scene.makeShip('Enterprise','NCC-1701',false),Yorktown:scene.makeShip('Yorktown','NCC-1717',true)};return scene;
 }
 
+test('both ships have fore-aft aligned engine pylons with their original attachment points',()=>{
+  const scene=sceneHarness(),T=scene.T;
+  for(const ship of Object.values(scene.ships))for(const side of [-1,1]){
+    const pylon=ship.userData.breakupParts.find(part=>part.userData.pylonSide===(side<0?'port':'starboard'));
+    assert(new T.Vector3(0,0,1).applyQuaternion(pylon.quaternion).distanceTo(new T.Vector3(0,0,1))<1e-8,'fore-aft edges follow the ship axis');
+    for(const end of [-1,1]){
+      const local=new T.Vector3(0,end*pylon.geometry.parameters.height/2,end*.22/2).applyQuaternion(pylon.quaternion).add(pylon.position);
+      const expected=end<0?new T.Vector3(side*.075,.05,-.05):new T.Vector3(side*.55,.51,.17);
+      assert(local.distanceTo(expected)<1e-8,'hull and nacelle attachments retain their locations');
+    }
+    assert(pylon.geometry.attributes.normal.array.every(Number.isFinite));
+  }
+});
+
 test('engine loss leaves one hull-wrapped scorch per attachment and rewinding restores the hull',()=>{
   const scene=sceneHarness(),ship=scene.ships.Yorktown,state=scene.sim.enemy;
   for(const side of ['port','starboard']){

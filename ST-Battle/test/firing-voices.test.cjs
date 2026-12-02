@@ -67,3 +67,10 @@ test('until the opportunity recording is supplied, it uses the existing Declan F
   voice.prepare({type:'phaser',opportunity:true,beforeStart:text=>{words=text;}});
   assert.equal(words,"Let's grab this opportunity. Fire!");assert.equal(players[0].url,'assets/Fire_Declan.mp3');
 });
+
+test('an optimal position for the current planned attack cues This will work as the shot fires',()=>{
+  const {voice,players}=harness();let fired=0,words;
+  voice.prepare({type:'phaser',context:{},positionOpportunity:true,execute:()=>{fired++;return true;},beforeStart:text=>{words=text;},enqueue:start=>start(()=>{})});
+  assert.equal(fired,1);assert.equal(words,'This will work.');assert.equal(players[0].url,'assets/voices/captain-this-will-work.wav');
+  const file=fs.readFileSync(path.join(__dirname,'..',players[0].url));assert.equal(file.toString('ascii',0,4),'RIFF');assert(file.length>1000,'the exact captain cue is a playable local recording');
+});
