@@ -1,0 +1,68 @@
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {pathToFileURL}=require('node:url');
+const {chromium}=require(require.resolve('playwright',{paths:[__dirname,path.resolve(__dirname,'../elf-adventure'),'C:/Users/David Granholm/.codex/games/elf-adventure']}));
+const {createServer}=require('./server.cjs');
+(async()=>{const server=createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;try{
+ browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+ const page=await browser.newPage({viewport:{width:1100,height:760}}),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error'&&/THREE|shader|WebGL/i.test(m.text()))errors.push(m.text());});
+ page.setDefaultTimeout(60000);
+ await page.goto(process.argv.includes('--file')?pathToFileURL(path.join(__dirname,'index.html')).href:'http://127.0.0.1:'+server.address().port);await page.waitForFunction(()=>window.AlpineFlight?.ready,null,{timeout:90000});
+ assert.equal(await page.locator('#aircraft-picker button').count(),3);assert.equal(await page.locator('[data-aircraft="jet"] svg').count(),1);
+ assert.equal(await page.locator('[data-aircraft="jet"]').getAttribute('title'),'Northrop F-5E Tiger II');
+ for(const id of ['silver-red','classic'])assert.equal(await page.locator('[data-aircraft="'+id+'"]').getAttribute('title'),'Cessna 150');
+ assert.equal(await page.locator('#jet-gear').isVisible(),false);
+ const result=await page.evaluate(()=>{
+  const a=AlpineFlight,original=a.aircraft,panelPose={position:a.dashboard.group.position.toArray(),scale:a.dashboard.group.scale.toArray()},pick=id=>{const b=document.querySelector('[data-aircraft="'+id+'"]');b.focus();b.click();};
+  a.start();a.model.setState({...a.trim(40,{altitude:700}),x:0,y:700,z:-700,onGround:false,mode:'playing'});a.model.update=()=>{};
+  const stable=()=>JSON.stringify({x:a.state.x,y:a.state.y,z:a.state.z,quaternion:a.state.quaternion,throttle:a.state.throttle}),state=stable();pick('jet');
+  const selected=a.aircraft.group.userData.livery==='jet',sameState=state===stable(),flightModel=a.state.airframe==='jet'&&a.state.mass===5600&&a.model.speedMultiplier===1,focused=!document.activeElement.closest('#aircraft-picker');
+  const jet=a.aircraft;jet.updateGear(9.9,false,50,5,9.9);const gearWaits=jet.gearPosition===0;jet.updateGear(3.1,false,50,5,13);const gearRetracts=gearWaits&&jet.gearPosition>.99&&jet.group.getObjectByName('Jet flush canopy').material.color.getHex()===0x123c2b;Object.assign(a.state,{flaps:-30,elevator:.2,leftAileron:.12,rightAileron:-.12,rudder:.15});
+  a.toggleCamera();a.toggleCamera();
+  const controls=jet.flaps.every(p=>p.rotation.x>0)&&jet.elevators.every(p=>p.rotation.x<0)&&jet.ailerons.find(p=>p.userData.side<0).rotation.x>0&&jet.ailerons.find(p=>p.userData.side>0).rotation.x<0&&Math.abs(jet.rudder.quaternion.w-1)>.00001;
+  const cockpit=jet.group.visible&&a.dashboard.group.parent===jet.group&&jet.group.userData.cockpitGlass.every(m=>m.transparent&&m.opacity===.14);a.renderer.render(a.scene,a.camera);const cockpitImage=a.renderer.domElement.toDataURL();
+  a.toggleCamera();a.restart();const persistent=a.state.airframe==='jet'&&a.aircraft===jet&&jet.gearPosition===0;
+  a.renderer.render(a.scene,a.camera);const jetImage=a.renderer.domElement.toDataURL();
+  const framed=[[0,-.25,-7.2],[0,2.5,4.7],[-4.7,-.2,1.55],[4.7,-.2,1.55],[0,-2.3,1.1],[-2.65,-.1,4.1],[2.65,-.1,4.1],[0,-.18,5.6]].every(point=>{const p=jet.group.localToWorld(new a.camera.position.constructor(...point)).project(a.camera);return Math.abs(p.x)<1&&Math.abs(p.y)<1;});
+  pick('silver-red');const restored=a.aircraft===original&&a.state.airframe==='cessna'&&JSON.stringify(a.dashboard.group.position.toArray())===JSON.stringify(panelPose.position)&&JSON.stringify(a.dashboard.group.scale.toArray())===JSON.stringify(panelPose.scale);
+  pick('classic');const green=a.state.airframe==='cessna'&&a.world.parkedAircraft.every(p=>p.userData.livery==='silver-red');
+  pick('jet');return {selected,sameState,flightModel,focused,gearRetracts,controls,cockpit,persistent,framed,restored,green,jetImage,cockpitImage};
+ });
+ for(const [key,value]of Object.entries(result))if(!key.endsWith('Image'))assert(value,key);
+ if(process.argv.includes('--screenshots'))for(const [key,name]of [['jetImage','jet-simulator.png'],['cockpitImage','jet-cockpit.png']])fs.writeFileSync(path.join(__dirname,name),Buffer.from(result[key].split(',')[1],'base64'));
+ await page.setViewportSize({width:390,height:844});await page.waitForFunction(()=>Math.abs(AlpineFlight.camera.aspect-innerWidth/innerHeight)<1e-6);assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth));assert.deepEqual(errors,[]);
+ const gearStatus=page.locator('#jet-gear-position');
+ await gearStatus.waitFor({state:'visible'});
+ assert.equal(await gearStatus.textContent(),'GEAR DOWN');
+ const gear=page.locator('#gear-toggle');
+ await gear.waitFor({state:'visible'});
+ assert.equal(await gear.isEnabled(),false);
+ const navBox=await page.locator('#navigation-lights-switch').boundingBox(),gearBox=await gear.boundingBox();
+ assert(navBox.x+navBox.width<gearBox.x&&Math.abs(navBox.y-gearBox.y)<1,'gear is immediately to the right of NAV LIGHTS on mobile');
+ await page.evaluate(()=>{
+   const a=AlpineFlight;
+   a.model.setState({x:0,y:550,z:0,speed:84,onGround:false,wasAirborne:true,
+     alpha:7.1*Math.PI/180,pitch:.08,airborneTime:9.9,throttle:.92});
+ });
+ assert.equal(await gearStatus.textContent(),'GEAR DOWN');
+ await page.evaluate(()=>{AlpineFlight.state.airborneTime=10.1;});
+ await page.getByText('GEAR IN TRANSIT',{exact:true}).waitFor({state:'visible'});
+ await page.locator('#jet-gear-position').filter({hasText:/^GEAR UP$/}).waitFor({state:'visible'});
+ await page.getByRole('button',{name:'GEAR DOWN',exact:true}).click();
+ await page.waitForFunction(()=>AlpineFlight.aircraft.gearPosition<.1);
+ assert.match(await page.locator('#jet-speed').textContent(),/KIAS/);
+ assert.match(await page.locator('#jet-aoa').textContent(),/15.8 ON SPEED/);
+ assert.equal(await page.locator('#jet-afterburner').isVisible(),true);
+ await page.setViewportSize({width:1200,height:850});
+ await page.waitForFunction(()=>Math.abs(AlpineFlight.camera.aspect-innerWidth/innerHeight)<1e-6);
+ const cockpitControl=await page.evaluate(()=>{
+   const a=AlpineFlight;a.toggleCamera();a.toggleCamera();
+   a.scene.updateMatrixWorld(true);a.camera.updateMatrixWorld(true);
+   const point=a.dashboard.face.position.clone();
+   point.set((1540/1600)*1.4-.70,(1-344/720)*.68+.20,a.dashboard.face.position.z);
+   a.dashboard.group.localToWorld(point);point.project(a.camera);
+   return {x:(point.x+1)*innerWidth/2,y:(1-point.y)*innerHeight/2};
+ });
+ await page.mouse.click(cockpitControl.x,cockpitControl.y);
+ await page.waitForFunction(()=>AlpineFlight.aircraft.gearPosition>.1);
+ console.log('Aircraft tooltips, dedicated jet model, 10-second auto gear, mobile panel placement, cockpit gear toggle, AoA readout, afterburner and Cessna restoration passed.');
+}finally{if(browser)await browser.close();server.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

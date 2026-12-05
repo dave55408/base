@@ -1,0 +1,92 @@
+import {JET} from './jet-flight.js';
+
+const D=Math.PI/180,KNOTS=1.94384449,FEET=3.2808399,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+// Cessna 150M POH figure 2-2 (KIAS); indications only, not flight-model limits.
+export const AIRSPEED_MARKS=Object.freeze({white:[42,85],green:[47,107],yellow:[107,141],red:141});
+export function instrumentReadings(s,baro=29.92){
+  const pitch=s.pitch||0,bank=s.bank||0,cos=Math.cos(pitch);
+  const yawRate=Math.abs(cos)>.1?((s.r||0)*Math.cos(bank)-(s.q||0)*Math.sin(bank))/cos:(s.r||0);
+  const pressureRatio=Math.pow(Math.max(.05,1-2.25577e-5*s.y),5.25588)*29.92/clamp(baro,28,31.5);
+  const lateral=s.aero?.fy;
+  return {airspeed:(s.indicatedAirspeed??s.speed??0)*KNOTS,pitch:pitch/D,bank:bank/D,
+    altitude:(1-Math.pow(pressureRatio,1/5.25588))/2.25577e-5*FEET,
+    heading:((s.heading||0)/D%360+360)%360,vsi:(s.verticalSpeed||0)*FEET*60,
+    turnRate:yawRate/D+(s.p||0)/D*.18,
+    slip:clamp(Number.isFinite(lateral)?-lateral/((s.mass??725.7478)*9.80665*.15):(s.beta||0)/.12,-1,1)||0,baro:clamp(baro,28,31.5)};
+}
+
+export function jetInstrumentReadings(state){
+  const aoa=state.aoaUnits,onSpeed=!state.onGround&&Math.abs(aoa-JET.onSpeedAoA)<=.65;
+  return {
+    speed:Math.round(state.indicatedAirspeed*KNOTS)+' KIAS',
+    mach:'M '+state.mach.toFixed(2),
+    aoa:state.onGround?'':'AOA '+aoa.toFixed(1)+(onSpeed?' ON SPEED':''),
+    indexer:state.onGround?'':onSpeed?'\u25cb':aoa>JET.onSpeedAoA?'\u2304':'\u2303',
+    onSpeed,
+    load:state.onGround?'':state.aero.loadFactor.toFixed(1)+' G',
+    fuel:'FUEL '+Math.round(100*state.fuel/JET.fuelCapacity)+'%',
+    afterburner:state.afterburner,
+  };
+}
+
+export function createFlightInstruments(canvas){
+  canvas.width=1920;canvas.height=318;const c=canvas.getContext('2d');let baro=29.92,readings;
+  let night=false,white='#e4e6de',muted='#9ca8a7',gold='#efc781';
+  function setNightMode(enabled){night=!!enabled;white=night?'#c99868':'#e4e6de';muted=night?'#8e7964':'#9ca8a7';gold=night?'#df9a51':'#efc781';}
+  function text(s,x,y,size=17,color=white){c.font=`${size}px Arial`;c.fillStyle=color;c.textAlign='center';c.textBaseline='middle';c.fillText(s,x,y);}
+  function line(x1,y1,x2,y2,color=white,width=2){c.strokeStyle=color;c.lineWidth=width;c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();}
+  function circle(x,y,r,fill,stroke){c.beginPath();c.arc(x,y,r,0,Math.PI*2);if(fill){c.fillStyle=fill;c.fill();}if(stroke){c.strokeStyle=stroke;c.lineWidth=3;c.stroke();}}
+  function bezel(x,y,title){circle(x,y,133,night?'#060b10':'#0a1012',night?'#303034':'#4c595b');circle(x,y,125,night?'#090f16':'#121b1f',night?'#24262b':'#26373b');text(title,x,y+153,17,night?'#a38c72':'#d4ddd8');}
+  function radial(x,y,r,angle,length=15,color=white,width=2){const a=angle*D;line(x+Math.sin(a)*(r-length),y-Math.cos(a)*(r-length),x+Math.sin(a)*r,y-Math.cos(a)*r,color,width);}
+  function pointer(x,y,angle,r=98,color=white,width=5){const a=angle*D;line(x-Math.sin(a)*18,y+Math.cos(a)*18,x+Math.sin(a)*r,y-Math.cos(a)*r,color,width);circle(x,y,7,'#c9cebf');}
+  function arc(x,y,r,start,end,color,width=8){c.beginPath();c.arc(x,y,r,(start-90)*D,(end-90)*D);c.strokeStyle=color;c.lineWidth=width;c.stroke();}
+  function digital(value,x,y,unit){c.fillStyle='#070d10';c.fillRect(x-67,y-15,134,31);text(value,x,y,23);if(unit)text(unit,x,y+25,12,muted);}
+  function airspeed(x,y,r,jet){
+    const max=jet?800:160,major=jet?100:20;
+    bezel(x,y,'AIRSPEED');const angle=v=>-140+v/max*280;
+    if(!jet)for(const [color,range,radius] of [['#42b67c',AIRSPEED_MARKS.green,116],['#efc35b',AIRSPEED_MARKS.yellow,116],['#f3f2df',AIRSPEED_MARKS.white,106]])arc(x,y,radius,angle(range[0]),angle(range[1]),color,7);
+    for(let v=0;v<=max;v+=major/4){const a=angle(v);radial(x,y,100,a,v%major?7:16,white,v%major?1.5:2);if(v%major===0)text(v,x+Math.sin(a*D)*78,y-Math.cos(a*D)*78,18);}
+    if(!jet)radial(x,y,123,angle(AIRSPEED_MARKS.red),27,'#fa675c',5);
+    text('KNOTS / IAS',x,y-24,14,muted);pointer(x,y,angle(clamp(r.airspeed,0,max)),96);digital(Math.round(r.airspeed),x,y+48);
+  }
+  function attitude(x,y,r){
+    bezel(x,y,'ATTITUDE');c.save();c.beginPath();c.arc(x,y,119,0,Math.PI*2);c.clip();c.translate(x,y);c.rotate(r.bank*D);const p=clamp(r.pitch,-90,90)*2.5;
+    c.fillStyle=night?'#263f50':'#4f859e';c.fillRect(-300,-500+p,600,500);c.fillStyle=night?'#493629':'#89613b';c.fillRect(-300,p,600,500);line(-300,p,300,p,white,3);
+    for(let a=-40;a<=40;a+=5){if(!a)continue;const yy=p-a*2.5,w=a%10?15:28;line(-w,yy,w,yy,white,2);if(a%10===0){text(Math.abs(a),-44,yy,15);text(Math.abs(a),44,yy,15);}}
+    for(const a of [-60,-45,-30,-20,-10,0,10,20,30,45,60])radial(0,0,111,a,a%30?8:15,white,2);c.restore();
+    line(x-78,y,x-23,y,gold,5);line(x+23,y,x+78,y,gold,5);line(x-23,y,x,y+8,gold,5);line(x,y+8,x+23,y,gold,5);circle(x,y,3,gold);
+    c.fillStyle=gold;c.beginPath();c.moveTo(x,y-121);c.lineTo(x-8,y-105);c.lineTo(x+8,y-105);c.fill();
+    text(`${r.pitch>=0?'+':''}${r.pitch.toFixed(0)} PITCH`,x,y+86,14,white);
+  }
+  function altimeter(x,y,r){
+    bezel(x,y,'ALTIMETER');for(let v=0;v<50;v++){const a=v*7.2;radial(x,y,113,a,v%5?8:16,white,v%5?1:2);if(v%5===0)text(v/5,x+Math.sin(a*D)*87,y-Math.cos(a*D)*87,20);}
+    text('FEET / MSL',x,y-42,14,muted);pointer(x,y,(r.altitude/10000*360)%360,57,'#bdc9bc',8);pointer(x,y,(r.altitude/1000*360)%360,102,white,4);
+    digital(Math.round(r.altitude).toLocaleString('en-US'),x,y+43);text(r.baro.toFixed(2)+' inHg',x,y+88,17,gold);
+  }
+  function turn(x,y,r){
+    bezel(x,y,'TURN COORDINATOR');text('L',x-94,y-40,24);text('R',x+94,y-40,24);text('2 MIN',x,y+33,13,muted);
+    for(const sign of [-1,1]){const a=sign*20*D;line(x+sign*70,y+Math.sin(a)*70*sign,x+sign*95,y+Math.sin(a)*95*sign,white,4);}
+    c.save();c.translate(x,y-11);c.rotate(clamp(r.turnRate/3,-1.5,1.5)*20*D);line(-83,0,83,0,gold,6);line(0,-20,0,22,gold,5);line(-20,20,20,20,gold,4);c.restore();
+    c.strokeStyle='#9eaaa4';c.lineWidth=3;c.beginPath();c.roundRect(x-85,y+57,170,34,17);c.stroke();line(x-12,y+58,x-12,y+90,muted,2);line(x+12,y+58,x+12,y+90,muted,2);circle(x+r.slip*65,y+74,12,'#e3e3ce','#6e7772');
+    text(`${Math.abs(r.turnRate).toFixed(1)} DEG/SEC`,x,y-77,15,muted);
+  }
+  function heading(x,y,r){
+    bezel(x,y,'HEADING');c.save();c.beginPath();c.arc(x,y,119,0,Math.PI*2);c.clip();c.translate(x,y);c.rotate(-r.heading*D);
+    for(let v=0;v<360;v+=5){radial(0,0,113,v,v%30?9:18,white,v%30?1.5:3);if(v%30===0)text(({0:'N',90:'E',180:'S',270:'W'})[v]??String(v/10),Math.sin(v*D)*83,-Math.cos(v*D)*83,24,v%90?white:gold);}
+    c.restore();line(x,y-35,x,y+40,gold,4);line(x-30,y,x+30,y,gold,4);line(x-12,y+29,x+12,y+29,gold,3);c.fillStyle=gold;c.beginPath();c.moveTo(x,y-105);c.lineTo(x-8,y-123);c.lineTo(x+8,y-123);c.fill();digital(Math.round(r.heading)%360===0?'360':String(Math.round(r.heading)).padStart(3,'0'),x,y+65);
+  }
+  function vsi(x,y,r,jet){
+    const max=jet?20000:2000,major=max/4;
+    bezel(x,y,'VERTICAL SPEED');const angle=v=>-90+v/max*135;
+    for(let v=-max;v<=max;v+=major/5){const a=angle(v);radial(x,y,113,a,v%major?8:16,white,v%major?1:2);if(v%major===0)text(Math.abs(v/(jet?1000:100)),x+Math.sin(a*D)*84,y-Math.cos(a*D)*84,19);}
+    text('UP',x+43,y-32,14,muted);text('DOWN',x+43,y+29,14,muted);text(jet?'1000 FT / MIN':'100 FT / MIN',x,y-66,13,muted);pointer(x,y,angle(clamp(r.vsi,-max,max)),100);digital(`${r.vsi>=0?'+':''}${Math.round(r.vsi/10)*10}`,x,y+65);
+  }
+  function update(state){
+    readings=instrumentReadings(state,baro);c.clearRect(0,0,canvas.width,canvas.height);
+    const jet=state.airframe==='jet';
+    airspeed(160,140,readings,jet);attitude(480,140,readings);altimeter(800,140,readings);turn(1120,140,readings);heading(1440,140,readings);vsi(1760,140,readings,jet);
+    canvas.setAttribute('aria-label',`Airspeed ${Math.round(readings.airspeed)} knots; pitch ${readings.pitch.toFixed(0)} degrees, bank ${readings.bank.toFixed(0)} degrees; altitude ${Math.round(readings.altitude)} feet MSL; turn ${readings.turnRate.toFixed(1)} degrees per second, slip ${readings.slip.toFixed(2)}; heading ${Math.round(readings.heading)} degrees; vertical speed ${Math.round(readings.vsi)} feet per minute.`);
+    return readings;
+  }
+  return {update,setNightMode,get nightMode(){return night;},get readings(){return readings;},get baro(){return baro;},setBaro(value){if(Number.isFinite(value))baro=Math.round(clamp(value,28,31.5)*100)/100;return baro;}};
+}

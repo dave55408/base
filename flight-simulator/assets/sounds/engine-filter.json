@@ -1,0 +1,10 @@
+{
+  "source": "car-engine.mp3",
+  "output": "car-engine-muffled.wav",
+  "lowPassHz": 600,
+  "lowPassStages": 2,
+  "bassShelfHz": 120,
+  "bassShelfDB": 2,
+  "gain": 3,
+  "format": "mono PCM16 WAV 44100 Hz"
+}

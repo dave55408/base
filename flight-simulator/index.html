@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Alpine Flight · Cloudrest Valley</title><link rel="stylesheet" href="style.css"></head>
+<body>
+  <div id="world" aria-label="3D flight simulator"></div>
+  <div class="vignette" aria-hidden="true"></div>
+  <header><div class="flight-heading"><div class="brand"><span class="brand-icon">✦</span><div>ALPINE <b>FLIGHT</b><small>CLOUDREST VALLEY · FREE FLIGHT</small></div></div><div id="flight-tip" role="status">A little power. A little courage. A whole valley to discover.</div></div><div class="header-controls"><div class="top-buttons"><div class="sound-control"><button id="sound" aria-pressed="false">SOUND OFF</button><label class="volume-control" title="Sound volume"><input id="sound-volume" type="range" min="0" max="100" value="50" aria-label="Sound volume"><output id="sound-volume-value" for="sound-volume">50%</output></label></div><button id="camera">CHASE CAM</button><button id="flaps" title="T: flaps up / G: flaps down" disabled>FLAPS 0°</button><button id="pause">PAUSE <kbd>P</kbd></button></div><nav id="scenery-picker" class="scenery-picker" aria-label="Scenery"></nav><nav id="aircraft-picker" class="aircraft-picker" aria-label="Aircraft"></nav>
+    <div id="jet-gear" hidden><output id="jet-gear-position" aria-label="Landing gear position">GEAR DOWN</output></div>
+    <div id="jet-load" hidden><label>FUEL <select id="jet-fuel"><option value=".1">10%</option><option value=".5" selected>50%</option><option value="1">100%</option></select></label><label>PAYLOAD <select id="jet-payload"><option value="0">None</option><option value=".5">375 kg</option><option value="1">750 kg</option></select></label></div></div><div class="navigation"><span class="nav-dot"></span><span id="phase">CLEAR FOR TAKEOFF</span><span class="nav-separator">/</span><span id="home-distance">CLOUDREST AIRFIELD</span></div></header>
+  <div class="flight-reticle" aria-hidden="true"><i></i><span>⌄</span><i></i></div>
+  <section id="welcome" class="welcome">
+    <div class="overline">YOUR NEXT GREAT LITTLE ESCAPE</div><h1>A little closer<br>to the <em>sky.</em></h1>
+    <p>A quiet mountain town. A winding turquoise river.<br>One little airplane, and nowhere you have to be.</p>
+    <button class="primary" id="start">LET’S FLY <span>↗</span></button>
+    <small>Fly north to Ridgeview, or explore and return home.<br>Drag to look around. Scroll to zoom. Double-click to reset the camera.</small>
+  </section>
+  <section class="map-panel"><div class="map-heading"><span>VALLEY CHART</span><button id="guide" aria-pressed="true" title="Toggle destination guidance (H)">GUIDE ↗</button></div><canvas id="map" width="240" height="240" aria-label="North-up valley map with your aircraft, Cloudrest, Ridgeview, and Southdell Strip"></canvas><button id="destination" title="Switch airport destination (N)">TO: RIDGEVIEW / N</button><div class="map-footer"><span id="map-coordinates">CLOUDREST</span></div></section>
+  <div class="hud"><div class="metric"><span>AIRSPEED IAS</span><strong id="speed">0<small>KTS</small></strong><div class="bar"><i id="speed-bar"></i></div></div><div class="metric"><span>ALTITUDE <small>AGL</small></span><strong id="altitude">0<small>FT</small></strong><div class="bar"><i id="altitude-bar"></i></div></div><div class="metric heading-metric"><span>HEADING</span><strong id="heading">000<small>°</small></strong><div id="aeroReadout" class="heading-ticks">N &nbsp; · &nbsp; E &nbsp; · &nbsp; S &nbsp; · &nbsp; W</div></div><div class="metric power-metric"><label for="power">ENGINE POWER <output id="power-label">0%</output></label><input id="power" type="range" min="0" max="100" value="0" aria-label="Engine power"><span class="power-note">W / S TO ADJUST</span></div></div>
+  <div class="instrument-stack">
+    <div id="jet-instrument-readouts" hidden>
+      <span id="jet-speed"></span>
+      <span id="jet-mach"></span>
+      <span id="jet-aoa"><i id="jet-indexer" aria-hidden="true"></i><span id="jet-aoa-value"></span></span>
+      <span id="jet-g"></span>
+      <span id="jet-fuel-value"></span>
+      <span id="jet-afterburner" hidden>AFTERBURNER</span>
+    </div>
+    <section class="flight-instruments" aria-label="Six-pack flight instruments">
+      <div class="instrument-strip"><canvas id="six-pack" role="img" aria-label="Live flight instruments"></canvas></div>
+      <div class="baro-controls"><span>ALT SET</span><button id="baro-down" aria-label="Decrease altimeter pressure">−</button><button id="baro-knob" title="Scroll to adjust pressure; click to reset to 29.92 inHg" aria-label="Adjust altimeter pressure"><i></i></button><output id="baro-value">29.92 inHg</output><button id="baro-up" aria-label="Increase altimeter pressure">+</button><div class="aircraft-light-switches"><button id="runway-lights-switch" aria-pressed="false" title="Light the landing lamps without projecting beams">RUNWAY LIGHTS <span>OFF</span></button><button id="landing-lights-switch" aria-pressed="false">LANDING LIGHTS <span>OFF</span></button><button id="strobe-lights-switch" aria-pressed="false">STROBES <span>OFF</span></button><span class="nav-gear-switches"><button id="navigation-lights-switch" aria-pressed="true">NAV LIGHTS <span>ON</span></button><button id="gear-toggle" type="button" hidden disabled>GEAR UP</button></span></div></div>
+    </section>
+  </div>
+  <aside id="keyboard-guide" class="keyboard-guide" aria-labelledby="keyboard-guide-title">
+    <h2 id="keyboard-guide-title">Flight keys</h2>
+    <div class="keyboard-layout" aria-hidden="true">
+      <kbd data-flight-key="w" style="grid-area:w">W</kbd><kbd data-flight-key="e" style="grid-area:e">E</kbd><kbd data-flight-key="r" style="grid-area:r">R</kbd><kbd data-flight-key="t" style="grid-area:t">T</kbd>
+      <kbd data-flight-key="[" style="grid-area:lbr">[</kbd><kbd data-flight-key="]" style="grid-area:rbr">]</kbd>
+      <kbd data-flight-key="s" style="grid-area:s">S</kbd><kbd data-flight-key="g" style="grid-area:g">G</kbd>
+      <kbd data-flight-key="x" style="grid-area:x">X</kbd><kbd data-flight-key="b" style="grid-area:b">B</kbd>
+      <kbd data-flight-key=" " style="grid-area:space">Space</kbd>
+      <kbd data-flight-key="ArrowUp" style="grid-area:up">&uarr;</kbd><kbd data-flight-key="ArrowLeft" style="grid-area:left">&larr;</kbd><kbd data-flight-key="ArrowDown" style="grid-area:down">&darr;</kbd><kbd data-flight-key="ArrowRight" style="grid-area:right">&rarr;</kbd>
+    </div>
+    <ul>
+      <li><span><kbd data-flight-key="w">W</kbd><kbd data-flight-key="s">S</kbd></span>Throttle + / &minus;</li>
+      <li><span><kbd data-flight-key="ArrowUp" aria-label="Up arrow">&uarr;</kbd><kbd data-flight-key="ArrowDown" aria-label="Down arrow">&darr;</kbd></span>Pitch down / up</li>
+      <li><span><kbd data-flight-key="ArrowLeft" aria-label="Left arrow">&larr;</kbd><kbd data-flight-key="ArrowRight" aria-label="Right arrow">&rarr;</kbd></span>Bank left / right</li>
+      <li><span><kbd data-flight-key="e">E</kbd><kbd data-flight-key="r">R</kbd></span>Rudder left / right</li>
+      <li><span><kbd data-flight-key="[">[</kbd><kbd data-flight-key="]">]</kbd></span>Trim down / up</li>
+      <li><span><kbd data-flight-key="t">T</kbd><kbd data-flight-key="g">G</kbd></span>Flaps up / down</li>
+      <li><span><kbd data-flight-key="b">B</kbd><kbd data-flight-key=" ">Space</kbd></span>Wheel brakes</li>
+      <li><span><kbd data-flight-key="x">X</kbd></span>Center controls</li>
+    </ul>
+  </aside>
+  <div class="bottom-hint"><span>H GUIDE</span><span>C CAMERA</span><span>&#92; FULLSCREEN</span><span>N DESTINATION</span><span>SHIFT+R RESTART</span><span id="distance-flown">0.0 KM FLOWN</span></div>
+  <div class="touch-controls" aria-label="Touch flight controls"><button data-control="left" aria-label="Bank left">←</button><div><button data-control="up" aria-label="Push forward: pitch down">↑</button><button data-control="down" aria-label="Pull back: pitch up">↓</button></div><button data-control="right" aria-label="Bank right">→</button><button data-control="brake" aria-label="Brake (B or Space)">BRAKE</button><div class="touch-rudder"><button data-control="rudderLeft" aria-label="Left rudder (E)">RUD L</button><button data-control="rudderRight" aria-label="Right rudder (R)">RUD R</button></div></div>
+  <div id="dialog" class="dialog" hidden><div class="dialog-card"><div class="overline" id="dialog-label">FLIGHT PAUSED</div><h2 id="dialog-title">Take a breath.</h2><p id="dialog-text">Your valley will be right here.</p><div class="flight-stats" id="flight-stats"></div><button class="primary" id="dialog-primary">KEEP FLYING ↗</button><button class="secondary" id="restart">BACK TO THE RUNWAY</button></div></div>
+  <div id="loading"><span>✦</span><strong>Opening up the valley…</strong><small>Building the mountains, planting the pines.</small></div>
+  <script src="boot.js"></script>
+</body></html>

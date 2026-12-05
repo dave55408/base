@@ -1,0 +1,23 @@
+{
+  "name": "alpine-flight",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node server.cjs",
+    "build": "esbuild game.js --bundle --format=iife --target=es2020 --outfile=game.bundle.js --sourcemap",
+    "test": "node --test grass-taxi.test.js hangar-lights.test.js house-lights.test.js strobe-lights.test.js landing-lights.test.js airport-lighting.test.js flight.test.js instruments.test.js jet.test.js && node smoke-test.cjs && node smoke-test.cjs --file",
+    "test:scenery": "node scenery-smoke-test.cjs",
+    "test:jet": "node --test jet.test.js && node jet-smoke-test.cjs && node jet-smoke-test.cjs --file",
+    "test:night": "node night-smoke-test.cjs && node night-smoke-test.cjs --file",
+    "test:airport-lights": "node --test airport-lighting.test.js && node airport-lighting-smoke.cjs",
+    "test:landing-lights": "node --test landing-lights.test.js && node landing-lights-smoke.cjs",
+    "test:light-switches": "node --test strobe-lights.test.js && node light-switches-smoke.cjs",
+    "test:volume-houses": "node --test house-lights.test.js && node volume-house-smoke.cjs",
+    "test:night-interface": "node --test hangar-lights.test.js strobe-lights.test.js && node night-interface-smoke.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.56.1",
+    "esbuild": "0.25.12"
+  }
+}
