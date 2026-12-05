@@ -34825,8 +34825,16 @@ void main(){
     flightKeycaps.get(key).push(keycap);
   }
   function setFlightKey(key, pressed) {
-    if (pressed) keys.add(key);
-    else keys.delete(key);
+    if (pressed) {
+      if (!keys.has(key) && controlMode.value === "spring" && model.state.mode === "playing" && !model.state.paused) {
+        for (const [axis, negative, positive] of controlAxes) {
+          if (Math.abs(heldControls[axis]) >= 0.12) continue;
+          if (key === negative && !keys.has(positive)) heldControls[axis] = Math.min(heldControls[axis], -0.12);
+          if (key === positive && !keys.has(negative)) heldControls[axis] = Math.max(heldControls[axis], 0.12);
+        }
+      }
+      keys.add(key);
+    } else keys.delete(key);
     flightKeycaps.get(key)?.forEach((keycap) => keycap.classList.toggle("is-pressed", pressed));
   }
   function clearFlightKeys() {
@@ -34871,9 +34879,53 @@ void main(){
     }
   });
   setBarometer(29.92);
+  var controlAxes = [["steer", "ArrowLeft", "ArrowRight"], ["pitch", "ArrowUp", "ArrowDown"], ["rudder", "e", "r"]];
   var heldControls = { steer: 0, pitch: 0, rudder: 0 };
+  var controlMode = $("control-mode");
+  var controlModeKey = "alpine-flight-control-mode";
+  var trimLimit = 12 * Math.PI / 180;
+  var trimIncrement = 0.25 * Math.PI / 180;
+  var trimHoldDelay = 0.25;
+  var trimDelay = 0;
+  try {
+    if (localStorage.getItem(controlModeKey) === "sticky") controlMode.value = "sticky";
+  } catch {
+  }
   function centerControls() {
     heldControls.steer = heldControls.pitch = heldControls.rudder = 0;
+  }
+  controlMode.addEventListener("change", () => {
+    centerControls();
+    clearFlightKeys();
+    try {
+      localStorage.setItem(controlModeKey, controlMode.value);
+    } catch {
+    }
+    controlMode.blur();
+  });
+  function updateFlightInput(dt, input) {
+    const sticky = controlMode.value === "sticky";
+    for (const [axis, negative, positive] of controlAxes) {
+      const negativePressed = keys.has(negative), positivePressed = keys.has(positive), direction = Number(positivePressed) - Number(negativePressed);
+      if (sticky) {
+        if (negativePressed && positivePressed) {
+          heldControls[axis] = 0;
+          if (axis === "pitch") {
+            model.state.elevatorTrim = 0;
+            input.trim = 0;
+          }
+        } else heldControls[axis] = clamp4(heldControls[axis] + direction * dt * 1.5, -1, 1);
+      } else if (direction) {
+        heldControls[axis] = clamp4(heldControls[axis] + direction * dt * 1.6, -1, 1);
+      } else {
+        heldControls[axis] *= Math.exp(-12 * dt);
+        if (Math.abs(heldControls[axis]) < 1e-3) heldControls[axis] = 0;
+      }
+    }
+    if (trimDelay > 0) {
+      trimDelay = Math.max(0, trimDelay - dt);
+      input.trim = 0;
+    }
   }
   var renderer;
   var scene;
@@ -35173,6 +35225,14 @@ void main(){
     }
     if (!event.repeat) {
       if (k === "x") centerControls();
+      if ((k === "[" || k === "]") && model.state.mode === "playing" && !model.state.paused) {
+        const opposite = k === "[" ? "]" : "[";
+        const clearingTrim = controlMode.value === "sticky" && keys.has("ArrowUp") && keys.has("ArrowDown");
+        if (!keys.has(opposite) && !clearingTrim) {
+          model.state.elevatorTrim = clamp4(model.state.elevatorTrim + (k === "]" ? trimIncrement : -trimIncrement), -trimLimit, trimLimit);
+        }
+        trimDelay = trimHoldDelay;
+      }
       if (k === "w" && model.state.mode === "ready") startFlight();
       if ((k === "w" || k === "s") && model.state.mode === "playing" && !model.state.paused) model.state.throttle = clamp4(model.state.throttle + (k === "w" ? 0.05 : -0.05), 0, 1);
       if (k === "p") pause();
@@ -35815,21 +35875,13 @@ ${REAR_WINDOW_SHADER}  return false;
     let animate = function(now) {
       const dt = Math.min((now - previous) / 1e3, 0.1);
       previous = now;
-      const input = { steer: (keys.has("ArrowRight") ? 1 : 0) - (keys.has("ArrowLeft") ? 1 : 0), pitch: (keys.has("ArrowDown") ? 1 : 0) - (keys.has("ArrowUp") ? 1 : 0), power: (keys.has("w") ? 1 : 0) - (keys.has("s") ? 1 : 0), brake: keys.has(" ") || keys.has("b"), rudder: (keys.has("r") ? 1 : 0) - (keys.has("e") ? 1 : 0), trim: (keys.has("]") ? 1 : 0) - (keys.has("[") ? 1 : 0) };
-      if (model.state.mode === "playing" && !model.state.paused) {
-        for (const [axis, negative, positive] of [["steer", "ArrowLeft", "ArrowRight"], ["pitch", "ArrowUp", "ArrowDown"], ["rudder", "e", "r"]]) {
-          if (keys.has(negative) && keys.has(positive)) {
-            heldControls[axis] = 0;
-            if (axis === "pitch") {
-              model.state.elevatorTrim = 0;
-              input.trim = 0;
-            }
-          } else heldControls[axis] = clamp4(heldControls[axis] + input[axis] * dt * 1.5, -1, 1);
-        }
+      const input = { power: (keys.has("w") ? 1 : 0) - (keys.has("s") ? 1 : 0), brake: keys.has(" ") || keys.has("b"), trim: (keys.has("]") ? 1 : 0) - (keys.has("[") ? 1 : 0) };
+      const substeps = Math.max(1, Math.ceil(dt / 0.016)), step = dt / substeps;
+      for (let n2 = 0; n2 < substeps; n2++) {
+        const controls = { ...input };
+        if (model.state.mode === "playing" && !model.state.paused) updateFlightInput(step, controls);
+        model.update(step, Object.assign(controls, heldControls));
       }
-      Object.assign(input, heldControls);
-      const substeps = Math.max(1, Math.ceil(dt / 0.016));
-      for (let n2 = 0; n2 < substeps; n2++) model.update(dt / substeps, input);
       const s = model.state;
       if (s.landings > observedLandings) {
         observedLandings = s.landings;
