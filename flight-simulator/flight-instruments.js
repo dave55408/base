@@ -24,7 +24,6 @@ export function jetInstrumentReadings(state){
     indexer:state.onGround?'':onSpeed?'\u25cb':aoa>JET.onSpeedAoA?'\u2304':'\u2303',
     onSpeed,
     load:state.onGround?'':state.aero.loadFactor.toFixed(1)+' G',
-    fuel:'FUEL '+Math.round(100*state.fuel/JET.fuelCapacity)+'%',
     afterburner:state.afterburner,
   };
 }

@@ -1,6 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 
 const REGISTRATION='MN89563';
+export const CONTROL_RIB_OPACITY=.65;
 export function addRudderDetails(aircraft){
   const {rudder}=aircraft,skin=rudder.getObjectByName('Plain rudder skin');
   aircraft.group.updateMatrixWorld(true);
@@ -11,23 +12,32 @@ export function addRudderDetails(aircraft){
   const visibleBottom=new THREE.Vector3(0,stabilizerBounds.max.y,0).applyMatrix4(inverse).y+.12;
   const numberEnd=Math.min(760,1024*(maxY-visibleBottom)/(maxY-minY)),numberStep=(numberEnd-100)/(REGISTRATION.length-1);
   for(const side of [-1,1]){
-    const positions=[],uv=[];
+    const positions=[],uv=[],normal=new THREE.Vector3();
     for(let i=0;i<(index?index.count:source.count);i+=3){
       const triangle=[0,1,2].map(j=>points[index?index.getX(i+j):i+j]);
-      if(triangle.some(p=>Math.sign(p.x)!==side)||Math.max(...triangle.map(p=>p.x))-Math.min(...triangle.map(p=>p.x))>1e-5)continue;
+      THREE.Triangle.getNormal(...triangle,normal);
+      if(normal.x*side<=.05||triangle.some(p=>p.x*side< -1e-6))continue;
       for(const p of triangle){positions.push(p.x+side*.002,p.y,p.z);const u=(p.z-minZ)/(maxZ-minZ);uv.push(side<0?u:1-u,(p.y-minY)/(maxY-minY));}
     }
     const texture=new THREE.Texture();texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=8;texture.name='Rudder ribs and '+REGISTRATION;
     if(typeof document!=='undefined'){
-      const canvas=document.createElement('canvas');canvas.width=256;canvas.height=1024;const c=canvas.getContext('2d');
+      // Keep the registration glyphs at the same physical scale on both texture axes.
+      const canvas=document.createElement('canvas');
+      canvas.height=1024;canvas.width=Math.round(canvas.height*(maxZ-minZ)/(maxY-minY));
+      const c=canvas.getContext('2d');
       const green=aircraft.group.userData.livery==='classic';
-      const spacing=canvas.height*(green?.24:.105)/(maxY-minY);
-      for(let y=spacing*.6;y<canvas.height;y+=spacing){
-        c.strokeStyle=green?'#f0dfb8':'#707b80';c.lineWidth=green?canvas.height*.012/(maxY-minY):2;c.beginPath();c.moveTo(0,y);c.lineTo(256,y);c.stroke();
+      if(!green){
+        const spacing=canvas.height*.105/(maxY-minY);
+        c.save();
+        c.strokeStyle='#707b80';c.lineWidth=2;
+        c.globalAlpha=CONTROL_RIB_OPACITY;
+        for(let y=spacing*.6;y<canvas.height;y+=spacing){
+          c.beginPath();c.moveTo(0,y);c.lineTo(canvas.width,y);c.stroke();
+        }
+        c.restore();
       }
       c.fillStyle=aircraft.group.userData.livery==='classic'?'#e6bb63':'#7f101a';c.font='bold 80px Arial';c.textAlign='center';c.textBaseline='middle';
-      const digitWidth=c.measureText('8').width;
-      for(let i=0;i<REGISTRATION.length;i++)c.fillText(REGISTRATION[i],canvas.width*(side<0?.33:.67),100+i*numberStep,digitWidth);
+      for(let i=0;i<REGISTRATION.length;i++)c.fillText(REGISTRATION[i],canvas.width*(side<0?.33:.67),100+i*numberStep);
       texture.image=canvas;texture.needsUpdate=true;
     }
     const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geometry.computeVertexNormals();

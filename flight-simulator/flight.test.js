@@ -3,13 +3,20 @@ import assert from 'node:assert/strict';
 import {C150,liftCurve,groundEffect,propeller,atmosphere,evaluateAerodynamics,trimForSpeed} from './aerodynamics.js';
 import {FlightModel,AIRPORT,LANDING_SITES,AIRPORT_APRONS,GROUND_CLEARANCE,terrainHeight,onRunway,airportSurfaceAt,collidesWithObstacle,rotateVector,clamp,wrap} from './flight.js';
 import {makeAircraft} from './world.js';
+import {WINDSHIELD_COLUMNS} from './rear-window-shape.js';
 import * as THREE from './vendor/three.module.js';
 const D=Math.PI/180;
 test('wheel housings enclose the upper tires while leaving the lower tread exposed',()=>{
   for(const livery of ['classic','silver-red']){
     const a=makeAircraft({livery});a.group.updateMatrixWorld(true);const fairings=[];a.group.traverse(m=>{if(/wheel fairing/.test(m.name))fairings.push(m);});assert.equal(fairings.length,3);
+    const stripes=a.group.children.filter(part=>part.name==='Wheel fairing stripe');
+    assert.equal(stripes.length,fairings.length);
     for(const wheel of a.wheels){
       const housing=fairings.find(f=>Math.abs(f.position.x-wheel.position.x)<.01&&Math.abs(f.position.z-wheel.position.z)<.1);
+      const stripe=stripes.find(part=>part.position.distanceTo(housing.position)<1e-6);
+      assert(stripe,'each housing has its matching stripe');
+      const band=new THREE.Box3().setFromObject(stripe,true);
+      assert(Math.abs(band.min.y-housing.position.y)<1e-6&&Math.abs(band.max.y-band.min.y-.036)<.001);
       const material=housing.material;housing.material=material.clone();housing.material.side=THREE.DoubleSide;
       const points=wheel.geometry.attributes.position;let upperCount=0,minY=Infinity;
       for(let i=0;i<points.count;i++){
@@ -99,8 +106,24 @@ test('all landing sites support a trimmed approach, touchdown, braking and conti
     assert.equal(m.state.mode,'playing');assert.equal(m.state.onGround,true);assert.equal(m.state.phase,'taxi');assert.equal(m.state.landingAirport,a.id);assert.equal(m.state.groundSpeed,0);
   }
 });
-test('unsafe landings still crash',()=>{
-  for(const [x,speed] of [[100,29],[-300,48]]){const m=air(speed,{x,z:550,y:terrainHeight(x,550)+GROUND_CLEARANCE+1,pitch:-.08,alpha:0,verticalSpeed:-3,throttle:0});for(let i=0;i<100&&m.state.mode==='playing';i++)m.update(.01);assert.equal(m.state.mode,'crashed');}
+test('unsafe landings identify the cause for post-crash coaching',()=>{
+  const cases=[
+    ['runway',{x:AIRPORT.x+AIRPORT.width}],
+    ['speed',{speed:48}],
+    ['alignment',{heading:.5}],
+    ['attitude',{bank:.35}],
+    ['sink',{verticalSpeed:-6}]
+  ];
+  for(const [cause,patch] of cases){
+    const x=patch.x??AIRPORT.x,z=AIRPORT.z;
+    const model=air(29,{x,z,y:terrainHeight(x,z)+GROUND_CLEARANCE+.02,
+      pitch:0,alpha:0,verticalSpeed:-2,throttle:0,...patch});
+    model.update(.04);
+    assert.equal(model.state.mode,'crashed',cause);
+    assert.equal(model.state.landingFailure,cause);
+    model.reset();
+    assert.equal(model.state.landingFailure,'');
+  }
 });
 test('brakes stop taxi motion, ground steering can turn around, and another takeoff is possible',()=>{
   for(const apron of AIRPORT_APRONS){const a=apron.airport,m=new FlightModel();m.start();m.setState({x:apron.x,y:a.elevation+GROUND_CLEARANCE,z:apron.z,onGround:true,landingAirport:a.id,phase:'taxi',heading:0,speed:4,throttle:.12});
@@ -111,6 +134,32 @@ test('brakes stop taxi motion, ground steering can turn around, and another take
 test('flap detents end at 40 degrees and paused state remains unchanged',()=>{
   const m=new FlightModel();m.start();for(const angle of [-15,-30,-40,-40]){m.adjustFlaps(1);assert.equal(m.state.flapSetting,angle);}for(const angle of [-30,-15,0,0]){m.adjustFlaps(-1);assert.equal(m.state.flapSetting,angle);}
   m.state.paused=true;const before=structuredClone(m.state);m.update(1,{pitch:1,power:1,rudder:1});m.adjustFlaps(1);assert.deepEqual(m.state,before);
+});
+
+test('Cessna flap roots extend inward and clear the fuselage throughout deployment',()=>{
+  for(const livery of ['classic','silver-red']){
+    const a=makeAircraft({livery}),hull=a.group.getObjectByName('Tapered fuselage');
+    for(const hinge of a.flaps){
+      const side=hinge.userData.side,flap=hinge.children[0],positions=flap.geometry.attributes.position;
+      const root=[];
+      for(let i=0;i<positions.count;i++){
+        if(Math.abs(positions.getX(i))<1)root.push(new THREE.Vector3().fromBufferAttribute(positions,i));
+      }
+      assert(Math.min(...root.map(p=>Math.abs(p.x)))<.60);
+      const ray=new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(-side,0,0));
+      let clearance=Infinity;
+      for(let angle=0;angle<=40;angle++){
+        hinge.rotation.x=angle*D;a.group.updateMatrixWorld(true);
+        for(const point of root){
+          const world=flap.localToWorld(point.clone());
+          ray.ray.origin.set(side,world.y,world.z);
+          const hit=ray.intersectObject(hull,false)[0];
+          if(hit)clearance=Math.min(clearance,side*(world.x-hit.point.x));
+        }
+      }
+      assert(clearance>.006&&clearance<.018,'the inboard flap edge fits close without touching the cabin');
+    }
+  }
 });
 test('bridge deck and pillars remain solid but the space underneath is open',()=>{
   const deck={x:0,z:0,w:360,d:18,bottom:30.5,top:33.5},pillar={x:0,z:0,w:5,d:13,bottom:12.5,top:31.5};
@@ -175,7 +224,7 @@ test('tail and rudder paint meet without overlapping skins from either side, inc
   const a=makeAircraft({livery:'silver-red'});
   for(const angle of [0,-.3,.3]){
     a.rudder.quaternion.setFromAxisAngle(a.rudderAxis,angle);a.group.updateMatrixWorld(true);
-    for(const [bodyName,capName,z,parent] of [['Swept vertical tail','Red vertical tail tip',3.9,a.group],['Plain rudder skin','Red rudder tip',4.32,a.rudder]]){
+    for(const [bodyName,capName,z,parent] of [['Swept vertical tail','Red vertical tail tip',3.9,a.group],['Plain rudder skin','Red rudder tip',4.60,a.rudder]]){
       const body=a.group.getObjectByName(bodyName),cap=a.group.getObjectByName(capName);
       for(const [y,expected] of [[1.85,body],[1.97,cap]])for(const side of [-1,1]){
         const origin=new THREE.Vector3(...a.reference.finPoint([side*2,y,z]));if(parent===a.rudder)origin.sub(parent.position);parent.localToWorld(origin);
@@ -194,40 +243,121 @@ test('visual airframe proportions match the supplied orthographic reference',()=
   const tail=bounds('Horizontal stabilizer'),full=new THREE.Box3().setFromObject(a.group),body=bounds('Tapered fuselage');
   const span=wing.max.x-wing.min.x;
   assert(Math.abs(span-12.48)<.01);
-  assert((tail.max.x-tail.min.x)/span>.29&&(tail.max.x-tail.min.x)/span<.31);
-  assert((full.max.z-full.min.z)/span>.64&&(full.max.z-full.min.z)/span<.69);
+  assert((tail.max.x-tail.min.x)/span>.31&&(tail.max.x-tail.min.x)/span<.33);
+  assert((full.max.z-full.min.z)/span>.70&&(full.max.z-full.min.z)/span<.73);
   assert((body.max.x-body.min.x)/span>.10&&(body.max.x-body.min.x)/span<.112);
   assert(wing.min.z< -1.95&&wing.min.z> -2.01);
   const finTip=bounds('Red vertical tail tip').union(bounds('Red rudder tip'));
-  assert(finTip.max.y-wing.max.y>1&&finTip.max.y-wing.max.y<1.15);
+  assert(finTip.max.y-wing.max.y>.89&&finTip.max.y-wing.max.y<.96);
   for(const wheel of a.wheels){const size=new THREE.Box3().setFromObject(wheel).getSize(new THREE.Vector3());assert(size.y>.37&&size.y<.49);}
   assert.deepEqual(a.group.getObjectByName('Tapered fuselage').material.map.repeat.toArray(),[8,5]);
 });
 
-test('front glazing is continuous and side windows are compact',()=>{
+test('wing struts sit under the leading edge and meet the marked spots near the door sills',()=>{
+  const a=makeAircraft({livery:'silver-red'});a.group.updateMatrixWorld(true);
+  const wing=a.group.getObjectByName('Tapered high wing'),hull=a.group.getObjectByName('Tapered fuselage');
+  for(const [side,label] of [[-1,'Left'],[1,'Right']]){
+    const strut=a.group.getObjectByName(label+' wing strut');
+    const [doorAnchor,wingAnchor]=strut.userData.rodEnds;
+    const lower=new THREE.Vector3(...a.bodyPoint(doorAnchor));
+    const upper=new THREE.Vector3(...a.reference.wingPoint(wingAnchor));
+    assert(Math.abs(doorAnchor[2]+1.36)<1e-6&&Math.abs(lower.y-a.bodyPoint([0,-.43,-.60])[1]-.12)<1e-6);
+    const skin=new THREE.Raycaster(new THREE.Vector3(side*2,lower.y,lower.z),new THREE.Vector3(-side,0,0)).intersectObject(hull,false)[0];
+    assert(skin&&side*(skin.point.x-lower.x)>.015&&side*(skin.point.x-lower.x)<.06);
+    const front=new THREE.Raycaster(new THREE.Vector3(upper.x,upper.y,-3),new THREE.Vector3(0,0,1)).intersectObject(wing,false)[0];
+    const bottom=new THREE.Raycaster(new THREE.Vector3(upper.x,-1,upper.z),new THREE.Vector3(0,1,0)).intersectObject(wing,false)[0];
+    assert(front&&upper.z-front.point.z>.05&&upper.z-front.point.z<.15);
+    assert(bottom&&upper.y-bottom.point.y>.02&&upper.y-bottom.point.y<.04);
+    assert(strut.getWorldPosition(new THREE.Vector3()).distanceTo(lower.clone().lerp(upper,.5))<1e-6);
+  }
+});
+
+test('Cessna door fronts are vertical and clear the windshield trim',()=>{
+  for(const livery of ['classic','silver-red']){
+    const {group}=makeAircraft({livery});
+    group.updateMatrixWorld(true);
+    const windshield=new THREE.Box3().setFromObject(group.getObjectByName('Continuous front windshield bezel'),true);
+    for(const side of ['Left','Right']){
+      const door=group.getObjectByName(side+' door seam'),bounds=new THREE.Box3().setFromObject(door,true);
+      assert(bounds.min.z-windshield.max.z>.008);
+      const positions=door.geometry.attributes.position,edge=new THREE.Box3();
+      for(let i=0;i<positions.count;i++){
+        const point=door.localToWorld(new THREE.Vector3().fromBufferAttribute(positions,i));
+        if(point.z<bounds.min.z+.010&&point.y<-.02&&point.y>-1.17)edge.expandByPoint(point);
+      }
+      assert(edge.max.y-edge.min.y>1.12&&edge.max.z-edge.min.z<.010);
+    }
+  }
+});
+
+test('front glazing is continuous and the door windows extend higher',()=>{
   const a=makeAircraft({livery:'silver-red'});a.group.updateMatrixWorld(true);
   assert(!a.group.getObjectByName('Left front windshield'));assert(!a.group.getObjectByName('Right front windshield'));
   const windshield=a.group.getObjectByName('Continuous front windshield'),bounds=new THREE.Box3().setFromObject(windshield);
   assert(bounds.min.x< -.59&&bounds.max.x>.59);
   const points=windshield.geometry.attributes.position;assert(Array.from({length:points.count},(_,i)=>points.getX(i)).some(x=>Math.abs(x)<1e-6));
+  const lowerCenter=WINDSHIELD_COLUMNS/2,upperCenter=points.count-lowerCenter-1;
+  const rake=Math.atan2(points.getY(upperCenter)-points.getY(lowerCenter),points.getZ(upperCenter)-points.getZ(lowerCenter));
+  assert(rake>26*D&&rake<29*D,'the center of the windshield rises steeply behind the hood');
+  const cowlCrown=a.bodyPoint([0,.58,-3.05]),hoodRear=a.bodyPoint([0,.67,-1.70]);
+  assert(Math.abs(hoodRear[2]+2.55)<.005&&Math.abs(hoodRear[1]-cowlCrown[1])<.005,'the shorter hood stays flat up to the windshield');
+  const sill=windshield.localToWorld(new THREE.Vector3().fromBufferAttribute(points,lowerCenter));
+  assert(Math.abs(sill.z-hoodRear[2])<1e-5&&Math.abs(sill.y-hoodRear[1])<.026,'the windshield lower edge meets the hood');
+  let previousZ=points.getZ(lowerCenter);
+  for(const fraction of [.5,.7,.8]){
+    const offset=Math.round(fraction*lowerCenter),z=points.getZ(lowerCenter+offset);
+    assert(z>previousZ+.007,'the windshield bows forward in plan');
+    assert(Math.abs(z-points.getZ(lowerCenter-offset))<1e-6,'the rounded sill is centered');
+    previousZ=z;
+  }
+  assert(points.getZ(0)>points.getZ(lowerCenter)+.75,'the sill sweeps aft around the cowl');
+  const hull=a.group.getObjectByName('Tapered fuselage');
+  for(let row=0;row<6;row++)for(let column=0;column<=WINDSHIELD_COLUMNS;column++){
+    const angle=(column/WINDSHIELD_COLUMNS-.5)*Math.PI;
+    const normal=new THREE.Vector3(.9*Math.sin(angle),Math.cos(angle),0).normalize();
+    const point=windshield.localToWorld(new THREE.Vector3().fromBufferAttribute(points,row*(WINDSHIELD_COLUMNS+1)+column));
+    const origin=point.clone().addScaledVector(normal,2);
+    const skin=new THREE.Raycaster(origin,normal.clone().negate()).intersectObject(hull,false)[0];
+    assert(skin&&point.sub(skin.point).dot(normal)>.002,'the recessed windshield clears the hull along the curved sill');
+  }
+  const rearEdgeRake=points.getZ(points.count-WINDSHIELD_COLUMNS-1)-points.getZ(0);
+  assert(rearEdgeRake>.075&&rearEdgeRake<.085,'the rear edge of the windshield leans aft');
+  const headerStart=points.count-WINDSHIELD_COLUMNS-1,headerCenter=headerStart+lowerCenter;
+  for(let offset=-24;offset<=24;offset++){
+    assert(Math.abs(points.getY(headerCenter+offset)-points.getY(headerCenter))<.001,'the header stays parallel to the wing across the crown');
+    assert(Math.abs(points.getZ(headerCenter+offset)-points.getZ(headerCenter))<.001,'the level span is straight in plan');
+  }
   for(const side of ['Left','Right']){
-    const front=new THREE.Box3().setFromObject(a.group.getObjectByName(side+' front side window'));
+    const doorGlass=a.group.getObjectByName(side+' front side window');
+    const front=new THREE.Box3().setFromObject(doorGlass);
+    const windshieldCorner=windshield.localToWorld(new THREE.Vector3().fromBufferAttribute(points,side==='Left'?0:WINDSHIELD_COLUMNS));
+    const doorSill=doorGlass.localToWorld(new THREE.Vector3().fromBufferAttribute(doorGlass.geometry.attributes.position,0));
+    assert(Math.abs(windshieldCorner.y-doorSill.y)<.006,'the sill meets the height of the adjacent door window');
     const rear=new THREE.Box3().setFromObject(a.group.getObjectByName(side+' rear side window'));
+    const post=front.min.z-bounds.max.z;
+    assert(post>.055&&post<.12,'a narrow post separates the windshield and door glass');
+    assert(front.max.y-front.min.y>.48&&front.max.y-front.min.y<.51,'the door pane reaches up toward the roof');
+    const headerIndex=points.count-WINDSHIELD_COLUMNS-1+(side==='Left'?0:WINDSHIELD_COLUMNS);
+    const header=windshield.localToWorld(new THREE.Vector3().fromBufferAttribute(points,headerIndex));
+    const doorFrontTop=doorGlass.localToWorld(new THREE.Vector3().fromBufferAttribute(doorGlass.geometry.attributes.position,6));
+    assert(Math.abs(header.y-doorFrontTop.y)<.001,'the windshield corner meets the top of the side window');
+    assert(points.getY(headerIndex)<points.getY(headerCenter)-.10,'the corner cuts down from the level header');
     assert(front.max.z-front.min.z<.95);assert(rear.max.z-rear.min.z<.51);
-    assert(rear.min.z-front.max.z>.2);
+    assert(Math.abs(rear.min.z-front.max.z-.21)<.005,'the rear window is closer to the door window');
   }
 });
 
-test('rear window follows the outlined flat bottom and rounded aft corner',()=>{
+test('rear window follows the tapered outline and rounded aft corner',()=>{
   const a=makeAircraft({livery:'silver-red'});a.group.updateMatrixWorld(true);
   for(const side of ['Left','Right']){
     const rear=a.group.getObjectByName(side+' rear side window'),positions=rear.geometry.attributes.position;
     const point=i=>rear.localToWorld(new THREE.Vector3().fromBufferAttribute(positions,i));
     const lowerFront=point(0),lowerMiddle=point(20*7),lowerRear=point(40*7),upperFront=point(6),upperRear=point(40*7+6);
-    assert(Math.abs(lowerFront.y-lowerMiddle.y)<.003);
-    assert(Math.abs(lowerRear.y-lowerFront.y-.12)<.003);
-    assert(Math.abs(upperFront.y-upperRear.y-.06)<.003);
-    assert(upperRear.y-lowerRear.y>.25);
+    assert(Math.abs(lowerMiddle.y-lowerFront.y-.0525)<.003);
+    assert(Math.abs(lowerRear.y-lowerFront.y-.157)<.003);
+    assert(Math.abs(upperFront.y-upperRear.y-.073)<.003);
+    assert(upperFront.y-lowerFront.y>.40&&upperFront.y-lowerFront.y<.43);
+    assert(upperRear.y-lowerRear.y>.17&&upperRear.y-lowerRear.y<.20);
   }
 });
 
@@ -235,7 +365,17 @@ test('every glazed window has a narrow solid bezel',()=>{
   const a=makeAircraft({livery:'silver-red'}),glass=[],bezels=[];
   a.group.traverse(part=>{if(part.userData.glazing)glass.push(part);if(part.userData.windowBezel)bezels.push(part);});
   assert.equal(glass.length,5);assert.equal(bezels.length,5);
-  for(const window of glass){const bezel=a.group.getObjectByName(window.name+' bezel');assert(bezel&&bezel.isMesh);assert.equal(bezel.material.transparent,false);assert.equal(bezel.material.opacity,1);assert.equal(bezel.geometry.parameters.radius,.013);assert.equal(bezel.castShadow,false);}
+  for(const window of glass){
+    const bezel=a.group.getObjectByName(window.name+' bezel');assert(bezel&&bezel.isMesh);
+    assert.equal(bezel.material.transparent,false);assert.equal(bezel.material.opacity,1);assert.equal(bezel.castShadow,false);
+    const {radius,radialSegments,tubularSegments,path}=bezel.geometry.parameters;
+    assert.equal(radius,.013);assert(radialSegments>=16);
+    assert(path.curves.some(curve=>curve.isQuadraticBezierCurve3));
+    const normal=bezel.geometry.attributes.normal,stride=radialSegments+1;
+    const at=i=>new THREE.Vector3().fromBufferAttribute(normal,i);
+    for(const row of [0,Math.floor(tubularSegments/2),tubularSegments])assert(at(row*stride).distanceTo(at(row*stride+radialSegments))<1e-6);
+    for(const col of [0,radialSegments/2,radialSegments])assert(at(col).distanceTo(at(tubularSegments*stride+col))<1e-6);
+  }
 });
 
 test('tail has a level upper edge and the rudder carries ribs and an ID on both sides',()=>{
@@ -251,8 +391,19 @@ test('drawn tail outline has a forward root fillet and a broad rudder below and 
   const fin=new THREE.Box3().setFromObject(a.group.getObjectByName('Swept vertical tail'));
   const rudder=new THREE.Box3().setFromObject(a.rudder),stabilizer=new THREE.Box3().setFromObject(a.group.getObjectByName('Horizontal stabilizer'));
   const elevators=new THREE.Box3();for(const elevator of a.elevators)elevators.union(new THREE.Box3().setFromObject(elevator));
-  assert(fin.min.z<2.45);
-  assert(rudder.max.z>elevators.max.z+.20);
+  assert(fin.min.z>1.98&&fin.min.z<2.03);
+  const innerElevator=a.elevators[0].getObjectByName('Elevator airfoil');
+  const elevatorPoints=innerElevator.geometry.attributes.position;
+  const point=new THREE.Vector3();let leading=Infinity;
+  for(let i=0;i<elevatorPoints.count;i++){
+    innerElevator.localToWorld(point.fromBufferAttribute(elevatorPoints,i));
+    if(Math.abs(point.x)<.20)leading=Math.min(leading,point.z);
+  }
+  assert(Math.abs(a.rudder.position.z-leading)<.001,'the rudder starts at the front edge of the elevators');
+  assert(a.rudder.position.z-fin.max.z>.01&&a.rudder.position.z-fin.max.z<.02,'fixed fin ends at the rudder hinge clearance');
+  assert(Math.abs(a.bodyPoint([0,0,4.10])[2]-4.317)<1e-6);
+  assert(Math.abs(elevators.max.z-4.86937)<.002);
+  assert(Math.abs(rudder.max.z-4.94264)<.002&&rudder.max.z>elevators.max.z+.07);
   assert(rudder.min.y<stabilizer.min.y-.35);
   assert(a.rudderAxis.distanceTo(new THREE.Vector3(0,1,0))<1e-6);
   assert.equal(a.registration,'MN89563');
@@ -262,6 +413,12 @@ test('window bezels join to the fuselage with textured metal surrounds',()=>{
   const a=makeAircraft({livery:'silver-red'}),surrounds=[];a.group.traverse(p=>{if(p.userData.windowSurround)surrounds.push(p);});
   assert.equal(surrounds.length,5);
   for(const surround of surrounds){assert(surround.material.map);assert.equal(surround.material.side,THREE.DoubleSide);assert(surround.geometry.index.count>0);assert(surround.geometry.attributes.position.array.every(Number.isFinite));assert(surround.geometry.attributes.uv.array.every(Number.isFinite));}
+  const sill=a.group.getObjectByName('Painted windshield sill');
+  const hood=a.group.getObjectByName('Red painted hood');
+  const windshield=a.group.getObjectByName('Continuous front windshield fitted surround');
+  assert.equal(sill.material.map,hood.material.map,'the windshield sill continues the hood paint');
+  assert(sill.geometry.index.count>0&&sill.geometry.index.count<windshield.geometry.index.count);
+  assert.deepEqual(sill.geometry.attributes.uv.array,windshield.geometry.attributes.uv.array);
 });
 
 test('continuous nose cooling opening extends behind the propeller with a recessed back wall',()=>{
@@ -274,16 +431,17 @@ test('continuous nose cooling opening extends behind the propeller with a recess
   }
 });
 
-test('tailcone supports the stabilizer and stops ahead of the unchanged moving rudder',()=>{
+test('tailcone supports the stabilizer and stops ahead of the moving rudder',()=>{
   const a=makeAircraft({livery:'silver-red'});a.group.updateMatrixWorld(true);
   const body=a.group.getObjectByName('Tapered fuselage'),bounds=new THREE.Box3().setFromObject(body);
-  const neutralRudder=new THREE.Box3().setFromObject(a.rudder);
-  assert(neutralRudder.min.z-bounds.max.z<.06,'fuselage ends just ahead of the straight rudder edge');
+  const neutralRudder=new THREE.Box3().setFromObject(a.rudder,true);
+  assert(neutralRudder.min.z-bounds.max.z<.015,'fuselage ends just ahead of the straight rudder edge');
   assert(Math.abs(neutralRudder.min.z-a.rudder.position.z)<1e-5,'rudder front edge stays on its vertical hinge');
-  for(const angle of [-.5,0,.5]){
+  for(const angle of [-C150.rudderLimit,0,C150.rudderLimit]){
     a.rudder.setRotationFromAxisAngle(a.rudderAxis,angle);a.group.updateMatrixWorld(true);
-    const rudder=new THREE.Box3().setFromObject(a.rudder);
-    assert(bounds.max.z<rudder.min.z-.02,'tailcone clears rudder throughout its travel');
+    const rudder=new THREE.Box3().setFromObject(a.rudder,true);
+    assert(rudder.min.z-bounds.max.z>.004,'tailcone clears the rudder throughout its travel');
+    if(angle)assert(rudder.min.z-bounds.max.z<.009,'tailcone sits just ahead of the rudder at full deflection');
   }
   for(const z of [3.5,3.6,3.7]){
     const ray=new THREE.Raycaster(new THREE.Vector3(0,2,z),new THREE.Vector3(0,-1,0));
@@ -292,23 +450,76 @@ test('tailcone supports the stabilizer and stops ahead of the unchanged moving r
   }
 });
 
-test('lower rear fuselage follows a straight rising keel behind the main wheels',()=>{
+test('rear fuselage tapers straight in plan and has a straight rising keel',()=>{
   const a=makeAircraft({livery:'silver-red'});a.group.updateMatrixWorld(true);
   const body=a.group.getObjectByName('Tapered fuselage');
-  for(const z of [-.6,-.2,.5,1.5,2.5,3.5,3.7]){
+  const keelAt=z=>{
     const ray=new THREE.Raycaster(new THREE.Vector3(0,-3,z),new THREE.Vector3(0,1,0));
     const hit=ray.intersectObject(body,false)[0];assert(hit);
-    const expected=-1.5128125+(z+.65)/5.25*.7428125;
-    assert(Math.abs(hit.point.y-expected)<1e-5,'straight lower silhouette at '+z);
+    return hit.point.y;
+  };
+  const frontZ=-.6,rearZ=3.7,frontY=keelAt(frontZ);
+  const risePerMeter=(keelAt(rearZ)-frontY)/(rearZ-frontZ);
+  assert(risePerMeter>.12&&risePerMeter<.14);
+  for(const z of [-.2,.5,1.5,2.5,3.5]){
+    const expected=frontY+(z-frontZ)*risePerMeter;
+    assert(Math.abs(keelAt(z)-expected)<1e-5,'straight lower silhouette at '+z);
+  }
+  const widthAt=(side,z)=>{
+    const roof=new THREE.Raycaster(new THREE.Vector3(0,2,z),new THREE.Vector3(0,-1,0)).intersectObject(body,false)[0];
+    assert(roof);
+    const y=(roof.point.y+keelAt(z))/2;
+    const skin=new THREE.Raycaster(new THREE.Vector3(side*2,y,z),new THREE.Vector3(-side,0,0)).intersectObject(body,false)[0];
+    assert(skin);
+    return side*skin.point.x;
+  };
+  for(const side of [-1,1]){
+    const start=-.20,end=3.48,near=widthAt(side,start),far=widthAt(side,end);
+    assert(near>.63&&near<.65&&far>.17&&far<.18);
+    for(const z of [.10,.55,1.25,2.10,3.25]){
+      const expected=THREE.MathUtils.lerp(near,far,(z-start)/(end-start));
+      assert(Math.abs(widthAt(side,z)-expected)<1e-5,'straight side silhouette at '+z);
+    }
   }
 });
 
-test('spinner widest section is flush with the cowling while propeller blades stay in place',()=>{
+test('spinner clears the cowling and seats in the intake while propeller blades stay in place',()=>{
   const a=makeAircraft({livery:'silver-red'});a.group.updateMatrixWorld(true);
   const spinner=a.group.getObjectByName('Recessed propeller spinner'),center=spinner.getWorldPosition(new THREE.Vector3());
-  assert(Math.abs(center.z+3.4)<1e-6,'spinner equator matches cowling front');
+  const spinnerBounds=new THREE.Box3().setFromObject(spinner,true);
+  assert(spinnerBounds.max.y-spinnerBounds.min.y>.32);
+  assert(spinnerBounds.min.z< -3.85&&spinnerBounds.min.z> -3.86,'the exposed spinner extends forward of the cowling');
+  const cowling=new THREE.Box3().setFromObject(a.group.getObjectByName('Cowling front face'),true);
+  assert(Math.abs(center.z-cowling.min.z)<1e-6,'the spinner shoulder is flush with the cowling');
+  assert(spinnerBounds.max.z> -3.32&&spinnerBounds.max.z< -3.30,'the tapered spinner seat recesses into the cooling opening');
+  assert(cowling.max.x-cowling.min.x>.95&&cowling.max.x-cowling.min.x<.97);
+  const face=[a.group.getObjectByName('Cowling front face'),a.group.getObjectByName('Metal intake lip')];
+  for(const spin of [.5,1.25]){
+    a.propeller.rotation.z=spin;
+    a.group.updateMatrixWorld(true);
+    for(const z of [-3.41,-3.4])for(let i=0;i<24;i++){
+      const angle=i*Math.PI/12,direction=new THREE.Vector3(Math.cos(angle),Math.sin(angle),0);
+      const origin=new THREE.Vector3(center.x,center.y,z).add(direction);
+      const hit=new THREE.Raycaster(origin,direction.negate()).intersectObject(spinner,false)[0];
+      assert(hit,'the spinner still reaches the cowling');
+      const probe=new THREE.Raycaster(new THREE.Vector3(hit.point.x,hit.point.y,z-.001),new THREE.Vector3(0,0,1),0,.002);
+      assert.equal(probe.intersectObjects(face,false).length,0,'the spinner fits inside the rim at every angle');
+    }
+  }
   assert(Math.abs(a.propeller.position.z+3.52)<1e-6,'propeller plane stays fixed');
-  for(const blade of a.propeller.children.filter(p=>p.name==='Propeller blade'))assert(Math.abs(blade.getWorldPosition(new THREE.Vector3()).z+3.52)<1e-6);
+  for(const blade of a.propeller.children.filter(p=>p.name==='Propeller blade')){
+    assert(Math.abs(blade.getWorldPosition(new THREE.Vector3()).z+3.52)<1e-6);
+    const {geometry}=blade,side=Math.sign(blade.position.y);
+    const tip=geometry.groups.find(group=>group.materialIndex===1);
+    assert.equal(blade.material[tip.materialIndex].color.getHex(),0xf2f2ed);
+    let capWidth=0;
+    for(let i=tip.start;i<tip.start+tip.count;i++){
+      const v=geometry.index.getX(i),positions=geometry.attributes.position;
+      assert(positions.getY(v)*side>.59,'only the outer end is painted white');
+      if(positions.getY(v)*side>.749)capWidth=Math.max(capWidth,Math.abs(positions.getX(v)));
+    }
+    assert(capWidth>.30,'the blade has a flat outer end with softened corners');
+  }
 });
 
 test('front paint stays outside the finished fuselage facets',()=>{
@@ -319,10 +530,16 @@ test('front paint stays outside the finished fuselage facets',()=>{
     const skin=ray.intersectObject(body,false)[0],paint=ray.intersectObject(hood,false)[0];assert(skin&&paint);
     assert(paint.distance<skin.distance-.001,'hood paint is above the gray skin');
   }
-  const stripes=[];a.group.traverse(p=>{if(p.name==='Swept red side stripe')stripes.push(p);});
-  for(const stripe of stripes)for(const [z,y] of [[-3.05,-.50],[-2.9,-.53],[-2.7,-.56],[-2,-.64]]){
-    const center=new THREE.Box3().setFromObject(stripe).getCenter(new THREE.Vector3()),side=Math.sign(center.x),ray=new THREE.Raycaster(new THREE.Vector3(side*3,y,z),new THREE.Vector3(-side,0,0));
-    const skin=ray.intersectObject(body,false)[0],paint=ray.intersectObject(stripe,false)[0];assert(skin&&paint);
+  const crown=a.bodyPoint([0,.58,-3.05])[1];
+  for(const z of [-3.395,-3.35,-3.24,-3.05]){
+    const ray=new THREE.Raycaster(new THREE.Vector3(0,2,z),new THREE.Vector3(0,-1,0));
+    const skin=ray.intersectObject(body,false)[0];
+    assert(skin&&Math.abs(skin.point.y-crown)<.007,'the hood stays level to the front lip');
+  }
+  assert.equal(hood.material.side,THREE.FrontSide,'red paint renders from outside the hull');
+  for(const side of [-1,1])for(const [z,y] of [[-2.40,-.66],[-2.20,-.68],[-2,-.64],[-1.67,-.649],[1.7,-.53]]){
+    const ray=new THREE.Raycaster(new THREE.Vector3(side*3,y,z),new THREE.Vector3(-side,0,0));
+    const skin=ray.intersectObject(body,false)[0],paint=ray.intersectObject(hood,false)[0];assert(skin&&paint);
     assert(paint.distance<skin.distance-.0005,'side paint clears the gray skin');
   }
 });
@@ -341,43 +558,216 @@ test('wing navigation and white tail lights stay steady while the red beacon fla
   assert.equal(steady.length,1);assert.equal(navigation.length,2);
   const white=a.group.getObjectByName('Steady white tail light');assert.equal(white.parent,a.group);
   const bodyBounds=new THREE.Box3().setFromObject(a.group.getObjectByName('Tapered fuselage'));
-  assert(Math.abs(white.position.z-bodyBounds.max.z-.011)<1e-6,'60% of the rear lens diameter is exposed');
+  const below=white.position.clone().add(new THREE.Vector3(0,-1,0));
+  const hull=a.group.getObjectByName('Tapered fuselage');
+  const underside=new THREE.Raycaster(below,new THREE.Vector3(0,1,0)).intersectObject(hull,false)[0];
+  assert(underside&&Math.abs(underside.point.y-white.position.y-.011)<1e-6,'white lens sits beneath the tailcone');
+  assert(white.position.z<bodyBounds.max.z-.10,'the lens clears the rudder hinge');
+  const rudderBounds=new THREE.Box3().setFromObject(a.rudder,true);
+  assert(Math.abs(rudderBounds.min.y-a.bodyPoint([0,-.074,4.10])[1])<1e-6,'rudder reaches the rear keel');
   assert.equal(white.geometry.parameters.radius,.055);assert.equal(white.getObjectByName('Steady white tail light glow').scale.x,navigation[0].glow.scale.x);
-  assert.equal(beacon.lens.geometry.parameters.radius,.055);assert.equal(beacon.glow.scale.x,navigation[0].glow.scale.x);
-  for(const light of navigation){assert(Math.abs(Math.abs(light.lens.position.x)-6.1492)<1e-6,'wing lights sit two inches farther inboard');assert(Math.abs(light.lens.position.x)+.055<6.24,'lens stays inside the wingtip edge');assert(Math.abs(light.lens.position.y-.301)<1e-6,'60% of wingtip lens diameter sits above wing skin');}
-  assert.equal(beacon.lens.material.color.getHex(),0xff2018);assert.equal(beacon.glow.material.color.getHex(),0xff0000);assert.equal(beacon.light.color.getHex(),0xff0000);assert.equal(beacon.light.intensity,.08);
-  for(let i=0;i<30;i++){
-    a.updateLights(.1);
-    const expected=((i+1)%10)<2;
-    if((i+1)%10!==0)assert.equal(beacon.light.intensity>0,expected,'single short beacon flash per second');
+  assert.equal(beacon.lens.geometry.type,'LatheGeometry');assert.equal(beacon.glow.scale.x,navigation[0].glow.scale.x);
+  const beaconBounds=new THREE.Box3().setFromObject(beacon.lens,true);
+  assert(beaconBounds.max.y-beacon.lens.position.y>.08&&beacon.lens.position.y-beaconBounds.min.y>.08);
+  assert(a.group.getObjectByName('Tail beacon mounting collar'));
+  a.group.updateMatrixWorld(true);
+  for(const light of navigation){
+    const lens=light.lens.position;
+    const tip=a.group.getObjectByName((lens.x<0?'Left':'Right')+' red wingtip');
+    assert(Math.abs(Math.abs(lens.x)-6.1492)<1e-6,'wing lights sit at the existing span position');
+    assert(Math.abs(lens.x)+.055<6.24,'lens stays inside the wingtip edge');
+    const origin=lens.clone().add(new THREE.Vector3(0,1,0));
+    const mount=new THREE.Raycaster(origin,new THREE.Vector3(0,-1,0)).intersectObject(tip,false)[0];
+    assert(mount&&Math.abs(lens.y-mount.point.y)<1e-6,'half the lens sits above the wingtip skin');
+  }
+  assert(Math.abs(navigation[0].lens.position.y-navigation[1].lens.position.y)<1e-6);
+  let time=0;
+  function sample(next){
+    a.updateLights(next-time);time=next;
     for(const lamp of navigation){assert.equal(lamp.light.intensity,.08);assert(lamp.glow.visible);assert.equal(lamp.lens.material.color.getHex(),lamp.onColor);assert.equal(lamp.light.color.getHex(),lamp.lens.position.x<0?0xff0000:0x00ff00);}
     for(const p of steady){assert(p.lens.material.isMeshBasicMaterial);assert(p.glow.visible);assert.equal(p.light.intensity,p.lens===white?.08:1.2);}
+    assert(Math.abs(beacon.glow.material.opacity*.08-beacon.light.intensity)<1e-9);
+    return beacon.light.intensity;
   }
-  assert(Math.abs(beacon.lens.position.y-a.reference.finPoint([0,2.06,3.86])[1]-.011)<1e-6,'60% of beacon lens diameter is exposed');assert(beacon.lens.position.z<3.7);
+  assert.equal(sample(0),0);
+  assert(Math.abs(sample(.05)-.04)<1e-9,'the beacon ramps up over 100 ms');
+  for(const t of [.10,.20,.30]){
+    assert.equal(sample(t),.08,'the red peak holds for 200 ms');
+    assert.equal(beacon.lens.material.color.getHex(),0xff2018);
+    assert.equal(beacon.light.color.getHex(),0xff0000);
+  }
+  const earlyFade=sample(.35);
+  assert(earlyFade<.08&&beacon.light.color.g>0,'the afterglow warms as brightness falls');
+  const lateFade=sample(.465);
+  assert(lateFade>0&&lateFade<earlyFade);
+  assert.equal(beacon.glow.material.color.getHex(),0xff4d10);
+  assert.equal(sample(.476),0,'the 175 ms afterglow has finished');
+  assert(!beacon.glow.visible);
+  assert.equal(sample(1.19),0,'the beacon stays dark for the remainder of the cycle');
+  assert(Math.abs(sample(1.25)-.04)<1e-9,'the next rise starts at 1.2 seconds');
+  const crown=a.group.getObjectByName('Red vertical tail tip'),lens=beacon.lens.position;
+  assert(Math.abs(lens.y-a.reference.finPoint([0,2.06,3.995])[1])<1e-6,'half the beacon lens is recessed');
+  a.group.updateMatrixWorld(true);
+  for(let i=0;i<24;i++){
+    const angle=i/24*2*Math.PI,radius=.052;
+    const origin=lens.clone().add(new THREE.Vector3(radius*Math.cos(angle),1,radius*Math.sin(angle)));
+    const hit=new THREE.Raycaster(origin,new THREE.Vector3(0,-1,0)).intersectObject(crown,false)[0];
+    assert(hit&&Math.abs(hit.point.y-lens.y)<1e-6,'the fin crown supports the full lens footprint');
+  }
 });
 
-test('both aircraft have a curved wing leading edge with the existing span and thickness',()=>{
+test('both Cessnas follow the traced wing section through the flaps and ailerons',()=>{
   for(const livery of ['classic','silver-red']){
-    const a=makeAircraft({livery});a.group.updateMatrixWorld(true);const wing=a.group.getObjectByName('Tapered high wing');
-    const hit=y=>new THREE.Raycaster(new THREE.Vector3(...a.reference.wingPoint([2,y,-5])),new THREE.Vector3(0,0,1)).intersectObject(wing,false)[0];
-    const middle=hit(1.34),upper=hit(1.405),lower=hit(1.275);assert(middle&&upper&&lower);
-    assert(upper.point.z>middle.point.z+.035&&lower.point.z>middle.point.z+.035,'nose curves aft toward the upper and lower skins');
-    const bounds=new THREE.Box3().setFromObject(wing);assert(Math.abs(bounds.max.y-bounds.min.y-.14)<1e-6);
+    const a=makeAircraft({livery});a.group.updateMatrixWorld(true);
+    const wing=a.group.getObjectByName('Tapered high wing');
+    const flap=a.flaps.find(part=>part.userData.side>0).children[0];
+    const aileron=a.ailerons.find(part=>part.userData.side>0).children[0],tip=a.group.getObjectByName('Right red wingtip');
+    const skinY=(part,x,z,direction)=>{
+      const origin=new THREE.Vector3(...a.reference.wingPoint([x,direction<0?3:0,z]));
+      const hit=new THREE.Raycaster(origin,new THREE.Vector3(0,direction,0)).intersectObject(part,false)[0];
+      assert(hit);return hit.point.y;
+    };
+    const [,leadingY,leadingZ]=a.reference.wingPoint([2,1.34,-.95]);
+    const [,,trailingZ]=a.reference.wingPoint([2,0,.90]);
+    const chord=trailingZ-leadingZ;
+    for(const [x,top,bottom] of [[513,80,96],[495,71,103],[430,61,111],[350,61,113],[260,68,112.5],[200,74.5,111],[110,89,106],[80,94,103]]){
+      const depth=(517-x)/471,z=-.95+1.85*depth,part=z<.38?wing:flap;
+      assert(Math.abs(skinY(part,2,z,-1)-(leadingY+chord*(88-top)/471))<.004);
+      assert(Math.abs(skinY(part,2,z,1)-(leadingY+chord*(88-bottom)/471))<.004);
+    }
+    const trailing=skinY(flap,2,.899,-1)-skinY(flap,2,.899,1);
+    assert(trailing>.011&&trailing<.013,'the pointed silhouette ends in a thin solid face');
+    for(const direction of [-1,1]){
+      for(const z of [.14,.26,.43])assert(Math.abs(skinY(aileron,5.96,z,direction)-skinY(tip,5.982,z,direction))<.0015,
+        'the aileron skin follows the fixed red tip contour in neutral');
+      for(const z of [.48,.62,.88])assert(Math.abs(skinY(flap,2.749,z,direction)-skinY(aileron,2.781,z,direction))<.0015,
+        'the flap and aileron skins follow the same contour in neutral');
+    }
     for(const name of ['Tapered high wing','Left red wingtip','Right red wingtip']){
       const part=a.group.getObjectByName(name);assert(part.userData.roundedLeadingEdge);assert(part.geometry.attributes.position.array.every(Number.isFinite));
     }
   }
 });
 
-test('Cessna wingtip outlines stay square from above with flat outer end faces',()=>{
+test('Cessna swept ailerons end at the rounded fixed red caps',()=>{
   for(const livery of ['classic','silver-red']){
     const a=makeAircraft({livery});a.group.updateMatrixWorld(true);
     for(const side of [-1,1]){
-      const tip=a.group.getObjectByName((side<0?'Left':'Right')+' red wingtip'),positions=tip.geometry.attributes.position,normals=tip.geometry.attributes.normal,points=[];
-      for(let i=0;i<positions.count;i++){const p=new THREE.Vector3().fromBufferAttribute(positions,i).applyMatrix4(tip.matrixWorld);if(Math.abs(p.x-side*6.24)<1e-5)points.push(p);}
-      const bounds=new THREE.Box3().setFromObject(tip);assert(points.length>0);
-      assert(Math.abs(Math.min(...points.map(p=>p.z))-bounds.min.z)<1e-5);assert(Math.abs(Math.max(...points.map(p=>p.z))-bounds.max.z)<1e-5,'outer edge reaches both square corners');
-      assert(Array.from({length:normals.count},(_,i)=>normals.getX(i)).some(x=>Math.abs(x)> .999),'outer cap is a flat spanwise end face');
+      const label=side<0?'Left':'Right',tip=a.group.getObjectByName(label+' red wingtip');
+      const aileron=a.ailerons.find(p=>p.userData.side===side),skin=aileron.children[0];
+      const meshPoints=part=>{
+        const positions=part.geometry.attributes.position;
+        return Array.from({length:positions.count},(_,i)=>part.localToWorld(new THREE.Vector3().fromBufferAttribute(positions,i)));
+      };
+      const tipPoints=meshPoints(tip),controlPoints=meshPoints(skin);
+      const leadingZ=Math.min(...tipPoints.map(p=>p.z));
+      const apex=a.strobes.find(({lens})=>side*lens.position.x>6).lens.position.z;
+      const widthAt=z=>Math.max(...tipPoints.filter(p=>Math.abs(p.z-z)<1e-5).map(p=>side*p.x));
+      assert(Math.abs(widthAt(apex)-6.24)<1e-5);
+      assert(widthAt(leadingZ)>6.03&&widthAt(leadingZ)<6.09);
+      const span=Math.max(...controlPoints.map(p=>side*p.x));
+      const inner=Math.min(...controlPoints.filter(p=>side*p.x<2.8).map(p=>p.z));
+      const ends=controlPoints.filter(p=>Math.abs(side*p.x-span)<1e-5);
+      const aileronStart=Math.min(...ends.map(p=>p.z)),aileronEnd=Math.max(...ends.map(p=>p.z));
+      assert(span>5.95&&span<5.97&&inner-aileronStart>.38);
+      const seam=tipPoints.filter(p=>Math.abs(side*p.x-5.98)<1e-5);
+      assert(Math.abs(Math.max(...seam.map(p=>p.z))-aileronEnd)<.006);
+      const origin=new THREE.Vector3(...a.reference.wingPoint([side*6.01,2,.45]));
+      const ray=new THREE.Raycaster(origin,new THREE.Vector3(0,-1,0));
+      assert(ray.intersectObject(tip,false).length>0&&ray.intersectObject(skin,false).length===0);
+      assert(tip.parent===a.group,'the red cap extends behind the hinge and stays fixed');
+      const axis=aileron.userData.hingeAxis,outerHinge=axis.clone().multiplyScalar(side*span/axis.x);
+      const rest=aileron.localToWorld(outerHinge.clone());
+      assert(Math.abs(rest.z-aileronStart)<1e-6&&side*axis.z<-.11);
+      aileron.setRotationFromAxisAngle(axis,C150.aileronLimit);
+      assert(aileron.localToWorld(outerHinge).distanceTo(rest)<1e-6,'the swept hinge stays fixed when deflected');
+      assert(ray.intersectObject(tip,false).length>0);
     }
+  }
+});
+
+test('Cessna rib markings follow both faces of the flaps, ailerons, and elevators',()=>{
+  const green=makeAircraft({livery:'classic'});
+  for(const control of [...green.flaps,...green.ailerons,...green.elevators]){
+    control.traverse(part=>assert(!part.name.endsWith('rib markings')));
+  }
+  const aircraft=makeAircraft({livery:'silver-red'});
+  aircraft.group.updateMatrixWorld(true);
+  for(const control of [...aircraft.flaps,...aircraft.ailerons,...aircraft.elevators]){
+    const skin=control.children[0],markings=skin.children.find(part=>part.name.endsWith('rib markings'));
+    assert(markings,control.name+' has rib markings');
+    const {position,normal}=markings.geometry.attributes;
+    const faces=new Set();
+    for(let i=0;i<position.count;i+=3){
+      const side=Math.sign(normal.getY(i));
+      if(!side)continue;
+      faces.add(side);
+      const point=new THREE.Vector3();
+      for(let j=0;j<3;j++)point.add(new THREE.Vector3().fromBufferAttribute(position,i+j));
+      point.divideScalar(3).applyMatrix4(markings.matrixWorld);
+      const direction=new THREE.Vector3(0,-side,0);
+      const ray=new THREE.Raycaster(point.clone().addScaledVector(direction,-1),direction);
+      const hit=ray.intersectObject(skin,false)[0];
+      assert(hit&&(point.y-hit.point.y)*side>.001,
+        control.name+' markings stay outside the skin');
+    }
+    assert.deepEqual([...faces].sort(),[-1,1]);
+  }
+});
+
+test('Cessna fin thickness carries across the front half of the rudder before tapering',()=>{
+  const aircraft=makeAircraft({livery:'silver-red'});
+  aircraft.group.updateMatrixWorld(true);
+  const fin=aircraft.group.getObjectByName('Swept vertical tail');
+  const rudder=aircraft.rudder.getObjectByName('Plain rudder skin');
+  const hinge=aircraft.rudder.position.z;
+  const y=aircraft.reference.finPoint([0,1,0])[1];
+  const rear=new THREE.Raycaster(new THREE.Vector3(0,y,6),new THREE.Vector3(0,0,-1))
+    .intersectObject(rudder,false)[0].point.z;
+  const thickness=(surface,z)=>{
+    const hit=new THREE.Raycaster(new THREE.Vector3(2,y,z),new THREE.Vector3(-1,0,0))
+      .intersectObject(surface,false)[0];
+    assert(hit);
+    return 2*hit.point.x;
+  };
+  const fixed=thickness(fin,hinge-.026),chord=rear-hinge;
+  for(const fraction of [.24,.40,.5]){
+    assert(Math.abs(thickness(rudder,hinge+chord*fraction)-fixed)<.001);
+  }
+  assert(thickness(rudder,hinge+chord*.92)<fixed*.45);
+});
+
+test('Cessna crown rivet rows stay straight from the nose through the tailcone',()=>{
+  const aircraft=makeAircraft({livery:'silver-red'});
+  aircraft.group.updateMatrixWorld(true);
+  const hull=aircraft.group.getObjectByName('Tapered fuselage');
+  for(const x of [-.05,0,.05]){
+    for(const z of [-3.34,-2.6,-1.8,-.6,.9,2.5,3.78]){
+      const ray=new THREE.Raycaster(new THREE.Vector3(x,2,z),new THREE.Vector3(0,-1,0));
+      const hit=ray.intersectObject(hull,false)[0];
+      assert(hit?.uv);
+      assert(Math.abs(hit.uv.x-(z+3.4)/7.95)<1e-6);
+      assert(Math.abs(hit.uv.y-(.0625-x/9))<1e-6);
+    }
+  }
+  const hood=aircraft.group.getObjectByName('Red painted hood');
+  assert.deepEqual(hood.geometry.attributes.uv.array,hull.geometry.attributes.uv.array);
+});
+
+test('Cessna nose rounds into its original intake plane and the rudder crown is level',()=>{
+  const aircraft=makeAircraft({livery:'silver-red'});
+  aircraft.group.updateMatrixWorld(true);
+  const hull=aircraft.group.getObjectByName('Tapered fuselage');
+  const face=aircraft.group.getObjectByName('Cowling front face');
+  const outline=hull.geometry.userData.noseOutline;
+  assert.equal(outline.length,40);
+  assert(hull.geometry.attributes.normal.array.every(Number.isFinite));
+  assert(Math.abs(new THREE.Box3().setFromObject(face,true).min.z+3.4)<1e-6);
+  const rudderCrown=aircraft.rudder.getObjectByName('Red rudder tip');
+  for(const sourceZ of [4.45,4.53,4.58]){
+    const [,top,z]=aircraft.reference.finPoint([0,2.06,sourceZ]);
+    const ray=new THREE.Raycaster(new THREE.Vector3(0,top+1,z),new THREE.Vector3(0,-1,0));
+    const hit=ray.intersectObject(rudderCrown,false)[0];
+    assert(hit&&Math.abs(hit.point.y-top)<1e-6,'rudder top stays at a single height');
   }
 });

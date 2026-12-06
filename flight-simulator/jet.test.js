@@ -29,17 +29,91 @@ test('selecting jet physics preserves motion and survives reset',()=>{
   model.setAirframe('cessna');assert(Math.abs(model.mass-725.75)<.01);
 });
 
-test('jet rotates on the runway at light and heavy weights without propeller yaw',()=>{
-  for(const [fuel,payload,min,max] of [[.1,0,145,158],[.5,0,155,173],[1,1,185,197]]){
-    const model=new FlightModel({airframe:'jet'});model.setJetLoad(fuel,payload);model.start();
-    model.setState({throttle:1});assert.equal(model.state.aero.n,0);
-    while(model.state.time<25&&model.state.onGround&&model.state.mode==='playing'){
+test('jet handling blends acceleration without teleporting or changing the selected aircraft',()=>{
+  const model=new FlightModel({airframe:'jet'});model.start();model.setJetGearPosition(1);
+  const fixture={x:12,y:900,z:-300,onGround:false,pitch:.06,alpha:.06,speed:110,
+    throttle:.61,engineRPM:2050,elevator:.04,aileron:.045,rudder:-.05};
+  model.setState(fixture);
+  const snapshot=()=>({motion:['x','y','z','quaternion','vx','vy','vz'].map(key=>model.state[key]),
+    accelerations:['fx','fy','fz'].map(key=>model.state.aero[key]/model.mass)});
+  const jet=snapshot();
+  model.setJetHandling(0);
+  const cessna=snapshot();
+  model.setJetHandling(.5);
+  const middle=snapshot();
+  assert.deepEqual(middle.motion,jet.motion);
+  assert.equal(model.state.airframe,'jet');
+  assert.equal(model.state.gearPosition,1);
+  assert.notDeepEqual(cessna.accelerations,jet.accelerations);
+  for(const [i,value] of middle.accelerations.entries()){
+    assert(Math.abs(value-(cessna.accelerations[i]+jet.accelerations[i])/2)<1e-10);
+  }
+  model.setAirframe('cessna');model.setState({...fixture,speed:fixture.speed/2});
+  for(const [i,value] of snapshot().accelerations.entries())assert(Math.abs(value-cessna.accelerations[i])<1e-10);
+  model.setAirframe('jet');model.reset();
+  assert.equal(model.jetHandling,.5);
+});
+
+test('the Cessna and 50/50 settings take off at their own rotation speeds',()=>{
+  for(const mix of [0,.5]){
+    const model=new FlightModel({airframe:'jet'});model.setJetHandling(mix);model.start();
+    model.setState({throttle:1});
+    while(model.state.time<35&&model.state.onGround&&model.state.mode==='playing'){
       const {indicatedAirspeed,rotationKias}=model.state;
-      model.update(.01,{power:1,pitch:indicatedAirspeed*KNOTS>=rotationKias?1:0});
+      model.update(.01,{pitch:indicatedAirspeed*KNOTS>=rotationKias?1:0});
     }
-    assert.equal(model.state.mode,'playing');assert.equal(model.state.onGround,false);
-    assert(model.state.indicatedAirspeed*KNOTS>=min&&model.state.indicatedAirspeed*KNOTS<=max);
-    assert(model.state.fuel<fuel*JET.fuelCapacity);
+    assert.equal(model.state.mode,'playing');
+    assert.equal(model.state.onGround,false);
+    const kias=model.state.indicatedAirspeed*KNOTS;
+    assert(kias>=model.state.rotationKias&&kias<model.state.rotationKias+8);
+  }
+});
+
+test('each jet setting supports its advertised clean level-flight speed near zero trim',()=>{
+  const altitude=1000,{sigma}=atmosphere(altitude);
+  for(const [mix,kias,pitchDegrees,throttle,rpm] of [
+    [0,158.44,2.866,.5885,2247],
+    [.5,171.53,3.884,.1996,1451],
+    [1,250.23,2.698,.1098,1043]
+  ]){
+    const model=new FlightModel({airframe:'jet'});model.start();model.setJetHandling(mix);model.setJetGearPosition(1);
+    const pitch=pitchDegrees*Math.PI/180,speed=kias/KNOTS/Math.sqrt(sigma);
+    model.setState({x:0,y:altitude,z:0,speed,pitch,alpha:pitch,onGround:false,throttle,engineRPM:rpm});
+    const {fx,fz,m}=model.state.aero;
+    const forward=(fx*Math.cos(pitch)+fz*Math.sin(pitch))/model.mass;
+    const vertical=(fx*Math.sin(pitch)-fz*Math.cos(pitch))/model.mass;
+    assert(Math.abs(forward)<.05&&Math.abs(vertical-9.80665)<.05,mix+' holds speed and altitude');
+    assert(Math.abs(m)<50,mix+' needs minimal elevator trim');
+  }
+});
+
+test('jet rotates at its fixed takeoff speed without propeller yaw',()=>{
+  const model=new FlightModel({airframe:'jet'});model.start();
+  model.setState({throttle:1});assert.equal(model.state.aero.n,0);
+  const initialMass=model.mass;
+  while(model.state.time<25&&model.state.onGround&&model.state.mode==='playing'){
+    const {indicatedAirspeed,rotationKias}=model.state;
+    model.update(.01,{pitch:indicatedAirspeed*KNOTS>=rotationKias?1:0});
+  }
+  assert.equal(model.state.mode,'playing');assert.equal(model.state.onGround,false);
+  assert.equal(model.mass,initialMass);
+  assert.equal(model.state.rotationKias,161);
+  assert(model.state.indicatedAirspeed*KNOTS>=161&&model.state.indicatedAirspeed*KNOTS<173);
+  assert.equal(model.state.afterburner,true);
+});
+
+test('jet needs less trim as airspeed changes and keeps manual pitch authority',()=>{
+  const altitude=1000,{rho,sigma}=atmosphere(altitude),mass=5600;
+  for(const kias of [200,250,300,450]){
+    const speed=kias/KNOTS/Math.sqrt(sigma);
+    const alpha=JET.alphaZero+mass*9.80665/(.5*rho*speed**2*JET.area*JET.clAlpha);
+    const model=new FlightModel({airframe:'jet'});model.start();model.setJetGearPosition(1);
+    model.setState({x:0,y:altitude,z:0,speed,pitch:alpha,alpha,onGround:false,throttle:.23});
+    const unassistedCm=.038-.82*Math.sin(alpha);
+    assert(Math.abs(model.state.aero.Cm)<.4*Math.abs(unassistedCm),kias+' KIAS needs less trim');
+    assert.equal(Math.sign(model.state.aero.Cm),Math.sign(unassistedCm));
+    model.update(.1,{pitch:.25});
+    assert(model.state.pitchRate>0,'pulling back still raises the nose');
   }
 });
 
@@ -70,7 +144,7 @@ test('jet supports a 124 KIAS stall reference, unloading, and runway touchdown',
       pitch:alpha-3*Math.PI/180,alpha,flaps:-40,flapSetting:-40,speed:165/KNOTS,throttle:.28});
     assert(Math.abs(model.state.aoaUnits-15.8)<.01);model.update(.10,{});
     if(gear===0){assert.equal(model.state.phase,'rollout');assert(model.state.pitch>0);}
-    else{assert.equal(model.state.mode,'crashed');assert.match(model.state.reason,/landing gear/);}
+    else{assert.equal(model.state.mode,'crashed');assert.match(model.state.reason,/landing gear/);assert.equal(model.state.landingFailure,'gear');}
   }
 });
 
@@ -149,7 +223,11 @@ test('jet gear retracts under wings and nose folds aft, then extends for landing
   for(let i=0;i<30;i++)jet.updateGear(.1,false,30,5,10.25+i*.1);jet.group.updateMatrixWorld(true);assert(jet.gearPosition>.99);
   const nose=jet.wheels[0].getWorldPosition(new THREE.Vector3());assert(nose.y>deployed[0].y+.5&&nose.z>deployed[0].z+.4,'nose gear folds upward and backward');
   for(let i=1;i<3;i++){const point=jet.wheels[i].getWorldPosition(new THREE.Vector3());assert(point.y>deployed[i].y+.7,'main wheels fold up under wings');}
-  for(let i=0;i<30;i++)jet.updateGear(.1,false,8,-2);assert(jet.gearPosition<.01,'gear extends on low descent');
+  jet.updateGear(1,false,12,-2,14,240);
+  jet.updateGear(1,false,8,-2,15,241);
+  jet.updateGear(1,false,8,2,16,240);
+  assert.equal(jet.gearPosition,1,'auto extension requires a low descent within the gear speed limit');
+  jet.updateGear(3,false,8,-2,17,240);assert(jet.gearPosition<.01,'gear extends on low descent');
   jet.updateGear(2,false,30,5,35);jet.updateGear(0,true);assert.equal(jet.gearPosition,0);jet.group.updateMatrixWorld(true);
   jet.updateGear(9.9,false,30,5,9.9);assert.equal(jet.gearPosition,0,'gear delay applies again after ground contact');
   jet.wheels.forEach((w,i)=>assert(w.getWorldPosition(new THREE.Vector3()).distanceTo(deployed[i])<1e-6));

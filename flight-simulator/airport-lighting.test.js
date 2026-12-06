@@ -15,6 +15,22 @@ test('both airports have paired white edges, blue taxiways, four-light PAPIs and
   }
   assert(lights.papis.every(p=>p.boxes.length===4));
 });
+test('taxiway markers and their fixtures stay outside hangar footprints',()=>{
+  const floor=new THREE.Box3(new THREE.Vector3(-500,20,752),new THREE.Vector3(-450,20.4,808));
+  const inside=(x,z)=>x>=floor.min.x&&x<=floor.max.x&&z>=floor.min.z&&z<=floor.max.z;
+  const bluePositions=lighting=>lighting.batches.find(batch=>batch.name==='Cloudrest Airfield blue taxiway edges').geometry.attributes.position;
+  const before=bluePositions(createAirportLighting(new THREE.Scene(),AIRPORTS));
+  const lights=createAirportLighting(new THREE.Scene(),AIRPORTS,[floor]),after=bluePositions(lights);
+  assert(after.count>0&&after.count<before.count);
+  for(let i=0;i<after.count;i++)assert(!inside(after.getX(i),after.getZ(i)));
+  const fixtures=lights.root.getObjectByName('Airport light fixtures');
+  const matrix=new THREE.Matrix4(),position=new THREE.Vector3();
+  for(let i=0;i<fixtures.count;i++){
+    fixtures.getMatrixAt(i,matrix);
+    position.setFromMatrixPosition(matrix);
+    assert(!inside(position.x,position.z));
+  }
+});
 test('airport illumination is enabled only for Sunrise, Sunset and Night',()=>{
   const lights=createAirportLighting(new THREE.Scene(),AIRPORTS);
   for(const mode of ['original','valley','spring','rose-dawn']){lights.setMode(mode);assert.equal(lights.enabled,false);}

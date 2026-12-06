@@ -1,6 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 import {SCENERY_THUMBNAILS} from './scenery-thumbnails.js';
 import {createAlpineFlowers} from './alpine-flowers.js';
+import {addCessnaReflectionTint} from './paint-finish.js';
 
 export const SCENERY_PRESETS=[
   {id:'original',label:'Overcast',caption:'Overcast',cabinFloor:0x3a3a3a,fog:'#c5ceca',fogDensity:.00029},
@@ -113,11 +114,27 @@ export function createSceneryController(scene,world,renderer,onChange=()=>{}){
   for(const trees of forests)applyLandscapeHaze(trees.material,.3,midgroundHaze,true);
   let current=SCENERY_PRESETS[0],flowers=null;
   const environmentIntensities=new Map();
+  const tintedCessnaMaterials=new WeakSet();
+  const reflectionTint={sky:new THREE.Color(),ground:new THREE.Color()};
   function refreshMaterials(){
+    const tintCessna=['rose-dawn','sunrise','sunset','night'].includes(current.id);
+    for(const [color,value,amount] of [[reflectionTint.sky,current.horizon,.76],[reflectionTint.ground,current.ground,.65]]){
+      color.setRGB(1,1,1);
+      if(tintCessna){
+        const hue=new THREE.Color(value);
+        // Change reflected color without changing the overall brightness of the polished finish.
+        hue.multiplyScalar(1/(.2126*hue.r+.7152*hue.g+.0722*hue.b));
+        color.lerp(hue,amount);
+      }
+    }
     scene.traverse(part=>{for(const material of (Array.isArray(part.material)?part.material:[part.material])){
       if(!material?.envMap)continue;
       if(!environmentIntensities.has(material))environmentIntensities.set(material,material.envMapIntensity);
       material.envMapIntensity=environmentIntensities.get(material)*(current.id==='night'?.14:1);
+      if(material.envMap.userData.cessnaReflection&&!tintedCessnaMaterials.has(material)){
+        addCessnaReflectionTint(material,reflectionTint);
+        tintedCessnaMaterials.add(material);
+      }
     }});
   }
   // This custom sky writes display colors directly, matching the original shader.

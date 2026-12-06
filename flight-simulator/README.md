@@ -16,7 +16,7 @@ The six external-view dials form one horizontal row at the bottom center, with a
 - **Down / Up:** pull/push the elevator. Both elevator halves visibly move together, including elevator trim.
 - **Left / Right:** ailerons; one rises while the other drops. Differential travel uses more up than down deflection. On the ground these keys also steer the nose wheel.
 - **E / R:** left/right rudder, with visible rudder motion. Also steers the nose wheel on the ground. Use rudder to coordinate turns and counter left-turning tendencies at high power.
-- **[ / ]:** nose-down/nose-up elevator trim. RPM and trim are shown beneath the power slider.
+- `[` trims the nose down and `'` trims it up. RPM and trim are shown beneath the power slider.
 - **T / G:** raise/lower flaps through **0, -15, -30, -40 degrees**. The Flaps button cycles the same settings. Inboard flaps are separate from the outboard ailerons.
 - **B or Space:** wheel brakes. Use low power and follow yellow taxi lines to the apron. Wheel brakes do not add aerodynamic drag in flight.
 - **Mouse drag:** orbit above or underneath the aircraft in chase view; look around in pilot view. Scroll changes chase-camera distance. Double-click resets the view; terrain prevents the camera passing underground.
@@ -28,7 +28,7 @@ The six external-view dials form one horizontal row at the bottom center, with a
 
 The cockpit dashboard takes its layout from the supplied Cessna panel reference: charcoal metal, a padded brow, round flight instruments, a central GPS/radio stack, switch rows, engine controls, and twin yokes. Airspeed, attitude, altitude (feet above sea level), heading, vertical speed, turn rate, RPM, power, and flap indicators follow the simulator state; both yokes follow aileron/elevator deflection. The GPS is a simplified local display, radio digits and switches are decorative, and the oil-pressure indication is illustrative. The panel is physical 3D geometry attached to the aircraft, visible in cockpit view; mouse look still works. The duplicate metric/map overlays give way to the dashboard while the throttle slider remains available.
 
-**Spring-centered** is the default in the Flight keys panel. Tap an arrow or E/R for a small correction, or hold it to build more deflection. On release, the control eases back to center while elevator trim stays in effect. The controls move the surfaces, so centering the ailerons leaves the airplane free to keep banking. Press **X** to center the stick and rudder without changing trim. Tap **[ / ]** for a 0.25-degree trim adjustment or hold either key to keep adjusting after a short delay. Throttle and flaps retain their settings and the brakes apply only while held.
+**Spring-centered** is the default in the Flight keys panel. Tap an arrow or E/R for a small correction, or hold it to build more deflection. On release, the control eases back to center while elevator trim stays in effect. The controls move the surfaces, so centering the ailerons leaves the airplane free to keep banking. Press **X** to center the stick and rudder without changing trim. Tap `[` or `'` for a 0.25-degree trim adjustment or hold either key to keep adjusting after a short delay. Throttle and flaps retain their settings and the brakes apply only while held.
 
 Select **Sticky** in the Flight keys panel to keep control positions after release. Use an opposing key to move the control back gradually, or press both opposing keys to center that axis. In this mode, **Up + Down** also clears pitch trim. The control mode applies to arrow keys, E/R, and on-screen flight buttons, and is remembered when local storage is available.
 
@@ -74,9 +74,9 @@ The player's aircraft follows the supplied three-view drawing and silver/red pai
 
 Both airports have runway markings, apron access and parking bays. The valley has clear skies. The timber bridge has separate collision volumes for the deck, railings, and pillars, allowing flight through the open gaps underneath.
 
-Sound turns on when starting a flight unless the user has explicitly chosen mute. The Cessna uses a muffled version of `car-engine.mp3`, with playback speed and pitch following modeled RPM. The jet loops `jet_engine.mp3` at its recorded speed and pitch. `explosion.mp3` plays once per crash. Sound Off stops both effects; pausing stops the engine loop. Synthesized wind remains airspeed-sensitive.
+Sound turns on when starting a flight unless the user has explicitly chosen mute. Both Cessna liveries loop `cessna_flight.mp3`, at the recorded tempo and pitch at 90% throttle once RPM settles. Lower RPM slows and lowers the pitch of the loop, and volume follows throttle. The jet loops `jet_engine.mp3` at its recorded speed and pitch. `explosion.mp3` plays once per crash. Sound Off stops both effects; pausing stops the engine loop. Synthesized wind remains airspeed-sensitive.
 
-`car-engine-muffled.wav` is a local derivative of the original recording: two 600 Hz low-pass stages, a +2 dB shelf at 120 Hz, and gain normalization. Its processing settings are recorded in `assets/sounds/engine-filter.json`. Direct-file playback uses HTML audio so local media is not silenced by Web Audio media-element CORS restrictions.
+Direct-file playback uses HTML audio so local media is not silenced by Web Audio media-element CORS restrictions.
 
 ## Build and checks
 
@@ -98,17 +98,17 @@ Alpine includes yellow, white, and violet wildflower patches grounded on the ter
 
 Distant ridges have darker terrain shading and reduced atmospheric washout in every scenery mode.
 
-The Jet option is a separate swept-wing aircraft based on the supplied blueprint, with a pointed nose, flush canopy, twin recessed side intakes, single fin, and rear exhaust. It has its own swept-wing flight model, twin-jet thrust, afterburner, fuel burn, and weight-dependent handling. Set fuel and payload before moving. The last 12% of the throttle range engages afterburner. Aircraft choice and starting load persist through restart.
+The Jet option is a separate swept-wing aircraft based on the supplied blueprint, with a pointed nose, flush canopy, twin recessed side intakes, single fin, and rear exhaust. It has its own swept-wing flight model, a fixed mass of 5,600 kg, and afterburner. The last 12% of the throttle range engages afterburner. Aircraft choice persists through restart. In the jet, use Jet Flight Dynamics to the right of the light switches to select Cessna, 50/50, or Jet response. The setting persists through restart. The aircraft, instruments, and gear controls stay in jet configuration. In Cessna mode the jet uses twice the Cessna's airspeed scale, and the midpoint blends that faster response with the jet model. With flaps and gear up, the in-flight level-flight tips are 158, 172, and 250 KIAS.
 
 Night scenery adds a blue moonlit sky, cloud cover, darkened fields and reflected light. Aircraft and runway lights remain visible. The jet uses a 2x airborne travel/airspeed boost with Cessna-style aerodynamic response, plus 5x thrust; taxi speed is unboosted. Selecting either Cessna restores normal speed and thrust.
 
 The jet fuselage has a raised, wider spine blending into a sloped windshield and canopy, a swept fin leading edge, shorter landing gear, purple exhaust glow, and a white belly lamp mounted just ahead of the engine with 15 mm clearance.
 
-Jet navigation uses matching green cockpit glass. The indicator below the aircraft selector shows the jet gear position. The gear toggle sits immediately to the right of NAV LIGHTS in both the instrument strip and cockpit. Gear starts retracting automatically 10 seconds after liftoff when the pilot has not set it manually (main wheels fold under the wings and the nose gear folds aft) and extends on low descending approach or ground contact. Deployed tires align with the runway pavement. The purple engine core is recessed inside the nozzle.
+Jet navigation uses matching green cockpit glass. The manual gear switch sits immediately to the right of NAV LIGHTS in the cockpit. Gear starts retracting automatically 10 seconds after liftoff when the pilot has not set it manually (main wheels fold under the wings and the nose gear folds aft) and starts extending automatically when descending below 12 m above ground at 240 KIAS or slower. It is down on ground contact. Deployed tires align with the runway pavement. The purple engine core is recessed inside the nozzle.
 
 Cessna wingtip outlines are square from above, with flat outer end faces and rounding confined to the narrow front leading edge. The jet nose upper profile is straight, and the two oval intakes are recessed so their outer halves remain visible.
 
-Jet horizontal tail fins use the narrowed swept trapezoid outline, with straight outer tips, while retaining their elevator hinges. Jet rotation targets range from 145 to 190 KIAS. Climb at 300 to 350 KIAS or Mach 0.85 at altitude. Cruise near Mach 0.80. For final approach, aim for 155 to 175 KIAS and a green AoA indexer circle near 15.8 units. Gear extension is available at or below 240 KIAS and flap extension at or below 220 KIAS.
+Jet horizontal tail fins use the narrowed swept trapezoid outline, with straight outer tips, while retaining their elevator hinges. The jet rotates at about 161 KIAS. Climb at 300 to 350 KIAS or Mach 0.85 at altitude. Cruise near Mach 0.80. For final approach, aim for 155 to 175 KIAS and a green AoA indexer circle near 15.8 units. Gear extension is available at or below 240 KIAS and flap extension at or below 220 KIAS.
 
 Jet retraction folds the nose gear aft and draws both folded main-gear assemblies inward into the fuselage bays. All tires, hubs, and struts are enclosed and hidden once retraction completes; they return during extension and reset fully down on ground contact.
 

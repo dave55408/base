@@ -12,7 +12,11 @@ test('each aircraft has synchronized wingtip strobes and a half-recessed rear fu
     const a=makeAircraft({livery}),white=a.group.getObjectByName('Steady white tail light'),tail=a.strobes[2].lens;
     assert.equal(a.strobes.length,3);assert.equal(tail.parent,a.group);assert.equal(tail.position.x,0);
     if(livery==='jet')assert(Math.abs(tail.position.z-4.63)<1e-8);
-    else{assert(tail.position.y<white.position.y);assert(Math.abs(white.position.z-tail.position.z-.12)<1e-8);}
+    else{
+      assert(white.position.y<tail.position.y);
+      assert(Math.abs(tail.position.z-white.position.z-.13)<1e-8);
+      assert(tail.position.distanceTo(white.position)>.10,'the two lenses have separate mounts');
+    }
     const hull=a.group.getObjectByName('Tapered fuselage')||a.group.getObjectByName('Jet fuselage');a.group.updateMatrixWorld(true);const hit=new THREE.Raycaster(new THREE.Vector3(0,-5,tail.position.z),new THREE.Vector3(0,1,0)).intersectObject(hull,false)[0];assert(Math.abs(hit.point.y-tail.position.y)<1e-6,'sphere center on underside gives 50% recession');
     assert(a.strobes[0].lens.position.x<0&&a.strobes[1].lens.position.x>0);for(let i=0;i<2;i++){const nav=a.lights.navigation[i].lens.position,strobe=a.strobes[i].lens.position;assert(strobe.y<nav.y);assert.equal(strobe.z,nav.z);assert(Math.abs(Math.abs(strobe.x)-(livery==='jet'?4.7:6.24))<1e-5);}
     a.setStrobes(true);a.updateLights(.01);assert(a.strobes.every(s=>s.glow.visible));a.updateLights(.04);assert(a.strobes.every(s=>!s.glow.visible));a.updateLights(.11);assert(a.strobes.every(s=>s.glow.visible));a.updateLights(.03);assert(a.strobes.every(s=>!s.glow.visible));

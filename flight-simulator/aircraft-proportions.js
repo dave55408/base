@@ -2,17 +2,19 @@ import * as THREE from './vendor/three.module.js';
 
 // Geometry-only reshape measured against the supplied three-view drawing.
 // Original UVs and material assignments are deliberately retained.
+const tailShift=.43;
+export const FIN_HEIGHT_SCALE=.91;
 const stations=[
   [-3.4,-3.4,.49,-.43,.75,-.18],[-3.05,-3.05,.58,-.56,.80,-.35],
-  [-1.85,-2.70,.65,-.63,.83,-.40],[-.95,-1.80,1.22,-.64,1.22,-.40],
+  [-1.85,-2.70,.65,-.63,.802,-.40],[-1.70,-2.55,.67,-.632,.803,-.40],[-.95,-1.80,1.22,-.64,1.22,-.40],
   [.2,-.65,1.22,-.61125,1.205625,-.3928125],
   [.65,-.20,1.22,-.60,1.20,-.39],[1.4,.55,.63,-.44,1.12,-.32],
-  [3.8,3.62,.20,-.10,.84,.08],
+  [3.8,3.68+tailShift,.20,-.10,.84,.08],
   // End the fixed tailcone ahead of the moving rudder, below the stabilizer.
-  [4.10,3.84,.172,-.074,.83,.23]
+  [4.10,3.887+tailShift,.172,-.074,.83,.23]
 ];
 // A single rising keel line runs from behind the main gear to the tailcone.
-for(const station of stations)if(station[0]>=.2)station[5]=-.3928125+(station[1]+.65)/5.25*(.35+.3928125);
+for(const station of stations)if(station[0]>=.2)station[5]=-.3928125+(station[1]+.65)/(5.25*(4.49+tailShift)/4.49)*(.35+.3928125);
 export function bodyPoint([x,y,z]){
   let i=stations.findIndex((s,i)=>i<stations.length-1&&z<=stations[i+1][0]);
   if(i<0)i=stations.length-2;
@@ -24,10 +26,13 @@ export function bodyPoint([x,y,z]){
 export const NOSE_CENTER_HEIGHT=(-.51+bodyPoint([0,.035,-3.4])[1])/2;
 const noseZero=bodyPoint([0,0,-3.4])[1],noseScale=bodyPoint([0,1,-3.4])[1]-noseZero;
 export const INLET_SOURCE_CENTER=(NOSE_CENTER_HEIGHT-noseZero)/noseScale;
+export const CESSNA_PROPELLER_Z=-3.52;
+export const CESSNA_PROPELLER_SCALE=.75;
 
-export const wingPoint=([x,y,z])=>[x,y-1.12,-1.98+(z+.95)*1.12];
-export const stabilizerPoint=([x,y,z])=>[x*.92,y-.48,3.05+(z-3.22)*.92];
-export const finPoint=([x,y,z])=>[x*.9,-.48+(y-.15)*.96,2.94+(z-3.05)*.85];
+export const CESSNA_WING_CHORD_SCALE=1.12;
+export const wingPoint=([x,y,z])=>[x,y-1.12,-1.98+(z+.95)*CESSNA_WING_CHORD_SCALE];
+export const stabilizerPoint=([x,y,z])=>[x*.975,y-.48,3.05+(z-3.22)*.92+tailShift+.03];
+export const finPoint=([x,y,z])=>[x*.9,-.48+(y-.15)*FIN_HEIGHT_SCALE,2.94+(z-3.05)*.85+tailShift];
 
 export function applyReferenceProportions(aircraft){
   const {group,propeller,flaps,ailerons,elevators,rudder,wheels}=aircraft;
@@ -36,11 +41,11 @@ export function applyReferenceProportions(aircraft){
   group.updateMatrixWorld(true);
   function contains(roots,part){for(let p=part;p&&p!==group;p=p.parent)if(roots.has(p))return true;return false;}
   function around(center,target,scale){return point=>point.map((v,i)=>target[i]+(v-center[i])*scale[i]);}
-  function rodMapper(ends){
-    const [a,b]=ends.map(v=>new THREE.Vector3(...v));let aa,bb;
-    if(ends[0][1]===-.46){aa=bodyPoint(ends[0]);bb=wingPoint(ends[1]);bb[2]=ends[1][2]<0?-.58:-.49;}
-    else{aa=bodyPoint(ends[0]);bb=[ends[1][0],ends[1][0]===0?-1.78:-1.73,ends[1][0]===0?-2.87:-1.03];}
-    aa=new THREE.Vector3(...aa);bb=new THREE.Vector3(...bb);
+  function rodMapper(ends,wingStrut){
+    const [a,b]=ends.map(v=>new THREE.Vector3(...v));
+    const aa=new THREE.Vector3(...bodyPoint(ends[0]));
+    const bb=wingStrut?new THREE.Vector3(...wingPoint(ends[1]))
+      :new THREE.Vector3(b.x,b.x===0?-1.78:-1.73,b.x===0?-2.87:-1.03);
     const oldDirection=b.clone().sub(a),newDirection=bb.clone().sub(aa),ratio=newDirection.length()/oldDirection.length();
     oldDirection.normalize();newDirection.normalize();const rotation=new THREE.Quaternion().setFromUnitVectors(oldDirection,newDirection);
     const oldMiddle=a.clone().add(b).multiplyScalar(.5),newMiddle=aa.clone().add(bb).multiplyScalar(.5);
@@ -49,11 +54,14 @@ export function applyReferenceProportions(aircraft){
   group.traverse(part=>{
     if(part===group)return;
     const center=new THREE.Vector3().setFromMatrixPosition(part.matrixWorld).toArray();let map=bodyPoint;
-    if(contains(new Set([propeller]),part))map=around([0,.02,-3.52],[0,NOSE_CENTER_HEIGHT,-3.52],[.75,.75,.75]);
-    else if(part.userData.rodEnds&&[-.46,-.48].includes(part.userData.rodEnds[0][1]))map=rodMapper(part.userData.rodEnds);
+    if(contains(new Set([propeller]),part)){
+      const z=CESSNA_PROPELLER_Z,scale=CESSNA_PROPELLER_SCALE;
+      map=around([0,.02,z],[0,NOSE_CENTER_HEIGHT,z],[scale,scale,scale]);
+    }
+    else if(part.userData.rodEnds)map=rodMapper(part.userData.rodEnds,part.userData.wingStrut);
     else if(contains(wingRoots,part)||['Tapered high wing','Left red wingtip','Right red wingtip','Wingtip light'].includes(part.name))map=wingPoint;
     else if(contains(tailRoots,part)||part.name==='Horizontal stabilizer')map=stabilizerPoint;
-    else if(contains(new Set([rudder]),part)||['Swept vertical tail','Red vertical tail tip','Rudder hinge seam'].includes(part.name))map=finPoint;
+    else if(contains(new Set([rudder]),part)||['Swept vertical tail','Red vertical tail tip'].includes(part.name))map=finPoint;
     else if(wheels.includes(part)||part.name==='Wheel hub')map=around(center,[center[0],center[2]<0?-1.85:-1.80,center[2]<0?-2.87:-1.03],[.60,.53,.53]);
     else if(/wheel fairing/i.test(part.name))map=around(center,[center[0],center[2]<0?-1.76:-1.69,center[2]<0?-2.87:-1.03],[.60,.60,.60]);
     else if(part.name==='Metal panel seams')map=p=>Math.abs(p[0])>.75&&p[1]>1.25?wingPoint(p):p[2]>3.6&&p[1]>.3?finPoint(p):bodyPoint(p);
@@ -74,31 +82,60 @@ export function applyReferenceProportions(aircraft){
     }
     positions.needsUpdate=true;
     if(part.isMesh)part.geometry.computeVertexNormals();
+    if(part.geometry.userData.windshieldGrid){
+      // Sample wider tangents so the wraparound glass reflects as one continuous pane.
+      const {rows,columns}=part.geometry.userData.windshieldGrid,stride=columns+1;
+      const normals=part.geometry.attributes.normal;
+      const across=new THREE.Vector3(),up=new THREE.Vector3(),sample=new THREE.Vector3();
+      for(let row=0;row<=rows;row++)for(let col=0;col<=columns;col++){
+        across.fromBufferAttribute(positions,row*stride+Math.min(columns,col+3))
+          .sub(sample.fromBufferAttribute(positions,row*stride+Math.max(0,col-3)));
+        up.fromBufferAttribute(positions,Math.min(rows,row+3)*stride+col)
+          .sub(sample.fromBufferAttribute(positions,Math.max(0,row-3)*stride+col));
+        up.cross(across).normalize();
+        normals.setXYZ(row*stride+col,up.x,up.y,up.z);
+      }
+    }
+    if(part.userData.windowBezel){
+      // The tube duplicates vertices at its seams. Rejoin their normals after reshaping the fuselage.
+      const {tubularSegments,radialSegments}=part.geometry.parameters;
+      const normals=part.geometry.attributes.normal,stride=radialSegments+1;
+      const average=new THREE.Vector3(),neighbor=new THREE.Vector3();
+      function join(a,b){
+        average.fromBufferAttribute(normals,a).add(neighbor.fromBufferAttribute(normals,b)).normalize();
+        normals.setXYZ(a,average.x,average.y,average.z);normals.setXYZ(b,average.x,average.y,average.z);
+      }
+      for(let row=0;row<=tubularSegments;row++)join(row*stride,row*stride+radialSegments);
+      for(let col=0;col<=radialSegments;col++)join(col,tubularSegments*stride+col);
+    }
     part.geometry.computeBoundingBox();part.geometry.computeBoundingSphere();
   }
+  function smoothRoofEdges(geometry){
+    const normals=geometry.attributes.normal,normal=new THREE.Vector3(),side=new THREE.Vector3();
+    for(const [a,b] of geometry.userData.roofNormalPairs){
+      normal.fromBufferAttribute(normals,a).add(side.fromBufferAttribute(normals,b)).normalize();
+      normals.setXYZ(a,normal.x,normal.y,normal.z);normals.setXYZ(b,normal.x,normal.y,normal.z);
+    }
+  }
+  smoothRoofEdges(fuselage.geometry);
   // Fit painted skins to the final hull, rather than offsetting before its warp.
   // This keeps the paint outside every nose facet and avoids gray breakthrough.
   group.updateMatrixWorld(true);
   const hullPositions=fuselage.geometry.attributes.position,hullNormals=fuselage.geometry.attributes.normal;
   group.traverse(part=>{
-    const hood=part.name==='Red painted hood',stripe=part.name==='Swept red side stripe',inset=part.name==='Metal inset in side stripe';
-    if(!hood&&!stripe&&!inset)return;
-    const positions=part.geometry.attributes.position,inverse=part.matrixWorld.clone().invert(),point=new THREE.Vector3(),normal=new THREE.Vector3();
+    if(part.name!=='Red painted hood')return;
+    const positions=part.geometry.attributes.position;
+    const inverse=part.matrixWorld.clone().invert(),point=new THREE.Vector3(),normal=new THREE.Vector3();
     for(let i=0;i<positions.count;i++){
-      if(hood){
-        point.fromBufferAttribute(hullPositions,i).applyMatrix4(fuselage.matrixWorld);
-        normal.fromBufferAttribute(hullNormals,i).transformDirection(fuselage.matrixWorld);
-        point.addScaledVector(normal,.003);
-      }else{
-        point.fromBufferAttribute(positions,i).applyMatrix4(part.matrixWorld);
-        const side=Math.sign(point.x)||1,ray=new THREE.Raycaster(new THREE.Vector3(side*3,point.y,point.z),new THREE.Vector3(-side,0,0)),hit=ray.intersectObject(fuselage,false)[0];
-        if(!hit)throw new Error('Paint no longer fits the finished fuselage');
-        normal.copy(hit.face.normal).transformDirection(fuselage.matrixWorld);
-        point.copy(hit.point).addScaledVector(normal,inset?.008:.002);
-      }
+      point.fromBufferAttribute(hullPositions,i).applyMatrix4(fuselage.matrixWorld);
+      normal.fromBufferAttribute(hullNormals,i).transformDirection(fuselage.matrixWorld);
+      point.addScaledVector(normal,.003);
       point.applyMatrix4(inverse);positions.setXYZ(i,point.x,point.y,point.z);
     }
-    positions.needsUpdate=true;part.geometry.computeVertexNormals();part.geometry.computeBoundingBox();part.geometry.computeBoundingSphere();
+    positions.needsUpdate=true;
+    part.geometry.computeVertexNormals();
+    smoothRoofEdges(part.geometry);
+    part.geometry.computeBoundingBox();part.geometry.computeBoundingSphere();
   });
   const hingeA=new THREE.Vector3(...finPoint(sourceHinge.toArray())),hingeB=new THREE.Vector3(...finPoint(sourceHinge.clone().add(sourceAxis).toArray()));
   aircraft.rudderAxis.copy(hingeB.sub(hingeA).normalize());

@@ -80,7 +80,7 @@ export function makeCockpitPanel(){
   rect(b,1049,327,216,45,'#1d2426');for(let i=0;i<5;i++)rect(b,1065+i*39,338,18,24,'#e8e6da',1);
   for(let i=0;i<13;i++){const x=76+i*40;rect(b,x,574,19,23,i<3?'#cbc9b8':'#a8adac',2);text(b,['BAT','ALT','AV','LND','TAX','NAV','BCN','STR','PIT','CAB','FAN','PMP','AUX'][i],x+9,612,9);}
   for(let i=0;i<7;i++){b.strokeStyle='#959b99';b.lineWidth=2;b.beginPath();b.arc(160+i*63,654,7,0,Math.PI*2);b.stroke();}
-  text(b,'CESSNA 150',312,100,20,'#c9cfcb');text(b,'THROTTLE     CARB HEAT     MIXTURE',827,625,12);text(b,'FLIGHT INSTRUMENTS',310,507,11,'#abb4b3');
+  text(b,'THROTTLE     CARB HEAT     MIXTURE',827,625,12);text(b,'FLIGHT INSTRUMENTS',310,507,11,'#abb4b3');
   for(const [x,y] of [[58,120],[580,120],[58,510],[580,510],[1070,120],[1520,120],[1070,530],[1520,530]])screw(b,x,y);
   let nightMode=false,last=-Infinity,lighting={runway:false,landing:false,strobes:false,navigation:true,landingAvailable:true};
   const lightSwitches=[{key:'runway',label:'RUNWAY'},{key:'landing',label:'LANDING'},{key:'strobes',label:'STROBES'},{key:'navigation',label:'NAV LIGHTS'}];
@@ -108,7 +108,7 @@ export function makeCockpitPanel(){
     if(jet){
       const readings=jetInstrumentReadings(state);
       const labels=[[readings.speed],[readings.mach],[readings.indexer,readings.onSpeed?'#90eaa8':'#f4c477'],[readings.aoa],
-        [readings.load],[readings.fuel],[readings.afterburner?'AFTERBURNER':'','#f0aeff']].filter(([label])=>label);
+        [readings.load],[readings.afterburner?'AFTERBURNER':'','#f0aeff']].filter(([label])=>label);
       c.font='14px Arial';
       const gap=9,widths=labels.map(([label])=>c.measureText(label).width);
       const width=widths.reduce((sum,value)=>sum+value,0)+gap*(labels.length-1);

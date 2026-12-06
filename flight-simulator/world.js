@@ -1,18 +1,19 @@
 import * as THREE from './vendor/three.module.js';
 import {HULL_PATTERN} from './hull-pattern.js';
-import {REAR_WINDOW_PROFILE} from './rear-window-shape.js';
+import {FRONT_SIDE_WINDOW_PROFILE,REAR_WINDOW_PROFILE,WINDSHIELD_SILL,WINDSHIELD_COLUMNS,windshieldHeader,windshieldSillZ,windshieldSillHeight} from './rear-window-shape.js';
 import {makeJetAircraft} from './jet-aircraft.js';
-import {roundedWingGeometry} from './rounded-wing.js';
+import {cessnaWingGeometry,cessnaControlGeometry,controlRibGeometry,horizontalTailGeometry,verticalTailGeometry,CESSNA_CONTROL_SECTION} from './rounded-wing.js';
 import {createAirportLighting} from './airport-lighting.js';
 import {createHouseLights} from './house-lights.js';
 import {createHangarLighting} from './hangar-lights.js';
+import {HANGAR_SIDE_WALL_TEXTURE,HANGAR_BACK_WALL_TEXTURE} from './hangar-wall-texture.js';
 import {addAircraftLights} from './aircraft-lights.js';
 import {addCessnaLandingLights} from './landing-lights.js';
-import {addRudderDetails} from './rudder-details.js';
-import {applyPaintFinish} from './paint-finish.js';
-import {addRecessedIntakes} from './nose-intakes.js';
-import {addReferenceSideStripe,addRedCowling} from './side-stripe.js';
-import {applyReferenceProportions} from './aircraft-proportions.js';
+import {addRudderDetails,CONTROL_RIB_OPACITY} from './rudder-details.js';
+import {applyPaintFinish,createCessnaReflection} from './paint-finish.js';
+import {addRecessedIntakes,roundCowling,SPINNER_RING_COLOR} from './nose-intakes.js';
+import {addRedCowling} from './side-stripe.js';
+import {applyReferenceProportions,bodyPoint,CESSNA_PROPELLER_SCALE,CESSNA_PROPELLER_Z,FIN_HEIGHT_SCALE,wingPoint} from './aircraft-proportions.js';
 import {AIRPORT,SECOND_AIRPORT,AIRPORTS,LANDING_SITES,AIRPORT_APRONS,SOUTH_STRIP,SOUTH_SETTLEMENT,GROUND_CLEARANCE,terrainHeight,riverX,riverWidth} from './flight.js';
 
 export function randomGenerator(seed){return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};}
@@ -25,46 +26,67 @@ export function makeAircraft({livery='classic'}={}){
   const polished=livery==='silver-red';
   let reflection=null,roughnessTexture=null,bumpTexture=null;
   if(polished&&typeof document!=='undefined'){
-    // A local sky/ground reflection gives the polished metal a readable finish without external assets.
-    const canvas=document.createElement('canvas');canvas.width=512;canvas.height=256;const c=canvas.getContext('2d'),gradient=c.createLinearGradient(0,0,0,256);
-    for(const [stop,color] of [[0,'#e9f0f2'],[.3,'#91b7c8'],[.48,'#d9e7ec'],[.5,'#f3f6ef'],[.53,'#575f5c'],[.75,'#8f8877'],[1,'#c9c3b3']])gradient.addColorStop(stop,color);
-    c.fillStyle=gradient;c.fillRect(0,0,512,256);c.fillStyle='#ffffff2b';c.fillRect(35,12,22,180);c.fillRect(290,5,42,165);
-    reflection=new THREE.CanvasTexture(canvas);reflection.mapping=THREE.EquirectangularReflectionMapping;reflection.colorSpace=THREE.SRGBColorSpace;
+    reflection=createCessnaReflection();
     const grain=document.createElement('canvas');grain.width=256;grain.height=256;const gc=grain.getContext('2d'),image=gc.createImageData(256,256),noise=randomGenerator(8721);
     for(let y=0;y<256;y++)for(let x=0;x<256;x++){const i=(y*256+x)*4,value=220+Math.round((noise()-.5)*18+Math.sin(y*.24)*5);image.data[i]=image.data[i+1]=image.data[i+2]=value;image.data[i+3]=255;}
     gc.putImageData(image,0,0);roughnessTexture=new THREE.CanvasTexture(grain);roughnessTexture.wrapS=roughnessTexture.wrapT=THREE.RepeatWrapping;roughnessTexture.repeat.set(5,2);roughnessTexture.anisotropy=4;
     bumpTexture=roughnessTexture.clone();bumpTexture.needsUpdate=true;
   }
-  const metal={metalness:.87,roughness:.29,roughnessMap:roughnessTexture,bumpMap:bumpTexture,bumpScale:.0007,envMap:reflection,envMapIntensity:1.05};
+  const metal={metalness:.82,roughness:.19,roughnessMap:roughnessTexture,bumpMap:bumpTexture,bumpScale:.00055,envMap:reflection,envMapIntensity:2.05};
   const group=new THREE.Group(),cream=polished?standard(0xcbd0d4,metal):standard(0xf0dfb8),teal=standard(polished?0xbd1825:0x235d59,polished?{roughness:.3,metalness:.25,envMap:reflection}:{}),gold=standard(polished?0xcf1e29:0xdf8747),dark=standard(0x262b2a),glass=standard(0x123c2b,{metalness:.25,roughness:.1,envMap:reflection,envMapIntensity:.75,side:THREE.DoubleSide});
-  const panelSeam=polished?standard(0x707b80,{metalness:.5,roughness:.4,envMap:reflection}):cream;
+  const controlRib=polished?standard(0x707b80,{roughness:.7,transparent:true,opacity:CONTROL_RIB_OPACITY,depthWrite:false}):null;
   group.userData.livery=livery;
   group.name='Strut-braced high-wing tourer';
   function panel(parent,points,material){
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(points.flat(),3));
     const indices=[];for(let i=1;i<points.length-1;i++)indices.push(0,i,i+1);g.setIndex(indices);g.computeVertexNormals();return mesh(parent,g,material);
   }
-  function horizontal(parent,points,thickness,material,y){
-    const shape=new THREE.Shape();points.forEach(([x,z],i)=>i?shape.lineTo(x,-z):shape.moveTo(x,-z));shape.closePath();
-    const g=new THREE.ExtrudeGeometry(shape,{depth:thickness,bevelEnabled:false});g.rotateX(-Math.PI/2);return mesh(parent,g,material,0,y,0);
-  }
-  function fin(points,material,parent=group){
-    const shape=new THREE.Shape();points.forEach(([z,y],i)=>i?shape.lineTo(-z,y):shape.moveTo(-z,y));shape.closePath();
-    const g=new THREE.ExtrudeGeometry(shape,{depth:.13,bevelEnabled:false});g.rotateY(Math.PI/2);g.translate(-.065,0,0);return mesh(parent,g,material);
-  }
   function rod(parent,a,b,r,material){
     const from=new THREE.Vector3(...a),to=new THREE.Vector3(...b),delta=to.clone().sub(from);
     const m=mesh(parent,new THREE.CylinderGeometry(r,r,delta.length(),8),material);m.position.copy(from.add(to).multiplyScalar(.5));m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());m.userData.rodEnds=[a,b];return m;
   }
   // Octagonal cross-sections give the cabin flat sides and the tail a long, clean taper.
-  const sections=[[-3.4,.47,.49,-.43],[-3.05,.61,.58,-.56],[-1.85,.73,.65,-.63],[-.95,.73,1.22,-.64],[.2,.715625,1.22,-.61125],[.65,.71,1.22,-.6],[1.4,.53,.63,-.44],[3.8,.17,.2,-.1],[4.10,.136,.172,-.074]];
+  const cabinRear=[.65,.71,1.22,-.60],tailplaneRootZ=3.38,tailplaneRootWidth=.19;
+  const aftTailcone=[3.8,.15,.20,-.10];
+  // Interpolate width in finished coordinates so the plan taper is straight across the cabin break.
+  const [cabinZ,shoulderZ,tailZ]=[cabinRear[0],1.4,tailplaneRootZ].map(z=>bodyPoint([0,0,z])[2]);
+  const shoulderWidth=THREE.MathUtils.lerp(cabinRear[1],tailplaneRootWidth,(shoulderZ-cabinZ)/(tailZ-cabinZ));
+  const tailSection=(tailplaneRootZ-1.4)/(aftTailcone[0]-1.4);
+  const sections=[
+    [-3.4,.47,.49,-.43],[-3.05,.610,.58,-.56],[-1.85,.689,.65,-.63],[-1.70,.705,.67,-.632],
+    [-.95,.73,1.22,-.64],[.2,.715625,1.22,-.61125],cabinRear,[1.4,shoulderWidth,.63,-.44],
+    [tailplaneRootZ,tailplaneRootWidth,THREE.MathUtils.lerp(.63,aftTailcone[2],tailSection),THREE.MathUtils.lerp(-.44,aftTailcone[3],tailSection)],
+    aftTailcone,[4.10,.136,.172,-.074],
+  ];
+  const cabinRoofRatio=z=>z>=-.95&&z<=.20?.90:z===.65?.85:.77;
   const vertices=[],indices=[],bodyUV=[];
   // Duplicate the UV seam so the final face wraps to V=1 instead of stretching back to V=0.
   for(const [z,w,top,bottom] of sections){
-    const bevel=(top-bottom)*.18,ring=[[w*.77,top],[-w*.77,top],[-w,top-bevel],[-w,bottom+bevel],[-w*.7,bottom],[w*.7,bottom],[w,bottom+bevel],[w,top-bevel]];
-    for(let i=0;i<=8;i++){const [x,y]=ring[i%8];vertices.push(x,y,z);bodyUV.push((z+3.4)/7.95,i/8);}
+    const bevel=(top-bottom)*.18,roofWidth=w*cabinRoofRatio(z),ring=[[roofWidth,top],[-roofWidth,top],[-w,top-bevel],[-w,bottom+bevel],[-w*.7,bottom],[w*.7,bottom],[w,bottom+bevel],[w,top-bevel]];
+    for(let i=0;i<=8;i++){
+      const [x,y]=ring[i%8];
+      let v=i/8;
+      if(polished){
+        // Project rivet rows by finished height so they stay level through the tapered rings.
+        const height=(bodyPoint([x,y,z])[1]+.78)/9;
+        v=x<0?.3125-height:.8125+height-(i===0?1:0);
+      }
+      vertices.push(x,y,z);bodyUV.push((z+3.4)/7.95,v);
+    }
   }
-  for(let ring=0;ring<sections.length-1;ring++)for(let p=0;p<8;p++){const a=ring*9+p,b=a+1,c=a+9,d=b+9;indices.push(a,b,c,b,d,c);}
+  // The crown uses lateral position, independently of height and section width.
+  const roofStart=vertices.length/3,roofNormalPairs=[];
+  if(polished)for(let ring=0;ring<sections.length;ring++)for(let edge=0;edge<2;edge++){
+    const original=ring*9+edge,[x,y,z]=vertices.slice(original*3,original*3+3);
+    const [finishedX,,finishedZ]=bodyPoint([x,y,z]);
+    roofNormalPairs.push([vertices.length/3,ring*9+(edge===0?8:1)]);
+    vertices.push(x,y,z);bodyUV.push((finishedZ+3.4)/7.95,.0625-finishedX/9);
+  }
+  for(let ring=0;ring<sections.length-1;ring++)for(let p=0;p<8;p++){
+    const roof=polished&&p===0;
+    const a=roof?roofStart+ring*2:ring*9+p,c=a+(roof?2:9);
+    indices.push(a,a+1,c,a+1,c+1,c);
+  }
   // Separate, planar cap UVs keep the image readable across the nose and tail ends.
   for(const ring of [0,sections.length-1]){
     const offset=vertices.length/3;
@@ -72,11 +94,13 @@ export function makeAircraft({livery='classic'}={}){
     for(let i=1;i<7;i++)indices.push(offset,offset+(ring===0?i+1:i),offset+(ring===0?i:i+1));
   }
   const fuselageGeometry=new THREE.BufferGeometry();fuselageGeometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));fuselageGeometry.setIndex(indices);fuselageGeometry.setAttribute('uv',new THREE.Float32BufferAttribute(bodyUV,2));fuselageGeometry.computeVertexNormals();
+  fuselageGeometry.userData.roofNormalPairs=roofNormalPairs;
   const normals=fuselageGeometry.attributes.normal;
   for(let ring=0;ring<sections.length;ring++){
     const a=ring*9,b=a+8,n=new THREE.Vector3().fromBufferAttribute(normals,a).add(new THREE.Vector3().fromBufferAttribute(normals,b)).normalize();
     normals.setXYZ(a,n.x,n.y,n.z);normals.setXYZ(b,n.x,n.y,n.z);
   }
+  roundCowling(fuselageGeometry,sections[0],sections[1],polished);
   const hullMaterial=cream.clone();
   if(polished){
     const texture=new THREE.Texture();texture.name='Supplied repeating riveted hull image';
@@ -90,17 +114,15 @@ export function makeAircraft({livery='classic'}={}){
         context.globalAlpha=.7;context.drawImage(image,0,0);texture.image=canvas;texture.needsUpdate=true;
       };image.src=HULL_PATTERN;
     }
-    hullMaterial.map=texture;hullMaterial.color.set(0xffffff);hullMaterial.roughness=.55;hullMaterial.envMapIntensity=.55;
+    hullMaterial.map=texture;hullMaterial.color.set(0xffffff);
   }
   const fuselage=mesh(group,fuselageGeometry,hullMaterial);fuselage.name='Tapered fuselage';
-  // Sweep the reference red band along the polished fuselage; preserve the parked aircraft's classic livery.
+  // Keep track of the classic paint strips when fitting the door seam.
+  const classicStripes=[];
   if(!polished)for(const side of [-1,1])for(const [material,offset,height] of [[teal,0,.12],[gold,.11,.025]]){
     const points=[],stripIndices=[];sections.forEach(([z,w],i)=>{const center=polished?(z<1.4?.26:.07):(z<1.4?-.12:.02),scale=polished?Math.max(.1,w/.73):1-i/sections.length*.65;points.push(side*(w+.009),center+(polished?offset*scale:offset)-height*scale,z,side*(w+.009),center+(polished?offset*scale:offset)+height*scale,z);if(i<sections.length-1){const p=i*2;stripIndices.push(p,p+1,p+2,p+1,p+3,p+2);}});
-    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));g.setIndex(stripIndices);g.computeVertexNormals();const m=material.clone();m.side=THREE.DoubleSide;mesh(group,g,m);
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));g.setIndex(stripIndices);g.computeVertexNormals();const m=material.clone();m.side=THREE.DoubleSide;classicStripes.push(mesh(group,g,m));
   }
-  if(polished)addReferenceSideStripe(group,fuselage,teal,hullMaterial);
-  // Angular windscreen, cabin windows, and door seams replace the bubble canopy.
-  const seam=standard(0x486d62,{transparent:true,opacity:.65,depthWrite:false,side:THREE.DoubleSide});
   function addSeam(name,points,width,material,paired=false){
     const vertices=[],indices=[],offset=new THREE.Vector3(),normal=new THREE.Vector3();
     for(let i=0;i<points.length-1;i+=paired?2:1){
@@ -123,38 +145,78 @@ export function makeAircraft({livery='classic'}={}){
     const index=Math.max(0,sections.findIndex((section,i)=>i<sections.length-1&&z>=section[0]&&z<=sections[i+1][0]));
     const a=sections[index],b=sections[index+1],t=(z-a[0])/(b[0]-a[0]);
     const w=a[1]+(b[1]-a[1])*t,top=a[2]+(b[2]-a[2])*t,bottom=a[3]+(b[3]-a[3])*t,bevel=(top-bottom)*.18;
-    const width=y>top-bevel?w*(.77+.23*(top-y)/bevel):y<bottom+bevel?w*(.7+.3*(y-bottom)/bevel):w;
+    const roofWidth=THREE.MathUtils.lerp(a[1]*cabinRoofRatio(a[0]),b[1]*cabinRoofRatio(b[0]),t);
+    const width=y>top-bevel?THREE.MathUtils.lerp(roofWidth,w,(top-y)/bevel):y<bottom+bevel?w*(.7+.3*(y-bottom)/bevel):w;
     return [side*(width+.012),y,z];
   }
   // Fit the glazing to the actual faceted skin so it cannot disappear inside the cabin.
   fuselage.updateMatrixWorld(true);
   const windowGlass=glass.clone();windowGlass.color.set(0x123c2b);windowGlass.emissive.set(0x051a0e);windowGlass.emissiveIntensity=.15;
+  const windowGlassInset=.008;
   const windowFrame=standard(0xb8bfbd,{metalness:.7,roughness:.4,envMap:reflection});
   const surroundMaterial=hullMaterial.clone();surroundMaterial.name='Fitted window surround';surroundMaterial.side=THREE.DoubleSide;surroundMaterial.polygonOffset=true;surroundMaterial.polygonOffsetFactor=-1;surroundMaterial.polygonOffsetUnits=-1;
-  function windowBezel(border,name){
+  function skinAt(point,normal){
+    const origin=point.clone().addScaledVector(normal,3);
+    return new THREE.Raycaster(origin,normal.clone().negate()).intersectObject(fuselage,false)[0];
+  }
+  function windowBezel(border,name,projectionNormals,paintSill=false){
     // A narrow flanged skin joins the raised bezel to the actual fuselage.
-    const rim=border.slice(0,-1).map(p=>new THREE.Vector3(...p)),front=name==='Continuous front windshield',center=new THREE.Vector3();
-    for(const point of rim)center.add(point);center.multiplyScalar(1/rim.length);
-    const vertices=[],uv=[],indices=[];
-    function skinAt(point){
-      const sign=Math.sign(point.x)||1,origin=front?new THREE.Vector3(point.x,3,point.z):new THREE.Vector3(sign*3,point.y,point.z),direction=front?new THREE.Vector3(0,-1,0):new THREE.Vector3(-sign,0,0);
-      return new THREE.Raycaster(origin,direction).intersectObject(fuselage,false)[0];
+    const corners=border.slice(0,-1).map(p=>new THREE.Vector3(...p)),center=new THREE.Vector3();
+    for(const point of corners)center.add(point);center.multiplyScalar(1/corners.length);
+    const rim=[],normals=[];
+    let sillIndexCount=0;
+    const normalAt=i=>projectionNormals?.[i]??new THREE.Vector3(Math.sign(corners[i].x),0,0);
+    for(let i=0;i<corners.length;i++){
+      const next=(i+1)%corners.length,a=corners[i],b=corners[next];
+      const steps=Math.max(1,Math.ceil(a.distanceTo(b)/.014));
+      const normal=normalAt(i),nextNormal=normalAt(next);
+      for(let step=0;step<steps;step++){
+        const t=step/steps;
+        rim.push(a.clone().lerp(b,t));normals.push(normal.clone().lerp(nextNormal,t).normalize());
+      }
+      if(paintSill&&i<WINDSHIELD_COLUMNS)sillIndexCount=rim.length*6;
     }
+    const vertices=[],uv=[],indices=[];
     for(let i=0;i<rim.length;i++){
-      const p=rim[i],normal=front?new THREE.Vector3(0,1,0):new THREE.Vector3(Math.sign(p.x),0,0),tangent=rim[(i+1)%rim.length].clone().sub(rim[(i+rim.length-1)%rim.length]).normalize();
+      const p=rim[i],normal=normals[i];
+      const tangent=rim[(i+1)%rim.length].clone().sub(rim[(i+rim.length-1)%rim.length]).normalize();
       const outward=new THREE.Vector3().crossVectors(tangent,normal).normalize();if(outward.dot(p.clone().sub(center))<0)outward.negate();
-      const inner=p.clone().addScaledVector(outward,.010),outer=p.clone().addScaledVector(outward,.028),innerHit=skinAt(p),outerHit=skinAt(outer);
-      if(outerHit)outer.copy(outerHit.point).addScaledVector(normal,.0008);
-      else outer.addScaledVector(normal,front?-.025:-.017);
+      const inner=p.clone().addScaledVector(outward,.010),outer=p.clone().addScaledVector(outward,.028),innerHit=skinAt(p,normal),outerHit=skinAt(outer,normal);
+      if(outerHit)outer.copy(outerHit.point).addScaledVector(normal,.0025);
+      else outer.addScaledVector(normal,-.017);
       vertices.push(...inner.toArray(),...outer.toArray());
       uv.push(innerHit?.uv?.x??0,innerHit?.uv?.y??0,outerHit?.uv?.x??0,outerHit?.uv?.y??0);
       const a=i*2,b=((i+1)%rim.length)*2;indices.push(a,a+1,b,a+1,b+1,b);
     }
-    const surroundGeometry=new THREE.BufferGeometry();surroundGeometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));surroundGeometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));surroundGeometry.setIndex(indices);surroundGeometry.computeVertexNormals();
+    const surroundGeometry=new THREE.BufferGeometry();surroundGeometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));surroundGeometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    if(sillIndexCount){
+      const sillGeometry=surroundGeometry.clone();
+      sillGeometry.setIndex(indices.slice(0,sillIndexCount));sillGeometry.computeVertexNormals();
+      const sillMaterial=teal.clone();
+      sillMaterial.side=THREE.DoubleSide;
+      const sill=mesh(group,sillGeometry,sillMaterial);sill.name='Painted windshield sill';
+      sill.userData.fittedPaintUV=true;sill.userData.noShadow=true;
+    }
+    surroundGeometry.setIndex(indices.slice(sillIndexCount));surroundGeometry.computeVertexNormals();
     const surround=mesh(group,surroundGeometry,surroundMaterial);surround.name=name+' fitted surround';surround.userData.windowSurround=true;surround.userData.noShadow=true;
+    // Fillet the joints within the bezel radius so the frame still covers the glass perimeter.
+    const fillets=corners.map((point,i)=>{
+      const before=corners[(i+corners.length-1)%corners.length],after=corners[(i+1)%corners.length];
+      const inLength=point.distanceTo(before),outLength=point.distanceTo(after);
+      const radius=Math.min(.009,inLength*.3,outLength*.3);
+      const entry=point.clone().lerp(before,inLength>0?radius/inLength:0);
+      const exit=point.clone().lerp(after,outLength>0?radius/outLength:0);
+      return {entry,point,exit};
+    });
     const path=new THREE.CurvePath();
-    for(let i=0;i<border.length-1;i++)path.add(new THREE.LineCurve3(new THREE.Vector3(...border[i]),new THREE.Vector3(...border[i+1])));
-    const frame=mesh(group,new THREE.TubeGeometry(path,Math.max(120,border.length*2),.013,8,true),windowFrame);
+    let previous=fillets.at(-1).exit;
+    for(const {entry,point,exit} of fillets){
+      if(previous.distanceToSquared(entry)>1e-12)path.add(new THREE.LineCurve3(previous,entry));
+      if(entry.distanceToSquared(exit)>1e-12)path.add(new THREE.QuadraticBezierCurve3(entry,point,exit));
+      previous=exit;
+    }
+    const segments=Math.max(160,Math.ceil(path.getLength()/.006));
+    const frame=mesh(group,new THREE.TubeGeometry(path,segments,.013,16,true),windowFrame);
     frame.name=name+' bezel';frame.userData.windowBezel=true;frame.userData.noShadow=true;
   }
   function windowPoint(side,y,z){
@@ -171,7 +233,11 @@ export function makeAircraft({livery='classic'}={}){
     columns.push(profile[profile.length-1]);
     const vertices=[],indices=[],rows=6;
     columns.forEach(([z,bottom,top],column)=>{
-      for(let row=0;row<=rows;row++)vertices.push(...windowPoint(side,bottom+(top-bottom)*row/rows,z));
+      for(let row=0;row<=rows;row++){
+        const point=windowPoint(side,bottom+(top-bottom)*row/rows,z);
+        point[0]-=side*windowGlassInset;
+        vertices.push(...point);
+      }
       if(column<columns.length-1)for(let row=0;row<rows;row++){const a=column*(rows+1)+row,b=a+rows+1;indices.push(a,a+1,b,a+1,b+1,b);}
     });
     const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));geometry.setIndex(indices);geometry.computeVertexNormals();
@@ -179,112 +245,323 @@ export function makeAircraft({livery='classic'}={}){
     const border=[...columns.map(([z,bottom])=>windowPoint(side,bottom,z)),...columns.slice().reverse().map(([z,,top])=>windowPoint(side,top,z))];border.push(border[0]);
     windowBezel(border,name);
   }
-  // One continuous windshield, fitted across the full front with no center post.
-  function windshieldPoint(x,z){
-    const ray=new THREE.Raycaster(new THREE.Vector3(x,3,z),new THREE.Vector3(0,-1,0));
-    const hit=ray.intersectObject(fuselage,false)[0];
-    const clearance=.008+.018*THREE.MathUtils.clamp((z+1.78)/.79,0,1);
-    return [x,(hit?hit.point.y:1)+clearance,z];
+  // Sweep the lower edge aft around the cowl and finish on the same side face as the door glass.
+  function windshieldPoint(u,t){
+    const lateral=Math.abs(u),angle=u*Math.PI/2;
+    const lowerZ=windshieldSillZ(lateral),header=windshieldHeader(lateral);
+    const z=THREE.MathUtils.lerp(lowerZ,header.z,t),y=THREE.MathUtils.lerp(windshieldSillHeight(lowerZ),header.height,t);
+    const normal=new THREE.Vector3(Math.sin(angle),Math.cos(angle),0);
+    const hit=skinAt(new THREE.Vector3(0,y,z),normal);
+    if(!hit)throw new Error('The windshield must fit the cabin skin');
+    // Set the same vertical clearance across the level header and none at the side-glass joints.
+    const clearance=normal.clone();
+    clearance.y=THREE.MathUtils.lerp(normal.y,1-header.corner,t);
+    const point=hit.point.clone().addScaledVector(clearance,.023);
+    return {point:point.toArray(),normal,clearance};
   }
   {
-    const points=[],indices=[],rows=16,columns=24;
+    const points=[],indices=[],rows=18,columns=WINDSHIELD_COLUMNS,grid=[];
     for(let row=0;row<=rows;row++){
-      const t=row/rows,z=-1.78+t*.79,outer=.66-t*.10;
-      for(let col=0;col<=columns;col++)points.push(...windshieldPoint(-outer+2*outer*col/columns,z));
+      const samples=Array.from({length:columns+1},(_,col)=>windshieldPoint(-1+2*col/columns,row/rows));
+      const blend=Math.max(0,1-row/6)/16;
+      for(let col=0;col<=columns;col++){
+        const {point,normal,clearance}=samples[col];
+        // Round the lower trim across the skin facets while keeping its center and corners seated.
+        const smooth=blend>0&&col>1&&col<columns-1&&col!==columns/2;
+        let fitted=smooth?point.map((value,i)=>value+blend*(
+          samples[col-2].point[i]+4*samples[col-1].point[i]+4*samples[col+1].point[i]+samples[col+2].point[i]-10*value
+        )):point;
+        if(smooth){
+          const rounded=new THREE.Vector3(...fitted),skin=skinAt(rounded,normal);
+          if(skin){
+            const clearance=rounded.clone().sub(skin.point).dot(normal);
+            fitted=rounded.addScaledVector(normal,Math.max(0,.012-clearance)).toArray();
+          }
+        }
+        grid.push({point:fitted,normal});
+        // Crown the pane above the faceted skin, returning to the recessed edge at the bezel.
+        const lateral=Math.abs(2*col/columns-1),height=row/rows;
+        const crown=.050*4*height*(1-height)*(1-lateral**12);
+        points.push(...fitted.map((value,i)=>value+clearance.getComponent(i)*(crown-windowGlassInset)));
+      }
       if(row<rows)for(let col=0;col<columns;col++){const a=row*(columns+1)+col,b=a+columns+1;indices.push(a,b,a+1,a+1,b,b+1);}
     }
-    const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(points,3));geometry.setIndex(indices);geometry.computeVertexNormals();
-    const pane=mesh(group,geometry,windowGlass);pane.name='Continuous front windshield';pane.userData.glazing=true;
-    const border=[];
-    for(let i=0;i<=columns;i++)border.push(windshieldPoint(-.66+1.32*i/columns,-1.78));
-    for(let i=1;i<=rows;i++){const t=i/rows;border.push(windshieldPoint(.66-t*.10,-1.78+t*.79));}
-    for(let i=1;i<=columns;i++)border.push(windshieldPoint(.56-1.12*i/columns,-.99));
-    for(let i=1;i<=rows;i++){const t=1-i/rows;border.push(windshieldPoint(-.66+t*.10,-1.78+t*.79));}
-    windowBezel(border,'Continuous front windshield');
+    const geometry=new THREE.BufferGeometry();
+    geometry.userData.windshieldGrid={rows,columns};
+    geometry.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+    geometry.setIndex(indices);geometry.computeVertexNormals();
+    const windshieldGlass=windowGlass.clone();
+    windshieldGlass.roughness=.34;
+    const pane=mesh(group,geometry,windshieldGlass);pane.name='Continuous front windshield';pane.userData.glazing=true;
+    const border=grid.slice(0,columns+1);
+    for(let row=1;row<=rows;row++)border.push(grid[row*(columns+1)+columns]);
+    for(let col=columns-1;col>=0;col--)border.push(grid[rows*(columns+1)+col]);
+    for(let row=rows-1;row>=0;row--)border.push(grid[row*(columns+1)]);
+    windowBezel(border.map(({point})=>point),'Continuous front windshield',border.map(({normal})=>normal),polished);
+  }
+  function sourceHeightAt(z,height){
+    const base=bodyPoint([0,0,z])[1],scale=bodyPoint([0,1,z])[1]-base;
+    return (height-base)/scale;
+  }
+  const doorFrontZ=-1.48,doorSillY=bodyPoint([0,-.43,-.60])[1];
+  const panelLine=standard(0x53636a,{transparent:true,opacity:.3,depthWrite:false,side:THREE.DoubleSide});
+  function addDoorOutlines(){
+    // Trace the door in finished coordinates and fit both edges of the seam to the cabin skin.
+    const path=new THREE.Path(),front=-1.678;
+    path.moveTo(-.80,.073);
+    path.lineTo(front+.078,.073);
+    path.quadraticCurveTo(front,.073,front,-.005);
+    path.lineTo(front,doorSillY+.12);
+    path.quadraticCurveTo(front,doorSillY,front+.12,doorSillY);
+    path.lineTo(-.815,doorSillY);
+    path.quadraticCurveTo(-.69,doorSillY,-.69,doorSillY+.13);
+    path.lineTo(-.69,-.033);
+    path.quadraticCurveTo(-.69,.073,-.80,.073);
+    const samples=path.getSpacedPoints(Math.ceil(path.getLength()/.012)).slice(0,-1);
+    const skin=[fuselage,...classicStripes];
+    for(const side of [-1,1]){
+      const vertices=[],indices=[];
+      const ray=new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(-side,0,0));
+      for(let i=0;i<samples.length;i++){
+        const point=samples[i],previous=samples[(i+samples.length-1)%samples.length],next=samples[(i+1)%samples.length];
+        const tangent=next.clone().sub(previous).normalize();
+        for(const offset of [-.0045,.0045]){
+          const y=point.y+tangent.x*offset,z=point.x-tangent.y*offset;
+          ray.ray.origin.set(side*2,y,z);
+          const hit=ray.intersectObjects(skin,false)[0];
+          if(!hit)throw new Error('The door outline must fit the cabin skin');
+          vertices.push(hit.point.x+side*.008,y,z);
+        }
+        const a=i*2,b=((i+1)%samples.length)*2;
+        indices.push(a,a+1,b,a+1,b+1,b);
+      }
+      const geometry=new THREE.BufferGeometry();
+      geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+      geometry.setIndex(indices);
+      geometry.computeVertexNormals();
+      const outline=mesh(group,geometry,panelLine);outline.name=(side<0?'Left':'Right')+' door seam';
+      outline.userData.noShadow=true;
+      outline.receiveShadow=true;
+    }
   }
   for(const side of [-1,1]){
     const label=side<0?'Left':'Right';
-    sideWindow(side,[[-.88,.48,.99],[-.70,.48,1.06],[.04,.48,1.06]],label+' front side window');
+    sideWindow(side,FRONT_SIDE_WINDOW_PROFILE,label+' front side window');
     sideWindow(side,REAR_WINDOW_PROFILE,label+' rear side window');
-    const doorPoints=[[side*.744,.67,-1.72],[side*.744,-.43,-1.48],[side*.733,-.43,.2],[side*.733,1.06,.2]];
-    addSeam(label+' door seam',doorPoints.map(([,y,z])=>new THREE.Vector3(...sideSurface(side,y,z))),.012,seam);
     box(group,.035,.035,.18,teal,side*.746,.25,-.03);
+  }
+  function addControlRibs(skin,name){
+    if(!controlRib)return;
+    const ribs=mesh(skin,controlRibGeometry(skin.geometry),controlRib);
+    ribs.name=name;ribs.userData.noShadow=true;
   }
   // The wing's outer panels taper and round off as in the three-view drawing.
   // Split the skin at the paint boundary: overlapping red shells caused depth fighting.
-  const tipJoin=5.98,tipLeading=-.95+(tipJoin-2.75)/(6.14-2.75)*.18;
-  const wing=mesh(group,roundedWingGeometry([[-tipJoin,tipLeading],[-2.75,-.95],[2.75,-.95],[tipJoin,tipLeading],[tipJoin,.38],[-tipJoin,.38]],.14,.07),cream,0,1.27,0);wing.name='Tapered high wing';wing.userData.roundedLeadingEdge=true;
-  const flaps=[],ailerons=[],elevators=[];
-  for(const side of [-1,1]){
-    const hinge=new THREE.Group();hinge.name=side<0?'Left flap':'Right flap';hinge.position.set(0,1.34,.4);group.add(hinge);
-    const flap=horizontal(hinge,[[side*.74,0],[side*2.75,0],[side*2.75,.5],[side*.74,.5]],.12,polished?cream:teal,-.06);flap.name='Inboard flap panel';
-    for(let x=.9;x<2.7;x+=.24){const depth=x<=2.75?.45:.45-(x-2.75)/(6.08-2.75)*.2;box(hinge,.012,.008,depth,panelSeam,side*x,.064,depth/2+.02);}
-    hinge.userData.side=side;flaps.push(hinge);
-    const aileron=new THREE.Group();aileron.name=side<0?'Left aileron':'Right aileron';aileron.userData.side=side;aileron.position.set(0,1.34,.4);group.add(aileron);
-    horizontal(aileron,[[side*2.78,0],[side*6.08,0],[side*6.08,.3],[side*2.78,.5]],.12,cream,-.06);
-    ailerons.push(aileron);
-    const tip=mesh(group,roundedWingGeometry([[side*tipJoin,tipLeading],[side*6.24,tipLeading],[side*6.24,.38],[side*tipJoin,.38]],.14,.07),gold,0,1.27,0);tip.name=(side<0?'Left':'Right')+' red wingtip';tip.userData.roundedLeadingEdge=true;
-    rod(group,[side*.62,-.46,.05],[side*2.85,1.27,-.55],.035,polished?cream:teal);
-    rod(group,[side*.62,-.46,.05],[side*2.85,1.27,.38],.028,polished?cream:teal);
-    const light=mesh(group,new THREE.SphereGeometry(.055,8,6),standard(side<0?0xe35e3e:0x8ecb96,{emissive:side<0?0x8e2113:0x2b6e38}),side*6.1492,1.421,(tipLeading+.38)/2);light.name='Wingtip light';
-  }
-  // Fixed stabilizers and separately hinged elevators/rudder.
-  const stabilizer=horizontal(group,[[-.14,3.22],[-1.85,3.53],[-2.02,3.72],[-2,4.08],[2,4.08],[2.02,3.72],[1.85,3.53],[.14,3.22]],.1,cream,.18);stabilizer.name='Horizontal stabilizer';
-  for(const side of [-1,1]){
-    const elevator=new THREE.Group();elevator.name=side<0?'Left elevator':'Right elevator';elevator.position.set(0,.23,4.11);group.add(elevator);
-    horizontal(elevator,[[side*.15,0],[side*1.99,0],[side*1.98,.23],[side*.15,.47]],.1,polished?cream:teal,-.05);
-    for(let x=.30;x<1.95;x+=.24){
-      const depth=.47-(x-.15)/(1.98-.15)*.24;
-      const rib=box(elevator,.012,.008,depth-.04,panelSeam,side*x,.054,depth/2);rib.name='Elevator rib';
+  const wingBaseY=1.27,flapChord=.5;
+  const {hingeGap,hingeCenter}=CESSNA_CONTROL_SECTION;
+  const hingeY=wingBaseY+hingeCenter,tipJoin=5.98;
+  const wingLeadingAt=x=>-.95+Math.max(0,x-2.75)/(6.14-2.75)*.18;
+  const tipLeading=wingLeadingAt(tipJoin);
+  const flapBreak=2.75,flapHingeZ=.4,aileronTipSpan=6.18,aileronTipHingeZ=.02,aileronTipTrailingZ=.48;
+  const aileronSlope=(aileronTipHingeZ-flapHingeZ)/(aileronTipSpan-flapBreak);
+  const aileronHingeAt=x=>flapHingeZ+(x-flapBreak)*aileronSlope;
+  const aileronPivotZ=aileronHingeAt(0),tipRootTrailing=aileronHingeAt(tipJoin)-hingeGap;
+  const flapTrailing=flapHingeZ-hingeGap,tipTrailing=aileronTipHingeZ-hingeGap;
+  const tipApexZ=(tipLeading+tipTrailing)/2;
+  const aileronRoot=2.78,aileronEnd=tipJoin-.018;
+  const aileronTrailingAt=x=>THREE.MathUtils.lerp(aileronHingeAt(aileronRoot)+.5,aileronTipTrailingZ,(x-aileronRoot)/(aileronTipSpan-aileronRoot));
+  const wingTrailingAt=x=>x<=flapBreak?flapHingeZ+flapChord:aileronTrailingAt(x);
+  const trailingInset=.21;
+  const tipSweepPower=Math.log((6.24-aileronTipSpan)/trailingInset)/Math.log((tipTrailing-tipApexZ)/(aileronTipTrailingZ-tipApexZ));
+  // The red cap is a fixed airfoil from the leading edge through the trailing edge.
+  function wingtipEdge(z){
+    if(z<=tipApexZ){
+      const t=(z-tipLeading)/(tipApexZ-tipLeading);
+      return 6.24-.185*(1-Math.sqrt(Math.max(0,t*(2-t))));
     }
-    horizontal(elevator,[[side*.15,.39],[side*1.98,.17],[side*1.98,.23],[side*.15,.47]],.012,teal,.051);elevators.push(elevator);
+    const t=(z-tipApexZ)/(aileronTipTrailingZ-tipApexZ);
+    return 6.24-trailingInset*t**tipSweepPower;
+  }
+  const wing=mesh(group,cessnaWingGeometry([[-tipJoin,tipLeading],[-2.75,-.95],[2.75,-.95],[tipJoin,tipLeading],[tipJoin,tipRootTrailing],[flapBreak,flapTrailing],[-flapBreak,flapTrailing],[-tipJoin,tipRootTrailing]],wingTrailingAt),cream,0,wingBaseY,0);wing.name='Tapered high wing';wing.userData.roundedLeadingEdge=true;
+  const flaps=[],ailerons=[],elevators=[];
+  wing.updateMatrixWorld(true);
+  for(const side of [-1,1]){
+    const hinge=new THREE.Group();hinge.name=side<0?'Left flap':'Right flap';hinge.position.set(0,hingeY,flapHingeZ);group.add(hinge);
+    const rootLeading=.588,rootTrailing=.625;
+    const flapPlanform=[[side*rootLeading,0],[side*flapBreak,0],[side*flapBreak,flapChord],[side*rootLeading,flapChord]];
+    const flapGeometry=cessnaControlGeometry(flapPlanform,x=>wingLeadingAt(x)-flapHingeZ);
+    // Sweep the inboard edge back out slightly so the trailing corner clears the cabin at full flap.
+    const {position,uv}=flapGeometry.attributes;
+    for(let i=0;i<position.count;i++){
+      if(Math.abs(position.getX(i))>=flapBreak-.001)continue;
+      const x=side*THREE.MathUtils.lerp(rootLeading,rootTrailing,position.getZ(i)/flapChord);
+      position.setX(i,x);uv.setX(i,x/8);
+    }
+    flapGeometry.computeVertexNormals();
+    const flap=mesh(hinge,flapGeometry,polished?cream:teal,0,-hingeCenter);
+    flap.name='Inboard flap panel';
+    addControlRibs(flap,'Flap rib markings');
+    hinge.userData.side=side;flaps.push(hinge);
+    const aileron=new THREE.Group();aileron.name=side<0?'Left aileron':'Right aileron';aileron.userData.side=side;aileron.position.set(0,hingeY,aileronPivotZ);group.add(aileron);
+    const innerHinge=aileronHingeAt(aileronRoot)-aileronPivotZ;
+    const outerHinge=aileronHingeAt(aileronEnd)-aileronPivotZ;
+    const axisStart=new THREE.Vector3(...wingPoint([0,hingeY,aileronPivotZ]));
+    const axisEnd=new THREE.Vector3(...wingPoint([1,hingeY,aileronPivotZ+side*aileronSlope]));
+    aileron.userData.hingeAxis=axisEnd.sub(axisStart).normalize();
+    const aileronPlanform=[[side*aileronRoot,innerHinge],[side*aileronEnd,outerHinge],
+      [side*aileronEnd,aileronTrailingAt(aileronEnd)-aileronPivotZ],[side*aileronRoot,innerHinge+.5]];
+    const aileronSkin=mesh(aileron,cessnaControlGeometry(aileronPlanform,x=>wingLeadingAt(x)-aileronPivotZ),cream,0,-hingeCenter);
+    addControlRibs(aileronSkin,'Aileron rib markings');
+    ailerons.push(aileron);
+    const tipPlanform=[[side*tipJoin,tipLeading],[side*6.24,tipLeading],[side*6.24,tipTrailing],[side*tipJoin,tipRootTrailing]];
+    const tipTrailingAt=x=>THREE.MathUtils.lerp(aileronTrailingAt(tipJoin),aileronTipTrailingZ,(x-tipJoin)/(6.24-tipJoin));
+    const tip=mesh(group,cessnaWingGeometry(tipPlanform,tipTrailingAt,wingtipEdge),gold,0,wingBaseY,0);tip.name=(side<0?'Left':'Right')+' red wingtip';tip.userData.roundedLeadingEdge=true;
+    const strutMountZ=doorFrontZ+.12,strutMountY=doorSillY+.12;
+    const doorMount=sideSurface(side,sourceHeightAt(strutMountZ,strutMountY),strutMountZ);
+    doorMount[0]-=side*.042;
+    const strutSpan=side*2.85,strutZ=wingLeadingAt(Math.abs(strutSpan))+.12;
+    const wingSeat=new THREE.Raycaster(new THREE.Vector3(strutSpan,0,strutZ),new THREE.Vector3(0,1,0)).intersectObject(wing,false)[0];
+    if(!wingSeat)throw new Error('The strut needs a wing mounting surface');
+    const strut=rod(group,doorMount,[strutSpan,wingSeat.point.y+.025,strutZ],.045,polished?cream:teal);
+    strut.name=(side<0?'Left':'Right')+' wing strut';
+    strut.userData.wingStrut=true;
+    const lightX=side*6.1492,lightZ=tipApexZ;
+    tip.updateMatrixWorld(true);
+    const lightMount=new THREE.Raycaster(new THREE.Vector3(lightX,2,lightZ),new THREE.Vector3(0,-1,0)).intersectObject(tip,false)[0];
+    if(!lightMount)throw new Error('The navigation lens needs a wingtip mounting surface');
+    const light=mesh(group,new THREE.SphereGeometry(.055,8,6),
+      standard(side<0?0xe35e3e:0x8ecb96,{emissive:side<0?0x8e2113:0x2b6e38}),lightX,lightMount.point.y,lightZ);
+    light.name='Wingtip light';
+  }
+  // Span stations follow the top view: swept leading edge, rounded tips, and elevator horns.
+  const tailY=.23,tailHinge=4.10,innerHingeOffset=.15;
+  const tailControlChordScale=.75*.90;
+  // The last value extends only the moving chord, leaving the V-shaped root cutout open.
+  const tailStations=[
+    [0,3.20,tailHinge,4.62],
+    [innerHingeOffset,3.22,tailHinge,4.132],
+    [.50,3.25,tailHinge,4.62,.36],
+    [1.855,3.478,tailHinge,4.43,.29],
+    [1.88,3.482,3.90,4.427,.287],
+    [1.961,3.50,3.90,4.414,.279],
+    [2.014,3.55,3.90,4.33,.26],
+    [2.039,3.62,3.90,4.22,.235],
+    [2.05,3.72,3.90,4.125,.205],
+  ];
+  const fixedTailStations=[...tailStations.slice(1).map(([x,...chord])=>[-x,...chord]).reverse(),...tailStations];
+  const stabilizer=mesh(group,horizontalTailGeometry(fixedTailStations),cream,0,tailY);
+  stabilizer.name='Horizontal stabilizer';
+  for(const side of [-1,1]){
+    const elevator=new THREE.Group();
+    elevator.name=side<0?'Left elevator':'Right elevator';
+    elevator.position.set(0,tailY,tailHinge);group.add(elevator);
+    // The inboard trailing corners sweep outwards to clear the rudder through its travel.
+    const stations=tailStations.slice(1).map(([x,...chord])=>[side*x,...chord]);
+    if(side<0)stations.reverse();
+    const geometry=horizontalTailGeometry(stations,true,tailControlChordScale).translate(0,0,-tailHinge);
+    const elevatorSkin=mesh(elevator,geometry,polished?cream:teal);
+    elevatorSkin.name='Elevator airfoil';
+    addControlRibs(elevatorSkin,'Elevator rib markings');
+    elevators.push(elevator);
   }
   // Rounded leading crown, upright hinge, swept rear edge and rounded lower tip.
   function quadratic(a,control,b,steps=10){return Array.from({length:steps},(_,i)=>{const t=(i+1)/steps;return a.map((v,k)=>(1-t)*(1-t)*v+2*(1-t)*t*control[k]+t*t*b[k]);});}
-  function capProfile(points,upper){
-    const result=[],height=1.9;
-    for(let i=0;i<points.length;i++){
-      const a=points[i],b=points[(i+1)%points.length],inside=p=>upper?p[1]>=height:p[1]<=height;
-      if(inside(a))result.push(a);
-      if(inside(a)!==inside(b)){const t=(height-a[1])/(b[1]-a[1]);result.push([a[0]+(b[0]-a[0])*t,height]);}
-    }
-    return result;
-  }
-  const tailOutline=[[2.40,.44],[2.80,.45],...quadratic([2.80,.45],[3.20,.43],[3.27,.65]),[3.70,1.94],...quadratic([3.70,1.94],[3.72,2.06],[3.89,2.06]),[4.17,2.06],[4.17,.10]];
-  const tail=fin(capProfile(tailOutline,false),polished?cream:teal);tail.name='Swept vertical tail';
-  const tailCap=fin(capProfile(tailOutline,true),gold);tailCap.name='Red vertical tail tip';
-  const rudder=new THREE.Group();rudder.name='Rudder';rudder.position.set(0,.15,4.17);group.add(rudder);
+  const rudderHinge=4.179;
+  const tailOutline=[[1.44,.55],[2.80,.61],...quadratic([2.80,.61],[3.18,.61],[3.27,.73]),[3.70,1.94],...quadratic([3.70,1.94],[3.72,2.06],[3.89,2.06]),[rudderHinge,2.06],[rudderHinge,.10]];
+  const tail=mesh(group,verticalTailGeometry(tailOutline,.10,1.9),polished?cream:teal);tail.name='Swept vertical tail';
+  const tailCap=mesh(group,verticalTailGeometry(tailOutline,1.9,2.06),gold);tailCap.name='Red vertical tail tip';
+  const rudder=new THREE.Group();rudder.name='Rudder';rudder.position.set(0,.15,rudderHinge);group.add(rudder);
   const rudderAxis=new THREE.Vector3(0,1,0);
-  const rudderOutline=[[4.17,-.12],[4.17,2.06],[4.64,1.99],...quadratic([4.64,1.99],[4.70,1.98],[4.71,1.91]),[4.94,.24],...quadratic([4.94,.24],[4.99,-.08],[4.76,-.08]),...quadratic([4.76,-.08],[4.42,-.09],[4.17,-.12])];
-  const rudderMesh=fin(capProfile(rudderOutline,false),polished?cream:teal,rudder);rudderMesh.name='Plain rudder skin';rudderMesh.geometry.translate(0,-.15,-4.17);
-  const rudderCap=fin(capProfile(rudderOutline,true),gold,rudder);rudderCap.name='Red rudder tip';rudderCap.geometry.translate(0,-.15,-4.17);
-  addSeam('Rudder hinge seam',[new THREE.Vector3(.073,-.12,4.175),new THREE.Vector3(.073,2.06,4.175)],.009,seam);
+  const keelY=bodyPoint([0,-.074,4.10])[1];
+  const rudderBottom=.15+(keelY+.48)/FIN_HEIGHT_SCALE;
+  const lowerCurve=[4.90,rudderBottom+.026];
+  const rudderOutline=[[rudderHinge,rudderBottom],[rudderHinge,2.06],[4.80,2.06],
+    ...quadratic([4.80,2.06],[4.86,2.05],[4.88,1.91]),[5.24,.24],
+    ...quadratic([5.24,.24],[5.30,rudderBottom+.13],lowerCurve),
+    ...quadratic(lowerCurve,[4.65,rudderBottom],[rudderHinge,rudderBottom])]
+    .map(([z,y])=>[rudderHinge+(z-rudderHinge)*tailControlChordScale,y]);
+  const rudderMesh=mesh(rudder,verticalTailGeometry(rudderOutline,rudderBottom,1.9,true).translate(0,-.15,-rudderHinge),polished?cream:teal);rudderMesh.name='Plain rudder skin';
+  const rudderCap=mesh(rudder,verticalTailGeometry(rudderOutline,1.9,2.06,true).translate(0,-.15,-rudderHinge),gold);rudderCap.name='Red rudder tip';
   // Tricycle landing gear with streamlined fairings and visible lower tires.
   const wheels=[],gearWhite=standard(0xffffff,{metalness:.05,roughness:.5});
+  function addWheelFairing(name,[x,y,z],[width,height,length]){
+    const fairing=mesh(group,new THREE.SphereGeometry(1,24,16),cream,x,y,z);
+    fairing.scale.set(width,height,length);fairing.name=name;
+    const bandStart=Math.acos(.06/height);
+    const stripe=mesh(group,new THREE.SphereGeometry(1,24,4,0,Math.PI*2,bandStart,Math.PI/2-bandStart),teal,x,y,z);
+    stripe.scale.set(width+.002,height+.002,length+.002);stripe.name='Wheel fairing stripe';
+  }
   for(const side of [-1,1]){
     rod(group,[side*.4,-.48,.28],[side*1.22,-1.48,.82],.065,gearWhite);
     const tire=mesh(group,new THREE.CylinderGeometry(.45,.45,.25,16),dark,side*1.22,-1.55,.82);tire.rotation.z=Math.PI/2;wheels.push(tire);
     if(polished){const hub=mesh(group,new THREE.CylinderGeometry(.22,.22,.27,16),gold,side*1.22,-1.55,.82);hub.rotation.z=Math.PI/2;hub.name='Wheel hub';}
-    const fairing=mesh(group,new THREE.SphereGeometry(1,24,16),cream,side*1.22,-1.36,.82);fairing.scale.set(.28,.34,.72);fairing.name='Main wheel fairing';
-    const bandStart=Math.acos(.06/.34);
-    const stripe=mesh(group,new THREE.SphereGeometry(1,24,4,0,Math.PI*2,bandStart,Math.PI/2-bandStart),teal,side*1.22,-1.36,.82);stripe.scale.set(.282,.342,.722);stripe.name='Wheel fairing stripe';
+    addWheelFairing('Main wheel fairing',[side*1.22,-1.36,.82],[.28,.34,.72]);
   }
   rod(group,[0,-.48,-2.52],[0,-1.57,-2.52],.055,gearWhite);
   const noseTire=mesh(group,new THREE.CylinderGeometry(.36,.36,.2,16),dark,0,-1.64,-2.52);noseTire.rotation.z=Math.PI/2;wheels.push(noseTire);
-  const noseFairing=mesh(group,new THREE.SphereGeometry(1,24,16),cream,0,-1.48,-2.52);noseFairing.scale.set(.235,.29,.58);noseFairing.name='Nose wheel fairing';
+  addWheelFairing('Nose wheel fairing',[0,-1.48,-2.52],[.235,.29,.58]);
   // A single two-blade propeller, with the original orange spinner.
-  addRecessedIntakes(group,fuselage,hullMaterial);
+  const spinnerRadius=.225;
+  addRecessedIntakes(group,fuselage,hullMaterial,spinnerRadius*CESSNA_PROPELLER_SCALE);
   if(polished)addRedCowling(group,fuselage,teal);
-  const propeller=new THREE.Group();propeller.position.set(0,.02,-3.52);propeller.rotation.z=.5;group.add(propeller);
-  for(const side of [-1,1]){
-    const blade=mesh(propeller,new THREE.SphereGeometry(1,12,8),dark,0,side*.73,0);blade.scale.set(.095,.77,.035);blade.rotation.z=side*.06;blade.name='Propeller blade';
+  const propeller=new THREE.Group();propeller.position.set(0,.02,CESSNA_PROPELLER_Z);propeller.rotation.z=.5;group.add(propeller);
+  const bladeProfile=[
+    [0,-1],[.38,-.924],[.707,-.707],[.924,-.383],[1,0],
+    [.924,.383],[.707,.707],[.615,.79],[.57,.94],[.515,.985],[.445,1],[0,1],
+  ].map(point=>new THREE.Vector2(...point));
+  const bladeSegments=16,bladeGeometry=new THREE.LatheGeometry(bladeProfile,bladeSegments);
+  const tipStart=bladeProfile.findIndex(point=>point.y===.79)*6,segmentLength=(bladeProfile.length-1)*6;
+  const bladeIndices=bladeGeometry.index.array,darkIndices=[],tipIndices=[];
+  for(let i=0;i<bladeSegments;i++){
+    const start=i*segmentLength;
+    darkIndices.push(...bladeIndices.subarray(start,start+tipStart));
+    tipIndices.push(...bladeIndices.subarray(start+tipStart,start+segmentLength));
   }
-  // The propeller plane stays fixed; the spinner equator meets the nose skin.
-  const spinner=mesh(propeller,new THREE.SphereGeometry(1,14,10),gold,0,0,.16);spinner.scale.set(.18,.18,.29);spinner.name='Recessed propeller spinner';
+  bladeGeometry.setIndex([...darkIndices,...tipIndices]);
+  bladeGeometry.addGroup(0,darkIndices.length,0);
+  bladeGeometry.addGroup(darkIndices.length,tipIndices.length,1);
+  const bladeMaterials=[dark,standard(0xf2f2ed,{roughness:.55})];
+  for(const side of [-1,1]){
+    const geometry=side<0?bladeGeometry.clone().rotateX(Math.PI):bladeGeometry;
+    const blade=mesh(propeller,geometry,bladeMaterials,0,side*.73,0);blade.scale.set(.095,.77,.035);blade.rotation.z=side*.06;blade.name='Propeller blade';
+  }
+  // Align the spinner shoulder with the cowling and keep its original forward reach.
+  const cowlingFace=(bodyPoint([0,0,sections[0][0]])[2]-CESSNA_PROPELLER_Z)/CESSNA_PROPELLER_SCALE;
+  const spinnerDepth=.405;
+  const spinnerGeometry=new THREE.SphereGeometry(1,24,16);
+  const spinnerPositions=spinnerGeometry.attributes.position;
+  const spinnerProfile=[];
+  for(let i=0;i<spinnerPositions.count;i++){
+    const z=spinnerPositions.getZ(i);
+    const shapedZ=z*(z<0?1.5:.29);
+    spinnerPositions.setZ(i,shapedZ);
+    spinnerProfile.push(cowlingFace+shapedZ*spinnerDepth);
+  }
+  spinnerGeometry.setAttribute('spinnerProfile',new THREE.Float32BufferAttribute(spinnerProfile,1));
+  spinnerGeometry.computeVertexNormals();
+  // Keep the spinner smooth and carry the dark ring right to the cowling plane.
+  const spinnerMaterial=gold.clone(),ringColor=new THREE.Color(SPINNER_RING_COLOR);
+  spinnerMaterial.userData.solidPaint=true;
+  const ringWidth=.019;
+  spinnerMaterial.onBeforeCompile=shader=>{
+    shader.uniforms.spinnerRingColor={value:ringColor};
+    shader.vertexShader='attribute float spinnerProfile; varying float spinnerAxial;\n'+shader.vertexShader;
+    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nspinnerAxial=spinnerProfile;');
+    shader.fragmentShader='uniform vec3 spinnerRingColor; varying float spinnerAxial;\n'+shader.fragmentShader;
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+      float ringDistance=${(cowlingFace-ringWidth).toFixed(3)}-spinnerAxial;
+      float feather=max(fwidth(ringDistance),1e-6);
+      float paintedSpinner=smoothstep(-feather,feather,ringDistance);
+      diffuseColor.rgb=mix(spinnerRingColor,diffuseColor.rgb,paintedSpinner);
+    `);
+    shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+      roughnessFactor=mix(.58,roughnessFactor,paintedSpinner);
+    `);
+  };
+  const spinner=mesh(propeller,spinnerGeometry,spinnerMaterial,0,0,cowlingFace);spinner.scale.set(spinnerRadius,spinnerRadius,spinnerDepth);spinner.name='Recessed propeller spinner';
   if(polished){
     // Keep panel seam lines; rivet heads are supplied by the metal image only.
     group.updateMatrixWorld(true);
-    const panelLine=standard(0x53636a,{transparent:true,opacity:.3,depthWrite:false,side:THREE.DoubleSide});
     const seamPoints=[];
     function skinPoint(side,y,z,target=fuselage){
       const ray=new THREE.Raycaster(new THREE.Vector3(side*3,y,z),new THREE.Vector3(-side,0,0)),hit=ray.intersectObject(target,false)[0];
@@ -292,20 +569,39 @@ export function makeAircraft({livery='classic'}={}){
     }
     function row(points){let previous=null;for(const point of points){if(point){if(previous)seamPoints.push(...previous.position.toArray(),...point.position.toArray());previous=point;}else previous=null;}}
     function profile(z){let i=sections.findIndex((p,i)=>i<sections.length-1&&z>=p[0]&&z<=sections[i+1][0]);i=Math.max(0,i);const a=sections[i],b=sections[i+1],t=(z-a[0])/(b[0]-a[0]);return{bottom:a[3]+(b[3]-a[3])*t,top:a[2]+(b[2]-a[2])*t};}
-    const inWindow=(y,z)=>y>.32&&z>-1.58&&z<1.08;
+    const inWindow=(y,z)=>y>.32&&z>WINDSHIELD_SILL.z&&z<1.08;
     for(const side of [-1,1]){
-      for(const fraction of [.18,.43,.78]){const points=[];for(let z=-3.23;z<4.38;z+=.12){const p=profile(z),y=p.bottom+(p.top-p.bottom)*fraction;points.push(inWindow(y,z)?null:skinPoint(side,y,z));}row(points);}
+      const cabin=profile(-.6);
+      for(const fraction of [.18,.43,.78]){
+        const height=bodyPoint([0,THREE.MathUtils.lerp(cabin.bottom,cabin.top,fraction),-.6])[1];
+        const points=[];
+        for(let z=-3.23;z<4.10;z+=.12){
+          const p=profile(z);
+          const y=fraction<.5?sourceHeightAt(z,height):THREE.MathUtils.lerp(p.bottom,p.top,fraction);
+          points.push(y<=p.bottom||y>=p.top||inWindow(y,z)?null:skinPoint(side,y,z));
+        }
+        row(points);
+      }
       for(const z of [-3.02,-1.86,-.94,.64,1.41,2.6,3.8]){const p=profile(z),points=[];for(let y=p.bottom+.06;y<p.top-.04;y+=.095)points.push(inWindow(y,z)?null:skinPoint(side,y,z));row(points);}
       for(const z of [3.78,4.1]){const points=[];for(let y=.4;y<1.8;y+=.12)points.push(skinPoint(side,y,z,tail));row(points);}
     }
-    for(const x of [-4.5,-2.75,2.75,4.5])seamPoints.push(x,1.413,-.72,x,1.413,.35);
+    const down=new THREE.Vector3(0,-1,0);
+    for(const x of [-4.5,-2.75,2.75,4.5]){
+      const points=[];
+      for(let i=0;i<=16;i++){
+        const z=-.72+1.07*i/16;
+        const hit=new THREE.Raycaster(new THREE.Vector3(x,wingBaseY+.3,z),down).intersectObject(wing,false)[0];
+        points.push(hit?{position:hit.point.clone().addScaledVector(down,-.003)}:null);
+      }
+      row(points);
+    }
     const joinPoints=[];
     for(let i=0;i<seamPoints.length;i+=3)joinPoints.push(new THREE.Vector3().fromArray(seamPoints,i));
     addSeam('Metal panel seams',joinPoints,.008,panelLine,true);
   }
   if(polished){
     const controlSkin=cream.clone();controlSkin.name='Plain silver control surfaces';
-    controlSkin.color.set(0xbfc2c1);controlSkin.roughness=.55;controlSkin.envMapIntensity=.55;
+    controlSkin.color.set(0xbfc2c1);controlSkin.roughness=.24;controlSkin.envMapIntensity=1.18;
     const movingSurfaces=new Set([...flaps,...ailerons,...elevators,rudder]);
     // Keep the same physical tile size on fixed wings, tail surfaces, struts, and gear.
     group.traverse(part=>{
@@ -335,7 +631,9 @@ export function makeAircraft({livery='classic'}={}){
   }
   group.traverse(o=>{if(o.isMesh){o.castShadow=!o.userData.noShadow;o.receiveShadow=true;}});group.rotation.order='YXZ';
   if(polished)applyPaintFinish(group,fuselage,hullMaterial);
-  return addCessnaLandingLights(addAircraftLights(addRudderDetails(applyReferenceProportions({group,propeller,flaps,ailerons,elevators,rudder,rudderAxis,wheels}))));
+  const aircraft=applyReferenceProportions({group,propeller,flaps,ailerons,elevators,rudder,rudderAxis,wheels});
+  addDoorOutlines();
+  return addCessnaLandingLights(addAircraftLights(addRudderDetails(aircraft)));
 }
 
 export function buildWorld(scene){
@@ -418,18 +716,135 @@ export function buildWorld(scene){
   box(scene,118,.04,.35,taxiPaint,-359,20.27,795);box(scene,.35,.04,170,taxiPaint,-418,20.27,835);
   for(const z of [755,815,925]){box(scene,34,.04,.3,taxiPaint,-433,20.28,z);box(scene,.3,.04,16,taxiPaint,-447,20.28,z);}
   // Hangars, terminal, and watchtower.
-  const hangars=[],metal=standard(0x8b9c98,{metalness:.35,roughness:.6}),trim=standard(0xd9dccb),interior=standard(0x303c3b),roofMetal=standard(0x49635f,{metalness:.45}),safetyYellow=standard(0xe8b34f),lamp=standard(0xffe6ab,{emissive:0xffc66d,emissiveIntensity:.8});
+  const hangars=[],metal=standard(0x8b9c98,{metalness:.35,roughness:.6}),trim=standard(0xd9dccb),roofMetal=standard(0x49635f,{metalness:.45}),safetyYellow=standard(0xe8b34f),lamp=standard(0xffe6ab,{emissive:0xffc66d,emissiveIntensity:.8});
+  function hangarWallMaterial(source){
+    const map=new THREE.TextureLoader().load(source);
+    map.colorSpace=THREE.SRGBColorSpace;
+    map.anisotropy=4;
+    return standard(0xffffff,{map});
+  }
+  const sideWallMaterial=hangarWallMaterial(HANGAR_SIDE_WALL_TEXTURE);
+  const backWallMaterial=hangarWallMaterial(HANGAR_BACK_WALL_TEXTURE);
+  const hangarFloor=.2,sideWallZ=25.29,roofPitch=Math.atan2(7,26);
+  // Height of the lower face of the sloping roof at a given distance from the ridge.
+  const ceilingAt=z=>21.5+(13-Math.abs(z))*Math.tan(roofPitch)-.3/Math.cos(roofPitch);
+  const sideWallHeight=ceilingAt(sideWallZ)-hangarFloor;
+  const rearWallX=-23.49,sideWallFrontX=24;
+  const sideWallWidth=sideWallFrontX-rearWallX;
+  const sideWallPhoto=new THREE.PlaneGeometry(sideWallWidth,sideWallHeight).translate(0,sideWallHeight/2,0);
+  // The painted brace ends sit just inside the image edges. Place them at the wall intersections.
+  const sideWallUV=sideWallPhoto.attributes.uv;
+  const sideBraceEndU=7/1065,sideBraceEndV=1-252/264;
+  for(let i=0;i<sideWallUV.count;i++){
+    sideWallUV.setXY(i,sideBraceEndU+sideWallUV.getX(i)*(1-2*sideBraceEndU),
+      sideBraceEndV+sideWallUV.getY(i)*(1-sideBraceEndV));
+  }
+  const backWallWidth=2*sideWallZ,backWallImageWidth=1024,backWallImageHeight=320;
+  const rearBraceEndInset=25,rearBraceEndV=1-312/backWallImageHeight;
+  const rearBraceJointV=1-15/backWallImageHeight;
+  const rearCrossBeamY=ceilingAt(sideWallZ)-.09;
+  const backWallHeight=rearCrossBeamY-hangarFloor;
+  const backWallPhoto=new THREE.PlaneGeometry(backWallWidth,backWallHeight).translate(0,backWallHeight/2,0);
+  const backWallUV=backWallPhoto.attributes.uv,backWallPositions=backWallPhoto.attributes.position;
+  const rearImageWidth=backWallWidth*backWallImageWidth/(backWallImageWidth-2*rearBraceEndInset);
+  for(let i=0;i<backWallUV.count;i++){
+    backWallUV.setXY(i,.5+backWallPositions.getX(i)/rearImageWidth,
+      rearBraceEndV+backWallUV.getY(i)*(rearBraceJointV-rearBraceEndV));
+  }
+  const rearPeakHeight=ceilingAt(0)-18;
+  const rearPeakShape=new THREE.Shape();
+  rearPeakShape.moveTo(-25.5,0);rearPeakShape.lineTo(25.5,0);rearPeakShape.lineTo(0,rearPeakHeight);rearPeakShape.closePath();
+  const rearPeakWall=new THREE.ExtrudeGeometry(rearPeakShape,{depth:1,bevelEnabled:false}).translate(0,18,0);
+  const rearPeakPhoto=new THREE.ShapeGeometry(rearPeakShape).scale(1,(ceilingAt(0)-rearCrossBeamY)/rearPeakHeight,1);
+  const peakPositions=rearPeakPhoto.attributes.position,peakUV=rearPeakPhoto.attributes.uv;
+  // Fit the 1024 × 329 image to the wall width and let the roofline crop it.
+  const rearPeakImageHeight=rearImageWidth*backWallImageHeight/backWallImageWidth;
+  for(let i=0;i<peakPositions.count;i++){
+    peakUV.setXY(i,.5+peakPositions.getX(i)/rearImageWidth,rearBraceJointV-peakPositions.getY(i)/rearPeakImageHeight);
+  }
+  rearPeakPhoto.translate(0,backWallHeight,0);
+  // Reuse the side-wall header texture for the sloped and horizontal rear beams.
+  const headerTextureFraction=12/264,headerHeight=sideWallHeight*headerTextureFraction;
+  const rearHeaderPhoto=new THREE.PlaneGeometry(2*sideWallZ,headerHeight,2);
+  const headerUV=rearHeaderPhoto.attributes.uv;
+  for(let i=0;i<headerUV.count;i++)headerUV.setY(i,1-(1-headerUV.getY(i))*headerTextureFraction);
+  const rearCrossBeamPhoto=rearHeaderPhoto.clone().translate(0,sideWallHeight-headerHeight/2,0);
+  const headerPositions=rearHeaderPhoto.attributes.position;
+  for(let i=0;i<headerPositions.count;i++){
+    const x=headerPositions.getX(i);
+    headerPositions.setY(i,headerPositions.getY(i)+ceilingAt(x)-hangarFloor-headerHeight/2);
+  }
+  const skylightCenters=[-16,0,16],skylightWidth=7.4,skylightDepth=8.5;
+  function roofRectangle(path,x,z,width,depth){
+    path.moveTo(x-width/2,z-depth/2);path.lineTo(x+width/2,z-depth/2);
+    path.lineTo(x+width/2,z+depth/2);path.lineTo(x-width/2,z+depth/2);path.closePath();
+    return path;
+  }
+  const roofShape=roofRectangle(new THREE.Shape(),0,0,51,27.1);
+  for(const x of skylightCenters)roofShape.holes.push(roofRectangle(new THREE.Path(),x,0,skylightWidth,skylightDepth));
+  const roofSection=new THREE.ExtrudeGeometry(roofShape,{depth:.6,bevelEnabled:false}).rotateX(-Math.PI/2).translate(0,-.3,0);
+  const skylightPane=new THREE.PlaneGeometry(skylightWidth,skylightDepth).rotateX(-Math.PI/2);
+  const skylightGlass=standard(0xa2c4ce,{transparent:true,opacity:.20,depthWrite:false,side:THREE.DoubleSide,roughness:.22});
+  const wallJoint=standard(0x3c4441),headerBeamHeight=.34,headerBeamDepth=.30;
+  const rearBraceMetal=standard(0x79766b,{metalness:.16,roughness:.74});
+  const skylightMullion=new THREE.BoxGeometry(.2,.64,skylightDepth);
+  function addHangarWallPhoto(hangar,name,material,geometry,x,z,rotation){
+    const photo=mesh(hangar,geometry,material,x,hangarFloor,z);
+    photo.name=name;
+    photo.rotation.y=rotation;
+  }
   for(const [index,z] of [780,900].entries()){
     const hangar=new THREE.Group();hangar.name='Hangar '+(index+1);hangar.position.set(-475,20.2,z);scene.add(hangar);hangars.push(hangar);
-    box(hangar,51,.4,56,stone,0,0,0);
+    box(hangar,51,.4,56,stone,0,0,0).name='Hangar floor';
     box(hangar,1,18,52,metal,-24,9,0);
+    mesh(hangar,rearPeakWall,metal,-24.5,0,0).rotation.y=Math.PI/2;
+    addHangarWallPhoto(hangar,'Hangar back wall photo',backWallMaterial,backWallPhoto,rearWallX,0,Math.PI/2);
+    addHangarWallPhoto(hangar,'Hangar rear peak photo',backWallMaterial,rearPeakPhoto,rearWallX,0,Math.PI/2);
+    addHangarWallPhoto(hangar,'Hangar rear header photo',sideWallMaterial,rearHeaderPhoto,-23.48,0,Math.PI/2);
+    addHangarWallPhoto(hangar,'Hangar rear crossbeam photo',sideWallMaterial,rearCrossBeamPhoto,-23.47,0,Math.PI/2);
+    box(hangar,headerBeamDepth,headerBeamHeight,2*sideWallZ,wallJoint,-23.39,rearCrossBeamY,0).name='Hangar rear crossbeam';
+    // Tie each V and its center upright into the same horizontal panel seam.
+    const rearBayCount=8;
+    const rearBraceTop=ceilingAt(sideWallZ)-headerHeight;
+    const braceSeamV=1-56/backWallImageHeight;
+    const rearBraceBottom=hangarFloor+backWallHeight*(braceSeamV-rearBraceEndV)/(rearBraceJointV-rearBraceEndV);
+    const rearBraceRise=rearBraceTop-rearBraceBottom;
+    const rearBraceCenterY=(rearBraceTop+rearBraceBottom)/2,braceX=rearWallX+.045;
+    for(let bay=0;bay<rearBayCount;bay++){
+      const left=Math.max(-sideWallZ,(bay/rearBayCount-.5)*rearImageWidth);
+      const right=Math.min(sideWallZ,((bay+1)/rearBayCount-.5)*rearImageWidth);
+      const middle=(left+right)/2,halfSpan=(right-left)/2;
+      const length=Math.hypot(rearBraceRise,halfSpan);
+      for(const end of [left,right]){
+        const brace=box(hangar,.065,length,.095,rearBraceMetal,braceX,rearBraceCenterY,(middle+end)/2);
+        brace.name='Hangar rear bay brace';
+        brace.rotation.x=Math.atan2(end-middle,rearBraceRise);
+      }
+      box(hangar,.065,rearBraceRise,.065,rearBraceMetal,braceX,rearBraceCenterY,middle)
+        .name='Hangar rear bay upright';
+      box(hangar,.045,.13,.17,wallJoint,braceX+.031,rearBraceBottom,middle)
+        .name='Hangar rear bay joint';
+    }
     for(const side of [-1,1]){
       box(hangar,48,18,1,metal,0,9,side*26);
+      addHangarWallPhoto(hangar,'Hangar side wall photo',sideWallMaterial,sideWallPhoto,rearWallX+sideWallWidth/2,side*sideWallZ,side===1?Math.PI:0);
+      box(hangar,47.7,headerBeamHeight,headerBeamDepth,wallJoint,.25,ceilingAt(sideWallZ)-.09,side*sideWallZ).name='Hangar side header beam';
+      box(hangar,47.7,.22,.26,wallJoint,.25,hangarFloor+.08,side*(sideWallZ-.02));
+      box(hangar,.28,sideWallHeight,.28,wallJoint,-23.39,hangarFloor+sideWallHeight/2,side*(sideWallZ-.10));
+      const rearHeader=box(hangar,headerBeamDepth,headerBeamHeight,sideWallZ/Math.cos(roofPitch),wallJoint,-23.39,ceilingAt(sideWallZ/2)-.09,side*sideWallZ/2);
+      rearHeader.name='Hangar rear header beam';
+      rearHeader.rotation.x=side*roofPitch;
       // Raised seams, contrasting sill, and clerestory windows along both sides.
       box(hangar,49,1.3,1.4,trim,0,1,side*26);
       for(let x=-22;x<=22;x+=4)box(hangar,.18,17,.35,trim,x,9,side*26.6);
       for(let x=-16;x<=16;x+=8){box(hangar,5.8,3,.15,glass,x,14.5,side*26.7);box(hangar,.16,3.2,.3,trim,x,14.5,side*26.8);}
-      const panel=box(hangar,51,.6,27.1,roofMetal,0,21.5,side*13);panel.rotation.x=side*Math.atan2(7,26);
+      const roofSlope=new THREE.Group();
+      roofSlope.position.set(0,21.5,side*13);roofSlope.rotation.x=side*roofPitch;hangar.add(roofSlope);
+      mesh(roofSlope,roofSection,roofMetal).name='Hangar roof with skylight openings';
+      for(const x of skylightCenters){
+        mesh(roofSlope,skylightPane,skylightGlass,x,.28,0).name='Hangar skylight';
+        mesh(roofSlope,skylightMullion,roofMetal,x,0,0);
+      }
       box(hangar,51,.5,.6,trim,0,18,side*26.4);
       // Sliding door leaves frame a recessed, open central bay.
       box(hangar,1.2,18,2,trim,24,9,side*25);
@@ -440,23 +855,21 @@ export function buildWorld(scene){
       box(hangar,.22,.1,17,paint,42,.15,side*11);
       const bollard=mesh(hangar,new THREE.CylinderGeometry(.4,.4,2.3,8),safetyYellow,28,1.15,side*25);bollard.castShadow=true;
     }
-    box(hangar,1,16,25,interior,-22,8,0);
     box(hangar,1.8,2,52,trim,24,17,0);
     box(hangar,51,.55,1.1,trim,0,25,0);
-    // Exposed roof trusses and a triangular gable above the door track.
-    const gable=new THREE.Shape();gable.moveTo(-26,18);gable.lineTo(26,18);gable.lineTo(0,25);gable.closePath();
-    const face=mesh(hangar,new THREE.ShapeGeometry(gable),metal,24.3,0,0);face.rotation.y=Math.PI/2;
-    for(const x of [-20,-5,10,23]){
-      const points=[new THREE.Vector3(x,18,-25),new THREE.Vector3(x,24.7,0),new THREE.Vector3(x,18,25),new THREE.Vector3(x,18,-25)];
-      hangar.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),new THREE.LineBasicMaterial({color:0xc5cdbf})));
-    }
+    // Solid gable and ridge trim close the joints above the bay and along the roof.
+    mesh(hangar,rearPeakWall,metal,23.5,0,0).rotation.y=Math.PI/2;
+    box(hangar,49,.31,.9,wallJoint,0,ceilingAt(0)-.16,0);
+    box(hangar,.26,.22,50.7,wallJoint,-23.38,hangarFloor+.08,0);
     box(hangar,.25,7,3.5,roofMetal,-24.6,3.5,17);box(hangar,.3,.2,.5,trim,-24.8,3.6,16);
     box(hangar,5,2,5,metal,-10,25.5,0);box(hangar,6,.4,6,trim,-10,26.7,0);
     const signCanvas=document.createElement('canvas');signCanvas.width=512;signCanvas.height=96;
     const sign=signCanvas.getContext('2d');sign.fillStyle='#234a47';sign.fillRect(0,0,512,96);sign.strokeStyle='#e8dfbd';sign.lineWidth=6;sign.strokeRect(5,5,502,86);sign.fillStyle='#fff1cd';sign.font='bold 30px Arial';sign.textAlign='center';sign.fillText('CLOUDREST  /  HANGAR 0'+(index+1),256,59);
     const plaque=mesh(hangar,new THREE.PlaneGeometry(20,3.75),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(signCanvas)}),25,20,0);plaque.rotation.y=Math.PI/2;plaque.name='Hangar sign';
     box(hangar,26,.08,.25,paint,41,.15,0);
-    hangar.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+    hangar.traverse(o=>{
+      if(o.isMesh&&o.material!==skylightGlass){o.castShadow=true;o.receiveShadow=true;}
+    });
     obstacles.push({x:-475,z,w:52,d:56,top:47.5});
   }
   box(scene,36,11,25,stone,-430,25.5,600).castShadow=true;box(scene,38,1,28,roof,-430,31.5,600);
@@ -472,7 +885,7 @@ export function buildWorld(scene){
   box(remote,100,.04,.35,taxiPaint,50,.26,80);box(remote,.35,.04,180,taxiPaint,100,.26,100);
   const remoteHangar=hangars[0].clone(true);remoteHangar.name='Ridgeview Hangar';remoteHangar.position.set(a.x+175,a.elevation+.2,a.z+100);remoteHangar.rotation.y=Math.PI;scene.add(remoteHangar);
   // Give the cloned hangar its own airport sign.
-  remoteHangar.traverse(o=>{if(o.isMesh&&o.geometry.type==='PlaneGeometry'&&o.material.map){const c=document.createElement('canvas');c.width=512;c.height=96;const ctx=c.getContext('2d');ctx.fillStyle='#234a47';ctx.fillRect(0,0,512,96);ctx.fillStyle='#fff1cd';ctx.font='bold 32px Arial';ctx.textAlign='center';ctx.fillText('RIDGEVIEW / HANGAR',256,59);o.material=new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c)});}});
+  remoteHangar.traverse(o=>{if(o.name==='Hangar sign'){const c=document.createElement('canvas');c.width=512;c.height=96;const ctx=c.getContext('2d');ctx.fillStyle='#234a47';ctx.fillRect(0,0,512,96);ctx.fillStyle='#fff1cd';ctx.font='bold 32px Arial';ctx.textAlign='center';ctx.fillText('RIDGEVIEW / HANGAR',256,59);o.material=new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c)});}});
   hangars.push(remoteHangar);
   box(remote,34,10,24,stone,155,5,-15).castShadow=true;box(remote,37,1,27,roofMetal,155,10.5,-15);
   box(remote,26,3,.2,glass,155,6,-27.2);box(remote,9,23,9,stone,190,11.5,-15);box(remote,13,6,13,glass,190,26,-15);box(remote,15,1,15,roofMetal,190,29.5,-15);
@@ -495,8 +908,39 @@ export function buildWorld(scene){
     houseLights.addHouse({x,z,w,d,h});
     obstacles.push({x,z,w,d,top:20+h*1.6});
   }
-  box(scene,30,15,45,stone,-815,27.5,1105).castShadow=true;box(scene,10,36,10,stone,-815,38,1078).castShadow=true;
-  mesh(scene,new THREE.ConeGeometry(8,20,4),standard(0x4d746e),-815,66,1078).rotation.y=Math.PI/4;
+  const church=new THREE.Group();church.name='Cloudrest church';church.position.set(-815,20,1105);scene.add(church);
+  box(church,30,15,45,stone,0,7.5,0).castShadow=true;
+  box(church,10,36,10,stone,0,18,-27).castShadow=true;
+  mesh(church,new THREE.ConeGeometry(8,20,4),standard(0x4d746e),0,46,-27).rotation.y=Math.PI/4;
+  function churchArch(halfWidth,sill,spring,tip){
+    const shape=new THREE.Shape();
+    const rise=tip-spring;
+    shape.moveTo(-halfWidth,sill);
+    shape.lineTo(halfWidth,sill);
+    shape.lineTo(halfWidth,spring);
+    shape.bezierCurveTo(halfWidth,spring+rise*.42,halfWidth*.61,tip-rise*.22,0,tip);
+    shape.bezierCurveTo(-halfWidth*.61,tip-rise*.22,-halfWidth,spring+rise*.42,-halfWidth,spring);
+    shape.closePath();
+    return new THREE.ShapeGeometry(shape,12);
+  }
+  const windowFrame=churchArch(1.2,0,2.6,4.3),windowPane=churchArch(.99,.21,2.6,4.09);
+  const windowStone=standard(0xab9878);
+  const churchWindowLights=new THREE.Group();
+  churchWindowLights.name='Cloudrest lit church windows';
+  churchWindowLights.position.copy(church.position);
+  houseLights.group.add(churchWindowLights);
+  const litWindow=new THREE.MeshBasicMaterial({color:0xffcf82,toneMapped:false});
+  const windowOffsets=[-15,-9,-3,3,9,15];
+  for(const side of [-1,1])for(const [index,offset] of windowOffsets.entries()){
+    const window=new THREE.Group();window.name='Arched church window';
+    window.position.set(side*15,5.35,offset);window.rotation.y=side*Math.PI/2;church.add(window);
+    mesh(window,windowFrame,windowStone,0,0,.04);
+    mesh(window,windowPane,glass,0,0,.08);
+    if(index<2){
+      const glow=mesh(churchWindowLights,windowPane,litWindow,side*15.10,window.position.y,offset);
+      glow.rotation.y=window.rotation.y;
+    }
+  }
   obstacles.push({x:-815,z:1095,w:32,d:65,top:76});
   const south=new THREE.Group(),strip=SOUTH_STRIP,village=SOUTH_SETTLEMENT;
   south.name='Southdell settlement and dirt strip';south.position.y=strip.elevation;scene.add(south);
@@ -638,7 +1082,12 @@ export function buildWorld(scene){
   scene.traverse(part=>{
     if(part.isMesh&&markingMaterials.has(part.material))part.receiveShadow=true;
   });
-  const homeMarker=airportMarkers[0],airportLighting=createAirportLighting(scene,AIRPORTS),hangarLighting=createHangarLighting(scene,hangars);
+  const hangarFootprints=hangars.map(hangar=>{
+    const floor=hangar.getObjectByName('Hangar floor');
+    floor.updateWorldMatrix(true,false);
+    return new THREE.Box3().setFromObject(floor);
+  });
+  const homeMarker=airportMarkers[0],airportLighting=createAirportLighting(scene,AIRPORTS,hangarFootprints),hangarLighting=createHangarLighting(scene,hangars);
   obstacles.push({x:-449,z:861,w:.5,d:.5,top:45.5},{x:SECOND_AIRPORT.x+148,z:SECOND_AIRPORT.z+60,w:.5,d:.5,top:SECOND_AIRPORT.elevation+25.5});
   return {sky,sun,water,bridge,southBridge,airportLighting,houseLights,hangarLighting,hangars,parkedAircraft,setParkedLivery,remoteAirport:remote,southSettlement:south,dirtRunway,airportMarkers,gates,homeMarker,obstacles,terrain,trees:count};
 }

@@ -6,7 +6,7 @@ export const AIRPORT_LIGHTING_MODES=['sunrise','sunset','night'];
 // FAA-style four-box PAPI, with a nominal three-degree approach.
 export function papiWhiteCount(angle){return [2.5,2+50/60,3+10/60,3.5].filter(a=>angle>=a).length;}
 
-export function createAirportLighting(scene,airports){
+export function createAirportLighting(scene,airports,taxiwayExclusions=[]){
   const root=new THREE.Group();root.name='Airport lighting';scene.add(root);
   const active=new THREE.Group();active.name='Illuminated airport lamps';root.add(active);
   const texture=glowTexture(),fixtures=[],ends=[],papis=[],beacons=[],batches=[];
@@ -26,7 +26,11 @@ export function createAirportLighting(scene,airports){
   function taxiPath(positions,path,y){
     for(let k=1;k<path.length;k++){
       const [ax,az]=path[k-1],[bx,bz]=path[k],length=Math.hypot(bx-ax,bz-az),steps=Math.ceil(length/18);
-      for(let j=0;j<=steps;j++){const t=j/steps,x=THREE.MathUtils.lerp(ax,bx,t),z=THREE.MathUtils.lerp(az,bz,t);positions.push(x,y,z);fixture(x,y,z);}
+      for(let j=0;j<=steps;j++){
+        const t=j/steps,x=THREE.MathUtils.lerp(ax,bx,t),z=THREE.MathUtils.lerp(az,bz,t);
+        if(taxiwayExclusions.some(({min,max})=>x>=min.x&&x<=max.x&&z>=min.z&&z<=max.z))continue;
+        positions.push(x,y,z);fixture(x,y,z);
+      }
     }
   }
   for(const airport of airports){
