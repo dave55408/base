@@ -82,7 +82,7 @@ export function cessnaControlGeometry(planform,leadingAt){
   });
 }
 
-export function horizontalTailGeometry(stations,isElevator=false,chordScale=1){
+export function horizontalTailGeometry(stations,isElevator=false,chordScale=1,caps){
   const steps=24,hingeGap=.011,thicknessRatio=.088,edgeHalfHeight=.01;
   const rings=stations.map(([x,leading,hinge,trailing,extension=0])=>{
     const chord=trailing-leading;
@@ -101,7 +101,7 @@ export function horizontalTailGeometry(stations,isElevator=false,chordScale=1){
     if(isElevator)lower.push(upper[0]);
     return [...upper,...lower];
   });
-  return loftSections(rings);
+  return loftSections(rings,caps);
 }
 
 export function verticalTailGeometry(outline,minHeight,maxHeight,isRudder=false){

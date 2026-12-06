@@ -186,8 +186,9 @@ body.night-ui .flight-reticle{color:#ad8c69;opacity:.55}
 .keyboard-layout{
   display:grid;grid-template-columns:repeat(14,minmax(0,1fr));grid-auto-rows:15px;gap:2px;
   grid-template-areas:
-    ". w e r t . . . . . . lbr . ."
-    ". s . . g . . . . . . quote . ."
+    ". . . . . . . . . . . equals . ."
+    ". w e r t . . . . . . . rbr ."
+    ". s . . g . . . . . . . . ."
     ". . x . . b . . . . . . up ."
     ". . space space space space space space space . . left down right";
   padding:6px 3px;margin-bottom:8px;background:#07181d5e;border:1px solid #fff4d926;border-radius:5px;
@@ -195,7 +196,7 @@ body.night-ui .flight-reticle{color:#ad8c69;opacity:.55}
 .keyboard-guide .keyboard-layout kbd{width:100%;height:15px;min-width:0;padding:0;font-size:8px}
 .keyboard-guide ul{display:grid;gap:3px;list-style:none;margin:0;padding:0}
 .keyboard-guide li{display:grid;grid-template-columns:66px 1fr;align-items:center;gap:5px;font-size:10px;line-height:1.2}
-.keyboard-layout [data-flight-key="s"],.keyboard-layout [data-flight-key="g"],.keyboard-layout [data-flight-key="'"]{transform:translateX(50%)}
+.keyboard-layout [data-flight-key="s"],.keyboard-layout [data-flight-key="g"]{transform:translateX(50%)}
 .keyboard-guide kbd.is-pressed{background-color:#fff4dc1e}
 body.night-ui .keyboard-guide kbd.is-pressed{background-color:#40322555}
 .keyboard-guide li span{display:flex;align-items:center;gap:3px}
@@ -211,6 +212,16 @@ body:not(.ready):not(.cockpit-view) .keyboard-guide{position:absolute;right:0;bo
   body.cockpit-view .keyboard-guide{bottom:108px}
 }
 @media(hover:none) and (pointer:coarse){.keyboard-guide{display:none}}
+
+@media (hover:hover), (pointer:fine){
+  body:not(.ready):not(.cockpit-view) :is(.map-panel,.keyboard-guide){width:224px;height:312px}
+  body:not(.ready):not(.cockpit-view) .map-panel{
+    display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;padding:10px 12px;
+  }
+  body:not(.ready):not(.cockpit-view) #map{
+    width:100%;height:auto;aspect-ratio:1;place-self:center;margin:0;
+  }
+}
 
 body.clean-view > :is(header,.vignette,.flight-reticle,.welcome,.map-panel,.bottom-hint,.touch-controls,.dialog){
   display:none!important;

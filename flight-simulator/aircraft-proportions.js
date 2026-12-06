@@ -37,7 +37,7 @@ export const finPoint=([x,y,z])=>[x*.9,-.48+(y-.15)*FIN_HEIGHT_SCALE,2.94+(z-3.0
 export function applyReferenceProportions(aircraft){
   const {group,propeller,flaps,ailerons,elevators,rudder,wheels}=aircraft;
   const sourceHinge=rudder.position.clone(),sourceAxis=aircraft.rudderAxis.clone();
-  const wingRoots=new Set([...flaps,...ailerons]),tailRoots=new Set(elevators),records=[];
+  const wingRoots=new Set([...flaps,...ailerons]),tailRoots=new Set([...elevators,group.getObjectByName('Horizontal stabilizer')]),records=[];
   group.updateMatrixWorld(true);
   function contains(roots,part){for(let p=part;p&&p!==group;p=p.parent)if(roots.has(p))return true;return false;}
   function around(center,target,scale){return point=>point.map((v,i)=>target[i]+(v-center[i])*scale[i]);}
@@ -60,7 +60,7 @@ export function applyReferenceProportions(aircraft){
     }
     else if(part.userData.rodEnds)map=rodMapper(part.userData.rodEnds,part.userData.wingStrut);
     else if(contains(wingRoots,part)||['Tapered high wing','Left red wingtip','Right red wingtip','Wingtip light'].includes(part.name))map=wingPoint;
-    else if(contains(tailRoots,part)||part.name==='Horizontal stabilizer')map=stabilizerPoint;
+    else if(contains(tailRoots,part))map=stabilizerPoint;
     else if(contains(new Set([rudder]),part)||['Swept vertical tail','Red vertical tail tip'].includes(part.name))map=finPoint;
     else if(wheels.includes(part)||part.name==='Wheel hub')map=around(center,[center[0],center[2]<0?-1.85:-1.80,center[2]<0?-2.87:-1.03],[.60,.53,.53]);
     else if(/wheel fairing/i.test(part.name))map=around(center,[center[0],center[2]<0?-1.76:-1.69,center[2]<0?-2.87:-1.03],[.60,.60,.60]);

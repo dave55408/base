@@ -389,7 +389,8 @@ test('tail has a level upper edge and the rudder carries ribs and an ID on both 
 test('drawn tail outline has a forward root fillet and a broad rudder below and aft of the stabilizer',()=>{
   const a=makeAircraft({livery:'silver-red'});a.group.updateMatrixWorld(true);
   const fin=new THREE.Box3().setFromObject(a.group.getObjectByName('Swept vertical tail'));
-  const rudder=new THREE.Box3().setFromObject(a.rudder),stabilizer=new THREE.Box3().setFromObject(a.group.getObjectByName('Horizontal stabilizer'));
+  const rudder=new THREE.Box3().setFromObject(a.rudder),fixedTail=a.group.getObjectByName('Horizontal stabilizer');
+  const stabilizer=new THREE.Box3().setFromObject(fixedTail);
   const elevators=new THREE.Box3();for(const elevator of a.elevators)elevators.union(new THREE.Box3().setFromObject(elevator));
   assert(fin.min.z>1.98&&fin.min.z<2.03);
   const innerElevator=a.elevators[0].getObjectByName('Elevator airfoil');
@@ -400,9 +401,40 @@ test('drawn tail outline has a forward root fillet and a broad rudder below and 
     if(Math.abs(point.x)<.20)leading=Math.min(leading,point.z);
   }
   assert(Math.abs(a.rudder.position.z-leading)<.001,'the rudder starts at the front edge of the elevators');
+  for(const elevator of a.elevators){
+    const label=elevator.name.split(' ')[0];
+    const skin=elevator.getObjectByName('Elevator airfoil'),tip=elevator.getObjectByName(label+' red elevator tip');
+    const fixedTip=fixedTail.getObjectByName(label+' red stabilizer tip');
+    const wingtip=a.group.getObjectByName(label+' red wingtip');
+    assert.equal(tip.material,wingtip.material);
+    assert.equal(fixedTip.material,wingtip.material);
+    const sections=new Map();
+    const spans=part=>{
+      const positions=part.geometry.attributes.position;
+      return Array.from({length:positions.count},(_,i)=>Math.abs(part.localToWorld(point.fromBufferAttribute(positions,i)).x));
+    };
+    const paintEdge=Math.max(...spans(skin));
+    assert(Math.abs(paintEdge-Math.min(...spans(tip)))<1e-6,'moving paint meets at the split');
+    assert(Math.abs(paintEdge-Math.min(...spans(fixedTip)))<1e-6,'fixed and moving paint align');
+    for(const part of [skin,tip]){
+      const positions=part.geometry.attributes.position;
+      for(let i=0;i<positions.count;i++){
+        part.localToWorld(point.fromBufferAttribute(positions,i));
+        const span=Math.abs(point.x);
+        const [front,back]=sections.get(span)??[Infinity,-Infinity];
+        sections.set(span,[Math.min(front,point.z),Math.max(back,point.z)]);
+      }
+    }
+    const ordered=[...sections].sort(([a],[b])=>a-b);
+    for(const [,[front]] of ordered)assert(Math.abs(front-leading)<.001,'hinge stays straight to the outer tip');
+    const [[rootX,[,rootZ]],[midX,[,midZ]],,[tipX,[,tipZ]]]=ordered.slice(1,5);
+    assert(Math.abs(midZ-THREE.MathUtils.lerp(rootZ,tipZ,(midX-rootX)/(tipX-rootX)))<.001,'trailing edge stays straight between its corners');
+    assert(ordered[0][1][1]<rootZ-.45,'inner corner angles away from the rudder');
+    assert(ordered.at(-1)[1][1]<tipZ-.25,'outer corner tapers into the tip');
+  }
   assert(a.rudder.position.z-fin.max.z>.01&&a.rudder.position.z-fin.max.z<.02,'fixed fin ends at the rudder hinge clearance');
   assert(Math.abs(a.bodyPoint([0,0,4.10])[2]-4.317)<1e-6);
-  assert(Math.abs(elevators.max.z-4.86937)<.002);
+  assert(Math.abs(elevators.max.z-4.85695)<.002);
   assert(Math.abs(rudder.max.z-4.94264)<.002&&rudder.max.z>elevators.max.z+.07);
   assert(rudder.min.y<stabilizer.min.y-.35);
   assert(a.rudderAxis.distanceTo(new THREE.Vector3(0,1,0))<1e-6);

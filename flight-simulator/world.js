@@ -433,35 +433,50 @@ export function makeAircraft({livery='classic'}={}){
       standard(side<0?0xe35e3e:0x8ecb96,{emissive:side<0?0x8e2113:0x2b6e38}),lightX,lightMount.point.y,lightZ);
     light.name='Wingtip light';
   }
-  // Span stations follow the top view: swept leading edge, rounded tips, and elevator horns.
-  const tailY=.23,tailHinge=4.10,innerHingeOffset=.15;
-  const tailControlChordScale=.75*.90;
-  // The last value extends only the moving chord, leaving the V-shaped root cutout open.
+  const tailY=.23,tailHinge=4.10,tailControlChordScale=.75*.90;
+  const rootCorner=.37,paintLine=1.81,trailingCorner=1.84;
+  const trailingAt=x=>THREE.MathUtils.lerp(4.96,4.70,(x-rootCorner)/(trailingCorner-rootCorner));
+  // Trace the green outline from the root to the straight hinge at the rounded tip.
   const tailStations=[
-    [0,3.20,tailHinge,4.62],
-    [innerHingeOffset,3.22,tailHinge,4.132],
-    [.50,3.25,tailHinge,4.62,.36],
-    [1.855,3.478,tailHinge,4.43,.29],
-    [1.88,3.482,3.90,4.427,.287],
-    [1.961,3.50,3.90,4.414,.279],
-    [2.014,3.55,3.90,4.33,.26],
-    [2.039,3.62,3.90,4.22,.235],
-    [2.05,3.72,3.90,4.125,.205],
+    [0,3.20,4.62],
+    [.15,3.22,4.132],
+    [rootCorner,3.233,4.62,trailingAt(rootCorner)],
+    [.72,3.33,4.55,trailingAt(.72)],
+    [paintLine,3.515,4.44,trailingAt(paintLine)],
+    [trailingCorner,3.522,4.43,trailingAt(trailingCorner)],
+    [1.91,3.539,4.34,4.57],
+    [1.955,3.568,4.24,4.39],
+    [1.98,3.60,4.116],
+  ].map(([x,leading,sectionEnd,movingEnd=sectionEnd])=>[x,leading,tailHinge,sectionEnd,movingEnd-sectionEnd]);
+  // The widest part of the rounded edge is ahead of the hinge.
+  const elevatorTipStations=tailStations.filter(([x])=>x>=paintLine);
+  const fixedTipStations=[
+    ...elevatorTipStations,
+    [1.995,3.635,4.02,4.116],
+    [2.012,3.69,3.935,4.116],
+    [2.02,3.77,3.82,4.116],
   ];
-  const fixedTailStations=[...tailStations.slice(1).map(([x,...chord])=>[-x,...chord]).reverse(),...tailStations];
-  const stabilizer=mesh(group,horizontalTailGeometry(fixedTailStations),cream,0,tailY);
+  const stationsOnSide=(stations,side)=>side>0?stations:stations.map(([x,...chord])=>[-x,...chord]).reverse();
+  const inboardStations=tailStations.filter(([x])=>x<=paintLine);
+  const stabilizerStations=[...stationsOnSide(inboardStations.slice(1),-1),...inboardStations];
+  const stabilizer=mesh(group,horizontalTailGeometry(stabilizerStations,false,1,{capStart:false,capEnd:false}),cream,0,tailY);
   stabilizer.name='Horizontal stabilizer';
   for(const side of [-1,1]){
+    const label=side<0?'Left':'Right';
+    // The fixed and moving paint start at the same span station without overlapping faces.
+    const tipCaps={capStart:side<0,capEnd:side>0};
+    const innerCaps={capStart:side>0,capEnd:side<0};
+    const fixedTip=mesh(stabilizer,horizontalTailGeometry(stationsOnSide(fixedTipStations,side),false,1,tipCaps),gold);
+    fixedTip.name=label+' red stabilizer tip';
     const elevator=new THREE.Group();
-    elevator.name=side<0?'Left elevator':'Right elevator';
+    elevator.name=label+' elevator';
     elevator.position.set(0,tailY,tailHinge);group.add(elevator);
-    // The inboard trailing corners sweep outwards to clear the rudder through its travel.
-    const stations=tailStations.slice(1).map(([x,...chord])=>[side*x,...chord]);
-    if(side<0)stations.reverse();
-    const geometry=horizontalTailGeometry(stations,true,tailControlChordScale).translate(0,0,-tailHinge);
-    const elevatorSkin=mesh(elevator,geometry,polished?cream:teal);
+    const elevatorGeometry=(stations,caps)=>horizontalTailGeometry(stationsOnSide(stations,side),true,tailControlChordScale,caps).translate(0,0,-tailHinge);
+    const elevatorSkin=mesh(elevator,elevatorGeometry(inboardStations.slice(1),innerCaps),polished?cream:teal);
     elevatorSkin.name='Elevator airfoil';
     addControlRibs(elevatorSkin,'Elevator rib markings');
+    const elevatorTip=mesh(elevator,elevatorGeometry(elevatorTipStations,tipCaps),gold);
+    elevatorTip.name=label+' red elevator tip';
     elevators.push(elevator);
   }
   // Rounded leading crown, upright hinge, swept rear edge and rounded lower tip.

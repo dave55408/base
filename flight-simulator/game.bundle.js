@@ -30731,7 +30731,7 @@ void main() {
   function applyReferenceProportions(aircraft2) {
     const { group, propeller: propeller2, flaps, ailerons, elevators, rudder, wheels } = aircraft2;
     const sourceHinge = rudder.position.clone(), sourceAxis = aircraft2.rudderAxis.clone();
-    const wingRoots = /* @__PURE__ */ new Set([...flaps, ...ailerons]), tailRoots = new Set(elevators), records = [];
+    const wingRoots = /* @__PURE__ */ new Set([...flaps, ...ailerons]), tailRoots = /* @__PURE__ */ new Set([...elevators, group.getObjectByName("Horizontal stabilizer")]), records = [];
     group.updateMatrixWorld(true);
     function contains(roots, part) {
       for (let p = part; p && p !== group; p = p.parent) if (roots.has(p)) return true;
@@ -30763,7 +30763,7 @@ void main() {
         map = around([0, 0.02, z], [0, NOSE_CENTER_HEIGHT, z], [scale, scale, scale]);
       } else if (part.userData.rodEnds) map = rodMapper(part.userData.rodEnds, part.userData.wingStrut);
       else if (contains(wingRoots, part) || ["Tapered high wing", "Left red wingtip", "Right red wingtip", "Wingtip light"].includes(part.name)) map = wingPoint;
-      else if (contains(tailRoots, part) || part.name === "Horizontal stabilizer") map = stabilizerPoint;
+      else if (contains(tailRoots, part)) map = stabilizerPoint;
       else if (contains(/* @__PURE__ */ new Set([rudder]), part) || ["Swept vertical tail", "Red vertical tail tip"].includes(part.name)) map = finPoint;
       else if (wheels.includes(part) || part.name === "Wheel hub") map = around(center, [center[0], center[2] < 0 ? -1.85 : -1.8, center[2] < 0 ? -2.87 : -1.03], [0.6, 0.53, 0.53]);
       else if (/wheel fairing/i.test(part.name)) map = around(center, [center[0], center[2] < 0 ? -1.76 : -1.69, center[2] < 0 ? -2.87 : -1.03], [0.6, 0.6, 0.6]);
@@ -32100,7 +32100,7 @@ void main(){
       return [...upper2, ...lower2.reverse()];
     });
   }
-  function horizontalTailGeometry(stations2, isElevator = false, chordScale = 1) {
+  function horizontalTailGeometry(stations2, isElevator = false, chordScale = 1, caps) {
     const steps = 24, hingeGap = 0.011, thicknessRatio = 0.088, edgeHalfHeight = 0.01;
     const rings = stations2.map(([x, leading, hinge, trailing, extension = 0]) => {
       const chord = trailing - leading;
@@ -32117,7 +32117,7 @@ void main(){
       if (isElevator) lower2.push(upper2[0]);
       return [...upper2, ...lower2];
     });
-    return loftSections(rings);
+    return loftSections(rings, caps);
   }
   function verticalTailGeometry(outline, minHeight, maxHeight, isRudder = false) {
     const planform = outline.map(([z, y]) => [y, z]);
@@ -34583,33 +34583,48 @@ ${windshieldOpeningShader(-8e-3)}
       );
       light.name = "Wingtip light";
     }
-    const tailY = 0.23, tailHinge = 4.1, innerHingeOffset = 0.15;
-    const tailControlChordScale = 0.75 * 0.9;
+    const tailY = 0.23, tailHinge = 4.1, tailControlChordScale = 0.75 * 0.9;
+    const rootCorner = 0.37, paintLine = 1.81, trailingCorner = 1.84;
+    const trailingAt = (x) => MathUtils.lerp(4.96, 4.7, (x - rootCorner) / (trailingCorner - rootCorner));
     const tailStations = [
-      [0, 3.2, tailHinge, 4.62],
-      [innerHingeOffset, 3.22, tailHinge, 4.132],
-      [0.5, 3.25, tailHinge, 4.62, 0.36],
-      [1.855, 3.478, tailHinge, 4.43, 0.29],
-      [1.88, 3.482, 3.9, 4.427, 0.287],
-      [1.961, 3.5, 3.9, 4.414, 0.279],
-      [2.014, 3.55, 3.9, 4.33, 0.26],
-      [2.039, 3.62, 3.9, 4.22, 0.235],
-      [2.05, 3.72, 3.9, 4.125, 0.205]
+      [0, 3.2, 4.62],
+      [0.15, 3.22, 4.132],
+      [rootCorner, 3.233, 4.62, trailingAt(rootCorner)],
+      [0.72, 3.33, 4.55, trailingAt(0.72)],
+      [paintLine, 3.515, 4.44, trailingAt(paintLine)],
+      [trailingCorner, 3.522, 4.43, trailingAt(trailingCorner)],
+      [1.91, 3.539, 4.34, 4.57],
+      [1.955, 3.568, 4.24, 4.39],
+      [1.98, 3.6, 4.116]
+    ].map(([x, leading, sectionEnd, movingEnd = sectionEnd]) => [x, leading, tailHinge, sectionEnd, movingEnd - sectionEnd]);
+    const elevatorTipStations = tailStations.filter(([x]) => x >= paintLine);
+    const fixedTipStations = [
+      ...elevatorTipStations,
+      [1.995, 3.635, 4.02, 4.116],
+      [2.012, 3.69, 3.935, 4.116],
+      [2.02, 3.77, 3.82, 4.116]
     ];
-    const fixedTailStations = [...tailStations.slice(1).map(([x, ...chord]) => [-x, ...chord]).reverse(), ...tailStations];
-    const stabilizer = mesh(group, horizontalTailGeometry(fixedTailStations), cream, 0, tailY);
+    const stationsOnSide = (stations2, side) => side > 0 ? stations2 : stations2.map(([x, ...chord]) => [-x, ...chord]).reverse();
+    const inboardStations = tailStations.filter(([x]) => x <= paintLine);
+    const stabilizerStations = [...stationsOnSide(inboardStations.slice(1), -1), ...inboardStations];
+    const stabilizer = mesh(group, horizontalTailGeometry(stabilizerStations, false, 1, { capStart: false, capEnd: false }), cream, 0, tailY);
     stabilizer.name = "Horizontal stabilizer";
     for (const side of [-1, 1]) {
+      const label = side < 0 ? "Left" : "Right";
+      const tipCaps = { capStart: side < 0, capEnd: side > 0 };
+      const innerCaps = { capStart: side > 0, capEnd: side < 0 };
+      const fixedTip = mesh(stabilizer, horizontalTailGeometry(stationsOnSide(fixedTipStations, side), false, 1, tipCaps), gold);
+      fixedTip.name = label + " red stabilizer tip";
       const elevator = new Group();
-      elevator.name = side < 0 ? "Left elevator" : "Right elevator";
+      elevator.name = label + " elevator";
       elevator.position.set(0, tailY, tailHinge);
       group.add(elevator);
-      const stations2 = tailStations.slice(1).map(([x, ...chord]) => [side * x, ...chord]);
-      if (side < 0) stations2.reverse();
-      const geometry = horizontalTailGeometry(stations2, true, tailControlChordScale).translate(0, 0, -tailHinge);
-      const elevatorSkin = mesh(elevator, geometry, polished ? cream : teal);
+      const elevatorGeometry = (stations2, caps) => horizontalTailGeometry(stationsOnSide(stations2, side), true, tailControlChordScale, caps).translate(0, 0, -tailHinge);
+      const elevatorSkin = mesh(elevator, elevatorGeometry(inboardStations.slice(1), innerCaps), polished ? cream : teal);
       elevatorSkin.name = "Elevator airfoil";
       addControlRibs(elevatorSkin, "Elevator rib markings");
+      const elevatorTip = mesh(elevator, elevatorGeometry(elevatorTipStations, tipCaps), gold);
+      elevatorTip.name = label + " red elevator tip";
       elevators.push(elevator);
     }
     function quadratic(a, control, b, steps = 10) {
@@ -36242,8 +36257,8 @@ ${windshieldOpeningShader(-8e-3)}
   var trimLimit = 12 * Math.PI / 180;
   var trimIncrement = 0.25 * Math.PI / 180;
   var trimHoldDelay = 0.25;
-  var trimDownKey = "[";
-  var trimUpKey = "'";
+  var trimDownKey = "=";
+  var trimUpKey = "]";
   var trimKeyHint = trimDownKey + " / " + trimUpKey;
   var trimDelay = 0;
   try {
@@ -36553,7 +36568,7 @@ ${windshieldOpeningShader(-8e-3)}
   });
   $("power").addEventListener("pointerup", (event) => event.target.blur());
   var controlKeys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "w", "s", " ", "p", "e", "r", "t", "g", "b", "c", "h", "n", "x", trimDownKey, trimUpKey];
-  var flightKey = (event) => ({ KeyW: "w", KeyS: "s", KeyE: "e", KeyR: "r", BracketLeft: trimDownKey, Quote: trimUpKey })[event.code] || (event.key.length === 1 ? event.key.toLowerCase() : event.key);
+  var flightKey = (event) => ({ KeyW: "w", KeyS: "s", KeyE: "e", KeyR: "r", Equal: trimDownKey, BracketRight: trimUpKey })[event.code] || (event.key.length === 1 ? event.key.toLowerCase() : event.key);
   window.addEventListener("keydown", (event) => {
     const code = event.code || event.key;
     if ((code === "Backslash" || event.key === "\\") && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {

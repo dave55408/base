@@ -53,7 +53,7 @@ const controlAxes=[['steer','ArrowLeft','ArrowRight'],['pitch','ArrowUp','ArrowD
 const heldControls={steer:0,pitch:0,rudder:0};
 const controlMode=$('control-mode'),controlModeKey='alpine-flight-control-mode';
 const trimLimit=12*Math.PI/180,trimIncrement=.25*Math.PI/180,trimHoldDelay=.25;
-const trimDownKey='[',trimUpKey="'",trimKeyHint=trimDownKey+' / '+trimUpKey;
+const trimDownKey='=',trimUpKey=']',trimKeyHint=trimDownKey+' / '+trimUpKey;
 let trimDelay=0;
 try{if(localStorage.getItem(controlModeKey)==='sticky')controlMode.value='sticky';}catch{}
 function centerControls(){heldControls.steer=heldControls.pitch=heldControls.rudder=0;}
@@ -231,7 +231,7 @@ for(const button of handlingPresets)button.addEventListener('click',event=>{
 $('dialog-primary').onclick=()=>dialogKind==='paused'?pause():restart();
 $('power').addEventListener('input',event=>{if(model.state.mode==='ready')startFlight();model.state.throttle=+event.target.value/100;});$('power').addEventListener('pointerup',event=>event.target.blur());
 const controlKeys=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','w','s',' ','p','e','r','t','g','b','c','h','n','x',trimDownKey,trimUpKey];
-const flightKey=event=>({KeyW:'w',KeyS:'s',KeyE:'e',KeyR:'r',BracketLeft:trimDownKey,Quote:trimUpKey}[event.code]||(event.key.length===1?event.key.toLowerCase():event.key));
+const flightKey=event=>({KeyW:'w',KeyS:'s',KeyE:'e',KeyR:'r',Equal:trimDownKey,BracketRight:trimUpKey}[event.code]||(event.key.length===1?event.key.toLowerCase():event.key));
 // Consume the resume key, including repeats until release, before focused controls see it.
 window.addEventListener('keydown',event=>{
   const code=event.code||event.key;
