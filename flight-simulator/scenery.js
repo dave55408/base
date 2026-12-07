@@ -7,7 +7,7 @@ import {AIRPORT} from './flight.js';
 const AIRFRAME_DAYLIGHT_CONTRAST=new Map([['original',.26],['valley',.20],['spring',.20]]);
 
 export const SCENERY_PRESETS=[
-  {id:'original',label:'Overcast',caption:'Overcast',cabinFloor:0x3a3a3a,fog:'#c5ceca',fogDensity:.00029},
+  {id:'original',label:'Overcast',caption:'Overcast',cabinFloor:0x3a3a3a,fog:'#b8c0bc',fogDensity:.00029},
   {id:'valley',label:'Alpine valley',caption:'Valley',cabinFloor:0x3d4746,top:'#35bedc',horizon:'#d5eee5',cloud:'#f9fcf5',shade:'#8fb5bd',clouds:.28,glow:'#ffe2a0',disk:'#fff5cf',offset:[-1700,2400,-2700],sun:'#fff2d6',sunPower:3.4,hemi:'#d3efff',ground:'#648048',hemiPower:2,fog:'#bfdad8',fogDensity:.000047,water:'#3eaaa9',low:'#6f9b46',field:'#b1b66a',forest:['#467451','#729956'],rock:'#809282',snow:'#e9eee5',snowLine:1650,exposure:1.12,peaks:.55},
   {id:'sunrise',label:'Golden sunrise',caption:'Sunrise',cabinFloor:0x4a4033,top:'#d99261',horizon:'#ffe3a0',cloud:'#ffd28a',shade:'#a36b64',clouds:.48,glow:'#ffac45',disk:'#fff3ba',offset:[-1100,220,-4000],sun:'#ffc279',sunPower:2.5,hemi:'#dfc1a4',ground:'#665447',hemiPower:1.2,fog:'#c6a181',fogDensity:.00006,water:'#ba9d7a',low:'#8b8450',field:'#b99a60',forest:['#5e6650','#82775b'],rock:'#8c8174',snow:'#eee3c8',snowLine:1350,exposure:1.02,peaks:.95},
   {id:'rose-dawn',label:'Rose dawn',caption:'Dawn',cabinFloor:0x443a40,top:'#758fa8',horizon:'#f4b8ad',cloud:'#efb3c3',shade:'#687789',clouds:.78,glow:'#ffc394',disk:'#ffe6c7',offset:[1700,360,-3800],sun:'#f8c6b7',sunPower:1.5,hemi:'#a8c6df',ground:'#475b4f',hemiPower:1.15,fog:'#a6b6c2',fogDensity:.000065,water:'#527a87',low:'#54754c',field:'#7a8d65',forest:['#3b6050','#5d7965'],rock:'#677985',snow:'#d8dfe6',snowLine:1550,exposure:1.0,peaks:.8},
@@ -214,8 +214,8 @@ export function createSceneryController(scene,world,renderer,onChange=()=>{}){
     if(id==='original'){
       terrainColors.array.set(original.terrain);for(let i=0;i<terrainColors.array.length;i++)terrainColors.array[i]*=.85;scene.fog.color.set(preset.fog);scene.fog.density=preset.fogDensity;world.water.material.color.copy(original.water);
       world.sun.color.copy(original.sun);world.sun.intensity=original.sunPower;hemi.color.copy(original.hemi);hemi.groundColor.copy(original.ground);hemi.intensity=original.hemiPower;
-      forests.forEach((p,i)=>p.material.color.copy(original.trees[i]));for(const [m,c] of original.grass)m.color.copy(c).multiplyScalar(.85);renderer.toneMappingExposure=original.exposure;
-      uniforms.skyTop.value.setRGB(.43,.51,.55);uniforms.skyHorizon.value.setRGB(.79,.82,.80);uniforms.cloudLight.value.setRGB(.85,.87,.86);uniforms.cloudShade.value.setRGB(.57,.63,.65);uniforms.sunGlow.value.setRGB(.8,.76,.67);uniforms.sunDisk.value.setRGB(.9,.9,.85);uniforms.cloudAmount.value=.6;
+      forests.forEach((p,i)=>p.material.color.copy(original.trees[i]));for(const [m,c] of original.grass)m.color.copy(c).multiplyScalar(.85);renderer.toneMappingExposure=original.exposure*.9;
+      uniforms.skyTop.value.setRGB(.40,.47,.51);uniforms.skyHorizon.value.setRGB(.73,.76,.74);uniforms.cloudLight.value.setRGB(.78,.80,.79);uniforms.cloudShade.value.setRGB(.52,.58,.60);uniforms.sunGlow.value.setRGB(.74,.70,.62);uniforms.sunDisk.value.setRGB(.83,.83,.78);uniforms.cloudAmount.value=.6;
       uniforms.sun.value.copy(original.skySun);sunOffset.set(-1600,2200,-2300);peaks.visible=false;
     }else{
       displayColor('skyTop',preset.top);displayColor('skyHorizon',preset.horizon);displayColor('cloudLight',preset.cloud);displayColor('cloudShade',preset.shade);displayColor('sunGlow',preset.glow);displayColor('sunDisk',preset.disk);uniforms.cloudAmount.value=preset.clouds;

@@ -86,21 +86,24 @@ test('K7 procedural model has finite geometry, three pod towers and batched wind
     const hit=s.traceHull(target,center.clone().addScaledVector(outward,5),center.clone().addScaledVector(outward,-1));
     assert.equal(hit?.mesh,lens,'the cut aperture exposes the inset light instead of covering it with hull plating');
   });
+  const windowBatches=[],seams=[];
   station.traverse(batch=>{
+    if(batch.isLineSegments)seams.push(batch);
     if(!batch.isInstancedMesh)return;
+    windowBatches.push(batch);
     assert.equal(batch.geometry.type,'PlaneGeometry');assert.equal(batch.material.polygonOffset,true);
-    const tower=batch.userData.hull,profile=tower.geometry.parameters,r=profile.radiusBottom,h=profile.height,vertices=batch.geometry.attributes.position.array;
+    const tower=batch.parent,profile=tower.geometry.parameters,r=profile.radiusBottom,h=profile.height,vertices=batch.geometry.attributes.position.array;
     for(let i=0;i<batch.count;i++){
-      batch.getMatrixAt(i,matrix);const angle=Math.atan2(matrix.elements[12]-tower.position.x,matrix.elements[14]-tower.position.z);
+      batch.getMatrixAt(i,matrix);const angle=Math.atan2(matrix.elements[12],matrix.elements[14]);
       for(let j=0;j<vertices.length;j+=3){
-        const p=new T.Vector3(vertices[j],vertices[j+1],vertices[j+2]).applyMatrix4(matrix),height=(p.y-tower.position.y)/h+.5;
-        const radius=(r+(profile.radiusTop-r)*height)*Math.cos(Math.PI/40),projection=(p.x-tower.position.x)*Math.sin(angle)+(p.z-tower.position.z)*Math.cos(angle);
+        const p=new T.Vector3(vertices[j],vertices[j+1],vertices[j+2]).applyMatrix4(matrix),height=p.y/h+.5;
+        const radius=(r+(profile.radiusTop-r)*height)*Math.cos(Math.PI/40),projection=p.x*Math.sin(angle)+p.z*Math.cos(angle);
         assert(Math.abs(projection-radius)<1e-4,'every window corner lies flush on its tower facet');
       }
     }
   });
   const body=station.userData.model.children.find(part=>part.geometry instanceof T.LatheGeometry),originalMaterial=body.material;
-  const windowBatches=station.userData.model.children.filter(part=>part.isInstancedMesh),seams=station.userData.model.children.filter(part=>part.isLineSegments);
+  assert.equal(windowBatches.length,4);assert.equal(seams.length,4);
   s.station=station;s.mode='tactical';s.updateStationDetail();
   assert.notEqual(body.material,originalMaterial);assert.equal(body.material.map,null);assert.equal(body.material.roughness,.95);
   assert(windowBatches.every(part=>!part.visible));assert(seams.every(part=>!part.visible));
@@ -110,4 +113,19 @@ test('K7 procedural model has finite geometry, three pod towers and batched wind
   assert(station.userData.runningLights.every(lens=>lens.parent.visible));
   s.setCamera('tactical');s.sim.replayShot={};s.updateStationDetail();
   assert.equal(body.material,originalMaterial,'cinematic replays retain the detailed station');
+
+  const assemblies=windowBatches.map(windows=>{
+    const tower=windows.parent,saucer=tower.parent,cap=tower.children.find(part=>part.geometry?.type==='ConeGeometry');
+    assert(cap);assert(station.userData.breakupParts.includes(saucer));
+    const parts=[windows,cap,tower];
+    return {saucer,parts,relative:parts.map(part=>saucer.matrixWorld.clone().invert().multiply(part.matrixWorld)),intact:saucer.position.clone()};
+  });
+  s.sim.station.destroyed=true;s.updateStationDamage();station.updateMatrixWorld(true);
+  for(const {saucer,parts,relative,intact} of assemblies){
+    assert(saucer.position.distanceTo(intact)>0,'saucer moves with the breakup');
+    for(const [i,part] of parts.entries()){
+      const wreckPose=saucer.matrixWorld.clone().invert().multiply(part.matrixWorld);
+      assert(wreckPose.elements.every((value,index)=>Math.abs(value-relative[i].elements[index])<1e-8),'windows, tower, and cap keep their poses relative to the saucer');
+    }
+  }
 });

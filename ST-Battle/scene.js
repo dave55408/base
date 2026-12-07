@@ -419,32 +419,34 @@ window.BattleScene=class{
         const a=i*Math.PI/8;
         for(const [lo,hi] of [[.3,.75],[.75,.97]]){
           const h=t=>t<.75?.17-(t-.28)/(.75-.28)*.04:.13-(t-.75)/(.97-.75)*.085;
-          seams.push(x+Math.sin(a)*r*lo,y+h(lo)*r+.2,z+Math.cos(a)*r*lo,x+Math.sin(a)*r*hi,y+h(hi)*r+.2,z+Math.cos(a)*r*hi);
+          seams.push(Math.sin(a)*r*lo,h(lo)*r+.2,Math.cos(a)*r*lo,Math.sin(a)*r*hi,h(hi)*r+.2,Math.cos(a)*r*hi);
         }
       }
-      const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(seams,3));root.add(new T.LineSegments(g,new T.LineBasicMaterial({color:0x52666b,transparent:true,opacity:.45})));
+      const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(seams,3));o.add(new T.LineSegments(g,new T.LineBasicMaterial({color:0x52666b,transparent:true,opacity:.45})));
       return o;
     };
-    const tower=(x,y,z,r,h,color,rows)=>{
+    const tower=(saucer,y,r,h,color,rows)=>{
       // Native cylinder UVs wrap around the taper with V fixed to horizontal height bands.
-      const o=mesh(new T.CylinderGeometry(r*.19,r,h,40),hull,x,y+h/2,z);
+      const o=mesh(new T.CylinderGeometry(r*.19,r,h,40),hull,0,y+h/2,0);
+      saucer.add(o);
       // Zero-thickness windows lie on the actual sloping tower facets.
       const windows=new T.InstancedMesh(new T.PlaneGeometry(1,1),windowLit,rows*15),stamp=new T.Object3D();let index=0;
       const facet=Math.cos(Math.PI/40),slope=r*.81*facet/h,tilt=Math.atan(slope);
       for(let row=0;row<rows;row++){
         const f=(row+.6)/rows,rr=r*(1-f*.81)*facet;
         for(let i=0;i<20;i++)if((i+row)%4!==0){
-          const a=(i+.25)*Math.PI/10;stamp.position.set(x+Math.sin(a)*rr,y+f*h,z+Math.cos(a)*rr);
+          const a=(i+.25)*Math.PI/10;stamp.position.set(Math.sin(a)*rr,(f-.5)*h,Math.cos(a)*rr);
           stamp.rotation.set(-tilt,a,0,'YXZ');stamp.scale.set(rr*.11,h/rows*.22*Math.sqrt(1+slope*slope),1);
           stamp.updateMatrix();windows.setMatrixAt(index++,stamp.matrix);
         }
       }
-      windows.userData.hull=o;windows.instanceMatrix.needsUpdate=true;root.add(windows);
-      mesh(new T.ConeGeometry(r*.23,h*.15,24),new T.MeshStandardMaterial({color,roughness:.4,metalness:.3}),x,y+h+h*.055,z);
-      return o;
+      windows.instanceMatrix.needsUpdate=true;
+      const cap=mesh(new T.ConeGeometry(r*.23,h*.15,24),new T.MeshStandardMaterial({color,roughness:.4,metalness:.3}),0,h*.555,0);
+      o.add(windows,cap);
     };
     cylinder(0,0,0,38,42);cylinder(0,45,0,16,44);
-    saucer(0,76,0,110);cylinder(0,94,0,34,5);tower(0,97,0,32,70,0x326bb8,10);
+    const centralSaucer=saucer(0,76,0,110);
+    centralSaucer.add(cylinder(0,18,0,34,5));tower(centralSaucer,21,32,70,0x326bb8,10);
     link([0,171,0],[0,213,0],1.1);
     const beacon=mesh(new T.SphereGeometry(2.2,10,8),new T.MeshBasicMaterial({color:0xffe2a2}),0,214,0);
     beacon.name='K7 navigation beacon';
@@ -472,7 +474,8 @@ window.BattleScene=class{
     state.pods.forEach(({x,z},i)=>{
       const length=Math.hypot(x,z);link([x/length*38,0,z/length*38],[x/length*246,0,z/length*246]);
       const collar=mesh(new T.BoxGeometry(30,25,32),hull,x*.84,0,z*.84);collar.rotation.y=-Math.atan2(z,x);
-      const podSaucer=saucer(x,0,z,52);cylinder(x,10,z,19,4);tower(x,12,z,17,36,colors[i],5);
+      const podSaucer=saucer(x,0,z,52);
+      podSaucer.add(cylinder(0,10,0,19,4));tower(podSaucer,12,17,36,colors[i],5);
       const lamp=new T.Group(),dx=x*.17,dz=z*.17,radius=Math.hypot(dx,dz);
       lamp.name='K7 pod '+(i+1)+' underside running light';
       const undersideY=-52*.08*(52-radius)/(52*.25);
@@ -2542,13 +2545,13 @@ window.BattleScene=class{
   }
   resolveWeaponHit(shooter,target,aim,weapon='phaser',projectilePosition=null,projectileEnd=null){
     const T=this.T,from=this.syncWeaponShip(shooter),to=this.syncWeaponShip(target),model=to.userData.model;
-    const aft=Battle.angle(shooter,target)>90;
+    const aft=!(this.sim.freeFlight&&target.name==='K7'&&projectileEnd)&&Battle.angle(shooter,target)>90;
     const emitter=this.phaserEmitter({aft,ship:from});
     const r=Battle.distance(shooter,target)||1,forward={x:(target.x-shooter.x)/r,y:(target.y-shooter.y)/r,z:(target.z-shooter.z)/r};
     const origin=projectilePosition?new T.Vector3(projectilePosition.x,projectilePosition.y,projectilePosition.z):weapon==='torpedo'?from.position.clone().add(new T.Vector3(forward.x,forward.y,forward.z).multiplyScalar(30)):from.userData.model.localToWorld(emitter.clone());
     if(target.name==='K7'){
       const endpoint=projectileEnd?new T.Vector3(projectileEnd.x,projectileEnd.y,projectileEnd.z):to.position.clone();
-      const result=this.traceHull(to,origin,endpoint);if(!result)return;
+      const result=this.traceHull(to,origin,endpoint,{camera:!!projectileEnd&&this.sim.freeFlight});if(!result)return;
       const plain=v=>({x:v.x,y:v.y,z:v.z});return {emitter:plain(emitter),point:plain(model.worldToLocal(result.point.clone())),normal:plain(result.normal.clone().transformDirection(model.matrixWorld.clone().invert())),worldPoint:plain(result.point),component:'hull'};
     }
     const localSource=model.worldToLocal(origin.clone()),side=localSource.x<0?-1:1;

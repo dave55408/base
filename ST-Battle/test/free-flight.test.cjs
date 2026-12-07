@@ -86,16 +86,30 @@ test('Free Flight phasers and torpedoes damage both targets without retaliation'
   const scene=Object.create(c.window.BattleScene.prototype);
   scene.T=c.window.AlpineThree;scene.texture=()=>({});
   scene.ships={Enterprise:scene.makeShip('Enterprise','NCC-1701',false),Yorktown:scene.makeShip('Yorktown','NCC-1717',true)};
-  for(const name of ['station','enemy'])for(const type of ['phaser','torpedo']){
+  for(const section of ['center','habitat 0','habitat 1','habitat 2','cargo pod','Yorktown'])for(const type of ['phaser','torpedo']){
     const s=new B.Simulation(97);s.startFreeFlight();s.setEnemyPersonality('k7');s.stopEnterprise();
     scene.sim=s;scene.station=scene.makeStation();
     s.resolveWeaponHit=(...args)=>scene.resolveWeaponHit(...args);
-    const p=s.player,target=s[name];
-    Object.assign(p,{x:target.x,y:target.y,z:target.z+500,heading:0,pitch:0});
-    if(name==='enemy')Object.assign(target.shields,Object.fromEntries(B.arcs.map(arc=>[arc,0])));
+    const p=s.player,target=section==='Yorktown'?s.enemy:s.station;
+    let point=target;
+    if(section.startsWith('habitat')){
+      const pod=target.pods[Number(section.at(-1))];
+      point={x:target.x+pod.x*target.scale,y:target.y,z:target.z+pod.z*target.scale};
+    }else if(section==='cargo pod'){
+      point={x:target.x+target.cargo.x*target.scale,y:target.y+target.cargo.y*target.scale,z:target.z};
+    }
+    const dx=point.x-target.x,dz=point.z-target.z,radius=Math.hypot(dx,dz);
+    Object.assign(p,{x:point.x+(radius?500*dx/radius:0),y:point.y,z:point.z+(radius?500*dz/radius:500)});
+    Object.assign(p,{heading:B.bearing(p,point),pitch:B.elevation(p,point)});
+    if(target===s.enemy)Object.assign(target.shields,Object.fromEntries(B.arcs.map(arc=>[arc,0])));
     assert(s.fire(type));assert(s.events.some(event=>['beam','launch'].includes(event.type)&&event.to===target.name&&!event.practice));
     for(let i=0;i<120;i++)s.tick(.05);
-    assert(target.hull<100,type+' should damage '+target.name);
+    assert(target.hull<100,type+' should damage '+section);
+    if(target===s.station){
+      const impact=s.events.find(event=>event.type==='station-impact');
+      assert(impact.hit,type+' should hit the actual '+section+' mesh');
+      assert(B.distance(impact.pos,point)<90,type+' should impact '+section+' where aimed');
+    }
     assert(!s.events.some(event=>['beam','launch'].includes(event.type)&&event.from!=='Enterprise'));
     assert.equal(s.enemyRetreating,false);assert.equal(p.hull,100);assert.equal(p.torpedoes,24);assert.equal(s.battleStats.score,0);
   }

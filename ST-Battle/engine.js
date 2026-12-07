@@ -1557,18 +1557,27 @@
       const times=roots.filter(time=>time>0&&time<=8),time=times.length?Math.min(...times):0;
       return {x:point.x+v.x*time,y:point.y+v.y*time,z:point.z+v.z*time};
     }
-    freeFlightTarget(type,shooter){
+    freeFlightAim(type,shooter){
       const range=type==='phaser'?1500:2000;
-      const station=this.station,enemy=this.enemy;
-      const stationAngle=!station.destroyed&&distance(shooter,station)<=range?angle(shooter,station):Infinity;
-      const enemyAngle=enemy.hull>0&&distance(shooter,enemy)<=range&&!this.stationTrace(shooter,enemy)?angle(shooter,enemy):Infinity;
-      if(Math.min(stationAngle,enemyAngle)>12)return null;
-      return stationAngle<=enemyAngle?station:enemy;
+      const station=this.station,enemy=this.enemy,forward=direction(shooter);
+      const pointAt=distance=>({x:shooter.x+forward.x*distance,y:shooter.y+forward.y*distance,z:shooter.z+forward.z*distance});
+      const origin=type==='torpedo'?pointAt(30):null,end=pointAt(range);
+      let hit,point;
+      if(!station.destroyed&&distance(shooter,station)<=range+station.radius){
+        if(this.resolveWeaponHit){
+          hit=this.resolveWeaponHit(shooter,station,'hull',type,origin,end);
+          point=hit?.worldPoint;
+        }else point=this.stationTrace(origin||shooter,end)?.pos;
+      }
+      const enemyInSight=enemy.hull>0&&distance(shooter,enemy)<=range&&angle(shooter,enemy)<=12&&!this.stationTrace(shooter,enemy);
+      if(point&&(!enemyInSight||distance(shooter,point)<distance(shooter,enemy)))return {target:station,hit,point,origin};
+      return {target:enemyInSight?enemy:null};
     }
     fire(type,shooter=this.player,target=this.enemy,scheduled=true){
       const status=this.status(type,shooter,target,scheduled);if(status!=='READY')return false;
       if(shooter===this.player&&this.beforePlayerFire?.(type,scheduled)===false)return false;
-      if(this.freeFlight)target=this.freeFlightTarget(type,shooter);
+      const flightAim=this.freeFlight?this.freeFlightAim(type,shooter):null;
+      if(flightAim)target=flightAim.target;
       if(!target){
         shooter.cooldown[type]=type==='phaser'?1.65:5.5;this.shots++;
         if(type==='phaser')this.events.push({type:'beam',from:shooter.name,to:this.enemy.name,duration:PHASER_DURATION,practice:true,missed:true});
@@ -1594,16 +1603,23 @@
       const strength=clamp(this.output(shooter,'weapons')/25,.2,1.6)*(shooter===this.enemy?.9:1)*(order&&inBand?1.15:1);
       if(shooter===this.player)this.shots++;
       if(type==='phaser'){
-        const aim=order?order.target:shooter===this.player?this.target:null,hit=this.resolveWeaponHit?.(shooter,target,aim,'phaser');
+        const aim=order?order.target:shooter===this.player?this.target:null;
+        const stationAim=flightAim?.point;
+        const hit=stationAim?flightAim.hit:this.resolveWeaponHit?.(shooter,target,aim,'phaser');
         const missed=!!this.resolveWeaponHit&&!hit;
         if(!this.freeFlight)shooter.heat+=23;
         this.events.push({type:'beam',from:shooter.name,to:target.name,duration:PHASER_DURATION,hit,missed});
-        if(!missed)this.damage(target,shooter,17*strength,'phaser',aim,hit);
+        if(!missed){
+          if(stationAim)this.damageStation(shooter,17*strength,'phaser',hit,stationAim);
+          else this.damage(target,shooter,17*strength,'phaser',aim,hit);
+        }
       }else{
         if(!this.freeFlight)shooter.torpedoes--;
-        const r=distance(shooter,target)||1,d={x:(target.x-shooter.x)/r,y:(target.y-shooter.y)/r,z:(target.z-shooter.z)/r},pos={x:shooter.x+d.x*30,y:shooter.y+d.y*30,z:shooter.z+d.z*30};
-        const targetSystem=order?order.target:shooter===this.player?this.target:null,contact=this.resolveWeaponHit?.(shooter,target,targetSystem,'torpedo');
-        const aim=this.torpedoAim(pos,target,contact?.worldPoint||target);
+        const r=distance(shooter,target)||1,d={x:(target.x-shooter.x)/r,y:(target.y-shooter.y)/r,z:(target.z-shooter.z)/r};
+        const pos=flightAim?.origin||{x:shooter.x+d.x*30,y:shooter.y+d.y*30,z:shooter.z+d.z*30};
+        const targetSystem=order?order.target:shooter===this.player?this.target:null;
+        const contact=flightAim?.point?flightAim.hit:this.resolveWeaponHit?.(shooter,target,targetSystem,'torpedo');
+        const aim=flightAim?.point||this.torpedoAim(pos,target,contact?.worldPoint||target);
         this.projectiles.push({id:this.time+'-'+shooter.name,from:shooter.name,target:target.name,pos,life:0,maxLife:8,strength,targetSystem,order,heading:bearing(pos,aim),pitch:elevation(pos,aim)});
         this.events.push({type:'launch',from:shooter.name,to:target.name});
       }return true;
@@ -1881,10 +1897,11 @@
         const previousTarget=previousPositions[target.name]||target,rx=t.pos.x-previousTarget.x,ry=t.pos.y-previousTarget.y,rz=t.pos.z-previousTarget.z;
         const vx=end.x-target.x-rx,vy=end.y-target.y-ry,vz=end.z-target.z-rz,denominator=vx*vx+vy*vy+vz*vz;
         const fraction=denominator?clamp(-(rx*vx+ry*vy+rz*vz)/denominator,0,1):0;
-        const near=Math.hypot(rx+vx*fraction,ry+vy*fraction,rz+vz*fraction)<(this.resolveWeaponHit?100:40);
+        const aimedAtStation=this.freeFlight&&target===this.station;
+        const near=Math.hypot(rx+vx*fraction,ry+vy*fraction,rz+vz*fraction)<(aimedAtStation&&this.resolveWeaponHit?target.radius:this.resolveWeaponHit?100:40);
         const source=t.from===p.name?p:e,hit=near?this.resolveWeaponHit?.(source,target,t.targetSystem,'torpedo',t.pos,end):null;
         const struck=!t.missReported&&near&&(!this.resolveWeaponHit||!!hit);
-        const obstruction=this.stationTrace(t.pos,end,2);
+        const obstruction=aimedAtStation&&this.resolveWeaponHit?null:this.stationTrace(t.pos,end,2);
         if(obstruction){const stationHit=this.resolveWeaponHit?.(source,this.station,'hull','torpedo',t.pos,end);this.damageStation(source,38*t.strength,'torpedo',stationHit,obstruction.pos);if(target===this.station){if(t.order)t.order.status='hit';}else this.reportTorpedoMiss(t,'blocked');this.projectiles.splice(this.projectiles.indexOf(t),1);}
         else if(struck){if(t.order)t.order.status='hit';this.damage(target,source,38*t.strength,'torpedo',t.targetSystem,hit);this.projectiles.splice(this.projectiles.indexOf(t),1);}
         else if(t.life>t.maxLife){this.reportTorpedoMiss(t,'expired');this.projectiles.splice(this.projectiles.indexOf(t),1);}
@@ -1892,7 +1909,7 @@
           const away={x:end.x-target.x,y:end.y-target.y,z:end.z-target.z};
           const pastHull=away.x*d.x+away.y*d.y+away.z*d.z>180;
           const receding=away.x*vx+away.y*vy+away.z*vz>0;
-          if(pastHull&&receding)this.reportTorpedoMiss(t,'passed');
+          if(!aimedAtStation&&pastHull&&receding)this.reportTorpedoMiss(t,'passed');
           Object.assign(t.pos,end);
         }
       }

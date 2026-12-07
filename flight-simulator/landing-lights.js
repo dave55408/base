@@ -30,6 +30,15 @@ export function addLandingLights(aircraft,rigName,mounts){
     lamps.push({light,lens,glow,fixture,direction});
   }
   aircraft.landingLightRig=rig;aircraft.landingLights=lamps;
+  aircraft.setLandingLightTint=sceneLightColor=>{
+    // Blend with white to keep the beam bright while picking up the scene's hue.
+    const tint=new THREE.Color(0xffffff).lerp(sceneLightColor,.7);
+    for(const {light,lens,glow} of lamps){
+      light.color.copy(tint);
+      lens.material.emissive.copy(tint);
+      glow.material.color.copy(tint);
+    }
+  };
   aircraft.setLandingLights=(showBeams,showLamps=false)=>{
     rig.visible=showBeams;
     const lit=showBeams||showLamps;

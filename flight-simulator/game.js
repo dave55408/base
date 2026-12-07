@@ -109,6 +109,7 @@ let lightSettings=freeFlightLightSettings;
 const lightSwitchIds={runway:'runway-lights-switch',landing:'landing-lights-switch',strobes:'strobe-lights-switch',navigation:'navigation-lights-switch'};
 function lightSwitchAvailable(key){return key==='strobes'||key==='navigation'||!!aircraft.landingLightRig;}
 function applyLightSettings(){
+  aircraft.setLandingLightTint?.(world.sun.color);
   aircraft.setLandingLights?.(lightSettings.landing,lightSettings.runway);aircraft.setStrobes(lightSettings.strobes);
   aircraft.setNavigationLights(lightSettings.navigation);
   for(const [key,id]of Object.entries(lightSwitchIds)){
@@ -706,6 +707,7 @@ function buildMap(){
   ctx.restore();
 }
 function applyInterfaceScenery(preset){
+  aircraft.setLandingLightTint?.(world.sun.color);
   nightInterface=preset.id==='night';document.body.classList.toggle('night-ui',nightInterface);
   cabinFloorColor.value.setHex(preset.cabinFloor);
   instruments.setNightMode(nightInterface);dashboard.setNightMode(nightInterface);buildMap();drawMap();

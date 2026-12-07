@@ -32471,7 +32471,7 @@ uniform vec4 controlRibLayout;
   // scenery.js
   var AIRFRAME_DAYLIGHT_CONTRAST = /* @__PURE__ */ new Map([["original", 0.26], ["valley", 0.2], ["spring", 0.2]]);
   var SCENERY_PRESETS = [
-    { id: "original", label: "Overcast", caption: "Overcast", cabinFloor: 3815994, fog: "#c5ceca", fogDensity: 29e-5 },
+    { id: "original", label: "Overcast", caption: "Overcast", cabinFloor: 3815994, fog: "#b8c0bc", fogDensity: 29e-5 },
     { id: "valley", label: "Alpine valley", caption: "Valley", cabinFloor: 4015942, top: "#35bedc", horizon: "#d5eee5", cloud: "#f9fcf5", shade: "#8fb5bd", clouds: 0.28, glow: "#ffe2a0", disk: "#fff5cf", offset: [-1700, 2400, -2700], sun: "#fff2d6", sunPower: 3.4, hemi: "#d3efff", ground: "#648048", hemiPower: 2, fog: "#bfdad8", fogDensity: 47e-6, water: "#3eaaa9", low: "#6f9b46", field: "#b1b66a", forest: ["#467451", "#729956"], rock: "#809282", snow: "#e9eee5", snowLine: 1650, exposure: 1.12, peaks: 0.55 },
     { id: "sunrise", label: "Golden sunrise", caption: "Sunrise", cabinFloor: 4866099, top: "#d99261", horizon: "#ffe3a0", cloud: "#ffd28a", shade: "#a36b64", clouds: 0.48, glow: "#ffac45", disk: "#fff3ba", offset: [-1100, 220, -4e3], sun: "#ffc279", sunPower: 2.5, hemi: "#dfc1a4", ground: "#665447", hemiPower: 1.2, fog: "#c6a181", fogDensity: 6e-5, water: "#ba9d7a", low: "#8b8450", field: "#b99a60", forest: ["#5e6650", "#82775b"], rock: "#8c8174", snow: "#eee3c8", snowLine: 1350, exposure: 1.02, peaks: 0.95 },
     { id: "rose-dawn", label: "Rose dawn", caption: "Dawn", cabinFloor: 4471360, top: "#758fa8", horizon: "#f4b8ad", cloud: "#efb3c3", shade: "#687789", clouds: 0.78, glow: "#ffc394", disk: "#ffe6c7", offset: [1700, 360, -3800], sun: "#f8c6b7", sunPower: 1.5, hemi: "#a8c6df", ground: "#475b4f", hemiPower: 1.15, fog: "#a6b6c2", fogDensity: 65e-6, water: "#527a87", low: "#54754c", field: "#7a8d65", forest: ["#3b6050", "#5d7965"], rock: "#677985", snow: "#d8dfe6", snowLine: 1550, exposure: 1, peaks: 0.8 },
@@ -32725,13 +32725,13 @@ void main(){
         hemi.intensity = original.hemiPower;
         forests.forEach((p, i) => p.material.color.copy(original.trees[i]));
         for (const [m, c] of original.grass) m.color.copy(c).multiplyScalar(0.85);
-        renderer2.toneMappingExposure = original.exposure;
-        uniforms.skyTop.value.setRGB(0.43, 0.51, 0.55);
-        uniforms.skyHorizon.value.setRGB(0.79, 0.82, 0.8);
-        uniforms.cloudLight.value.setRGB(0.85, 0.87, 0.86);
-        uniforms.cloudShade.value.setRGB(0.57, 0.63, 0.65);
-        uniforms.sunGlow.value.setRGB(0.8, 0.76, 0.67);
-        uniforms.sunDisk.value.setRGB(0.9, 0.9, 0.85);
+        renderer2.toneMappingExposure = original.exposure * 0.9;
+        uniforms.skyTop.value.setRGB(0.4, 0.47, 0.51);
+        uniforms.skyHorizon.value.setRGB(0.73, 0.76, 0.74);
+        uniforms.cloudLight.value.setRGB(0.78, 0.8, 0.79);
+        uniforms.cloudShade.value.setRGB(0.52, 0.58, 0.6);
+        uniforms.sunGlow.value.setRGB(0.74, 0.7, 0.62);
+        uniforms.sunDisk.value.setRGB(0.83, 0.83, 0.78);
         uniforms.cloudAmount.value = 0.6;
         uniforms.sun.value.copy(original.skySun);
         sunOffset.set(-1600, 2200, -2300);
@@ -33096,6 +33096,14 @@ void main(){
     }
     aircraft2.landingLightRig = rig;
     aircraft2.landingLights = lamps;
+    aircraft2.setLandingLightTint = (sceneLightColor) => {
+      const tint = new Color(16777215).lerp(sceneLightColor, 0.7);
+      for (const { light, lens, glow } of lamps) {
+        light.color.copy(tint);
+        lens.material.emissive.copy(tint);
+        glow.material.color.copy(tint);
+      }
+    };
     aircraft2.setLandingLights = (showBeams, showLamps = false) => {
       rig.visible = showBeams;
       const lit = showBeams || showLamps;
@@ -37870,6 +37878,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     return key === "strobes" || key === "navigation" || !!aircraft.landingLightRig;
   }
   function applyLightSettings() {
+    aircraft.setLandingLightTint?.(world.sun.color);
     aircraft.setLandingLights?.(lightSettings.landing, lightSettings.runway);
     aircraft.setStrobes(lightSettings.strobes);
     aircraft.setNavigationLights(lightSettings.navigation);
@@ -38781,6 +38790,7 @@ ${SIDE_WINDOW_SHADER}  return false;
     ctx.restore();
   }
   function applyInterfaceScenery(preset) {
+    aircraft.setLandingLightTint?.(world.sun.color);
     nightInterface = preset.id === "night";
     document.body.classList.toggle("night-ui", nightInterface);
     cabinFloorColor.value.setHex(preset.cabinFloor);
