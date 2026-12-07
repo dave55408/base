@@ -14629,6 +14629,22 @@
       });
     }
   }
+  var FramebufferTexture = class extends Texture {
+    /**
+     * Constructs a new framebuffer texture.
+     *
+     * @param {number} [width] - The width of the texture.
+     * @param {number} [height] - The height of the texture.
+     */
+    constructor(width, height) {
+      super({ width, height });
+      this.isFramebufferTexture = true;
+      this.magFilter = NearestFilter;
+      this.minFilter = NearestFilter;
+      this.generateMipmaps = false;
+      this.needsUpdate = true;
+    }
+  };
   var CanvasTexture = class extends Texture {
     /**
      * Constructs a new texture.
@@ -31143,26 +31159,50 @@ void main() {
   // aircraft-proportions.js
   var tailShift = 0.43;
   var FIN_HEIGHT_SCALE = 0.91;
+  var CABIN_KEEL_BREAK = [-0.4, 0.723125, 1.22, -0.62625];
+  var cabinKeelZ = -1.25;
+  var cabinKeel = -0.265;
+  var tailKeelZ = 3.887 + tailShift;
+  var tailKeel = 0.249;
+  var bellyFraction = 0.3;
   var stations = [
-    [-3.4, -3.4, 0.49, -0.43, 0.75, -0.18],
-    [-3.05, -3.05, 0.58, -0.56, 0.8, -0.35],
-    [-1.85, -2.7, 0.65, -0.63, 0.802, -0.4],
-    [-1.7, -2.55, 0.67, -0.632, 0.803, -0.4],
-    [-0.95, -1.8, 1.22, -0.64, 1.22, -0.4],
+    [-3.4, -3.4, 0.49, -0.43, 0.75, -0.18, -0.18],
+    [-3.05, -3.05, 0.58, -0.56, 0.8, -0.35, -0.292],
+    [-1.85, -2.7, 0.65, -0.63, 0.802, -0.4, -0.287],
+    [-1.7, -2.55, 0.67, -0.632, 0.803, -0.4, -0.275],
+    [-0.95, -1.8, 1.22, -0.64, 1.22, -0.4, cabinKeel],
+    [CABIN_KEEL_BREAK[0], cabinKeelZ, CABIN_KEEL_BREAK[2], CABIN_KEEL_BREAK[3], 1.213125, -0.3965625],
     [0.2, -0.65, 1.22, -0.61125, 1.205625, -0.3928125],
     [0.65, -0.2, 1.22, -0.6, 1.2, -0.39],
     [1.4, 0.55, 0.63, -0.44, 1.12, -0.32],
     [3.8, 3.68 + tailShift, 0.2, -0.1, 0.84, 0.08],
-    // End the fixed tailcone ahead of the moving rudder, below the stabilizer.
-    [4.1, 3.887 + tailShift, 0.172, -0.074, 0.83, 0.23]
+    // End the fixed tailcone ahead of the moving rudder.
+    [4.1, tailKeelZ, 0.172, -0.074, 0.83, 0.23]
   ];
-  for (const station of stations) if (station[0] >= 0.2) station[5] = -0.3928125 + (station[1] + 0.65) / (5.25 * (4.49 + tailShift) / 4.49) * (0.35 + 0.3928125);
-  function bodyPoint([x, y, z]) {
+  for (const station of stations) {
+    if (station[0] >= 0.2) station[5] = -0.3928125 + (station[1] + 0.65) / (5.25 * (4.49 + tailShift) / 4.49) * (0.35 + 0.3928125);
+    if (station[1] >= cabinKeelZ) station[6] = MathUtils.lerp(cabinKeel, tailKeel, (station[1] - cabinKeelZ) / (tailKeelZ - cabinKeelZ));
+  }
+  function bodyStationAt(z) {
     let i = stations.findIndex((s, i2) => i2 < stations.length - 1 && z <= stations[i2 + 1][0]);
     if (i < 0) i = stations.length - 2;
-    const a = stations[i], b = stations[i + 1], t = (z - a[0]) / (b[0] - a[0]), mix = (k) => a[k] + (b[k] - a[k]) * t;
+    const a = stations[i], b = stations[i + 1], t = (z - a[0]) / (b[0] - a[0]);
+    return (k) => a[k] + (b[k] - a[k]) * t;
+  }
+  function bodyPoint([x, y, z]) {
+    const mix = bodyStationAt(z);
     const oldTop = mix(2), oldBottom = mix(3), top2 = mix(4), bottom2 = mix(5);
-    return [x * 0.9, bottom2 + (y - oldBottom) / (oldTop - oldBottom) * (top2 - bottom2) - 1.12, mix(1)];
+    const fraction = (y - oldBottom) / (oldTop - oldBottom);
+    const bellyLift = (mix(6) - bottom2) * MathUtils.clamp(1 - fraction / bellyFraction, 0, 1);
+    return [x * 0.9, bottom2 + fraction * (top2 - bottom2) + bellyLift - 1.12, mix(1)];
+  }
+  function bodySourceYAt(z, finishedY) {
+    const mix = bodyStationAt(z), bottom2 = mix(5), keel = mix(6), span = mix(4) - bottom2;
+    const bellyTop = bottom2 + bellyFraction * span, height = finishedY + 1.12;
+    let fraction = (height - bottom2) / span;
+    if (height <= keel) fraction = (height - keel) / span;
+    else if (height < bellyTop) fraction = bellyFraction * (height - keel) / (bellyTop - keel);
+    return MathUtils.lerp(mix(3), mix(2), fraction);
   }
   function bodySourceZAt(z) {
     let i = stations.findIndex((s, i2) => i2 < stations.length - 1 && z <= stations[i2 + 1][1]);
@@ -31178,7 +31218,7 @@ void main() {
   var CESSNA_PROPELLER_SCALE = 0.75;
   var CESSNA_WING_CHORD_SCALE = 1.12;
   var wingPoint = ([x, y, z]) => [x, y - 1.12, -1.98 + (z + 0.95) * CESSNA_WING_CHORD_SCALE];
-  var stabilizerPoint = ([x, y, z]) => [x * 0.975, y - 0.48, 3.05 + (z - 3.22) * 0.92 + tailShift + 0.03];
+  var stabilizerPoint = ([x, y, z]) => [x * 0.975, y - 0.67, 3.05 + (z - 3.22) * 0.92 + tailShift + 0.03];
   var finPoint = ([x, y, z]) => [x * 0.9, -0.48 + (y - 0.15) * FIN_HEIGHT_SCALE, 2.94 + (z - 3.05) * 0.85 + tailShift];
   function applyReferenceProportions(aircraft2) {
     const { group, propeller: propeller2, flaps, ailerons, elevators, rudder, wheels } = aircraft2;
@@ -32161,51 +32201,6 @@ float windshieldSillZ(vec3 p){
     const first = (min.x + max.x - (count - 1) * spacing) / 2;
     return { first, spacing, count, halfWidth };
   }
-  function controlRibGeometry(skin) {
-    const { first, spacing, count, halfWidth } = controlRibLayout(skin);
-    const ribs = Array.from({ length: count }, () => []), points = [];
-    const position = skin.attributes.position, index = skin.index, normal = new Vector3();
-    for (let i = 0; i < index.count; i += 3) {
-      const triangle = [0, 1, 2].map((j) => new Vector3().fromBufferAttribute(position, index.getX(i + j)));
-      Triangle.getNormal(...triangle, normal);
-      if (Math.abs(normal.y) < 0.12) continue;
-      const low = Math.min(...triangle.map((point) => point.x)), high = Math.max(...triangle.map((point) => point.x));
-      const start = Math.max(0, Math.ceil((low - halfWidth - first) / spacing));
-      const end = Math.min(count - 1, Math.floor((high + halfWidth - first) / spacing));
-      for (let rib = start; rib <= end; rib++) {
-        const center = first + rib * spacing;
-        const left = clipRibPolygon(triangle, "x", center - halfWidth, 1);
-        const polygon = clipRibPolygon(left, "x", center + halfWidth, -1);
-        if (polygon.length >= 3) ribs[rib].push({ polygon, lift: Math.sign(normal.y) * 15e-4 });
-      }
-    }
-    for (const rib of ribs) {
-      if (!rib.length) continue;
-      const depths = rib.flatMap(({ polygon }) => polygon.map((point) => point.z));
-      const front2 = Math.min(...depths), back2 = Math.max(...depths), chord = back2 - front2;
-      for (const { polygon, lift } of rib) {
-        const inset2 = clipRibPolygon(polygon, "z", front2 + 0.06 * chord, 1);
-        const strip = clipRibPolygon(inset2, "z", back2 - 0.05 * chord, -1);
-        for (let i = 1; i < strip.length - 1; i++) {
-          for (const point of [strip[0], strip[i], strip[i + 1]]) points.push(point.x, point.y + lift, point.z);
-        }
-      }
-    }
-    const geometry = new BufferGeometry();
-    geometry.setAttribute("position", new Float32BufferAttribute(points, 3));
-    geometry.computeVertexNormals();
-    return geometry;
-  }
-  function clipRibPolygon(polygon, axis, boundary, direction) {
-    const clipped = [];
-    for (let i = 0; i < polygon.length; i++) {
-      const a = polygon[i], b = polygon[(i + 1) % polygon.length];
-      const da = (a[axis] - boundary) * direction, db = (b[axis] - boundary) * direction;
-      if (da >= 0) clipped.push(a);
-      if (da < 0 && db > 0 || da > 0 && db < 0) clipped.push(a.clone().lerp(b, da / (da - db)));
-    }
-    return clipped;
-  }
   function chordBounds(planform, x) {
     const cuts = [];
     for (let i = 0; i < planform.length; i++) {
@@ -32342,29 +32337,39 @@ if(cessnaAtmosphere>0.0 && gl_FrontFacing){
     material2.customProgramCacheKey = () => key + (polished ? "-cessna-environment-coat" : "-cessna-scenery-coat");
     material2.needsUpdate = true;
   }
-  function addWingControlRibs(material2, geometry, planform) {
+  function addControlSurfaceRibs(material2, geometry, planform) {
     const { first, spacing, count, halfWidth } = controlRibLayout(geometry);
     const position = geometry.attributes.position;
-    const coordinates = new Float32Array(position.count * 2);
-    for (let i = 0; i < position.count; i++) {
-      coordinates[i * 2] = position.getX(i);
-      coordinates[i * 2 + 1] = position.getZ(i);
+    const coordinates = new Float32Array(position.count * 4);
+    const chordAtSpan = /* @__PURE__ */ new Map();
+    if (!planform) {
+      for (let i = 0; i < position.count; i++) {
+        const x = position.getX(i), z = position.getZ(i), bounds = chordAtSpan.get(x);
+        if (bounds) {
+          bounds[0] = Math.min(bounds[0], z);
+          bounds[1] = Math.max(bounds[1], z);
+        } else chordAtSpan.set(x, [z, z]);
+      }
     }
-    geometry.setAttribute("controlRibPosition", new BufferAttribute(coordinates, 2));
-    const [[rootX, rootFront], [tipX, tipFront], [, tipBack], [, rootBack]] = planform;
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i), z = position.getZ(i);
+      let front2, back2;
+      if (planform) {
+        const [[rootX, rootFront], [tipX, tipFront], [, tipBack], [, rootBack]] = planform;
+        const span = MathUtils.clamp((x - rootX) / (tipX - rootX), 0, 1);
+        front2 = MathUtils.lerp(rootFront, tipFront, span);
+        back2 = MathUtils.lerp(rootBack, tipBack, span);
+      } else [front2, back2] = chordAtSpan.get(x);
+      coordinates.set([x, z, front2, back2], i * 4);
+    }
+    geometry.setAttribute("controlRibPosition", new BufferAttribute(coordinates, 4));
     material2.onBeforeCompile = (shader) => {
       shader.uniforms.controlRibLayout = { value: new Vector4(first, spacing, count, halfWidth) };
-      shader.uniforms.controlRibSpan = { value: new Vector2(rootX, tipX) };
-      shader.uniforms.controlRibChord = { value: new Vector4(rootFront, tipFront, rootBack, tipBack) };
-      shader.vertexShader = "attribute vec2 controlRibPosition; varying vec2 vControlRibPosition;\n" + shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvControlRibPosition=controlRibPosition;");
-      shader.fragmentShader = `varying vec2 vControlRibPosition;
-uniform vec4 controlRibLayout,controlRibChord;
-uniform vec2 controlRibSpan;
+      shader.vertexShader = "attribute vec4 controlRibPosition; varying vec4 vControlRibPosition;\n" + shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvControlRibPosition=controlRibPosition;");
+      shader.fragmentShader = `varying vec4 vControlRibPosition;
+uniform vec4 controlRibLayout;
 ` + shader.fragmentShader.replace("#include <opaque_fragment>", `
-  float span=clamp((vControlRibPosition.x-controlRibSpan.x)/(controlRibSpan.y-controlRibSpan.x),0.0,1.0);
-  float leadingEdge=mix(controlRibChord.x,controlRibChord.y,span);
-  float trailingEdge=mix(controlRibChord.z,controlRibChord.w,span);
-  float chord=(vControlRibPosition.y-leadingEdge)/(trailingEdge-leadingEdge);
+  float chord=(vControlRibPosition.y-vControlRibPosition.z)/max(vControlRibPosition.w-vControlRibPosition.z,0.0001);
   float ribPhase=(vControlRibPosition.x-controlRibLayout.x)/controlRibLayout.y;
   float ribNumber=floor(ribPhase+0.5);
   float ribDistance=abs(ribPhase-ribNumber)*controlRibLayout.y;
@@ -32378,7 +32383,7 @@ uniform vec2 controlRibSpan;
   #include <opaque_fragment>
 `);
     };
-    material2.customProgramCacheKey = () => "cessna-wing-control-ribs";
+    material2.customProgramCacheKey = () => "cessna-control-surface-ribs";
   }
   function applyPaintFinish(group, fuselage, hullMaterial) {
     const records = [], materials = /* @__PURE__ */ new Set(), textures = /* @__PURE__ */ new Map();
@@ -32982,7 +32987,12 @@ void main(){
       white.light.distance = 0.6;
       white.glow.material.opacity = 0.4;
       steady.push(white);
-      const beaconMount = aircraft2.reference.finPoint([0, 2.06, 3.995]);
+      const crown = group.getObjectByName("Red vertical tail tip");
+      const aboveCrown = group.localToWorld(new Vector3(...aircraft2.reference.finPoint([0, 3, 3.765])));
+      const mount = new Raycaster(aboveCrown, up.clone().negate()).intersectObject(crown, false)[0];
+      if (!mount) throw new Error("The tail beacon needs a crown mounting surface");
+      const beaconMount = group.worldToLocal(mount.point);
+      const beaconNormal = mount.face.normal.clone().applyNormalMatrix(new Matrix3().getNormalMatrix(crown.matrix));
       const profile2 = [
         [0, -0.081],
         [0.045, -0.081],
@@ -32996,7 +33006,7 @@ void main(){
       ].map((point) => new Vector2(...point));
       const lens = new Mesh(new LatheGeometry(profile2, 32));
       lens.name = "Flashing red tail beacon";
-      lens.position.fromArray(beaconMount);
+      lens.position.copy(beaconMount);
       group.add(lens);
       beacon = illuminate(lens, 16719896, 0.24);
       lens.material = new MeshStandardMaterial({ color: 16719896, emissive: 16717581, roughness: 0.27 });
@@ -33006,8 +33016,8 @@ void main(){
         new MeshStandardMaterial({ color: 11709613, metalness: 0.45, roughness: 0.32 })
       );
       collar.name = "Tail beacon mounting collar";
-      collar.position.fromArray(beaconMount);
-      collar.position.y += 2e-3;
+      collar.position.copy(beaconMount).addScaledVector(beaconNormal, 2e-3);
+      collar.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), beaconNormal);
       group.add(collar);
       beacon.light.distance = 0.6;
       beacon.glow.material.blending = NormalBlending;
@@ -33045,8 +33055,8 @@ void main(){
   // landing-lights.js
   function addCessnaLandingLights(aircraft2) {
     return addLandingLights(aircraft2, "Cessna landing light beams", [
-      { name: "Left wing landing light", point: aircraft2.reference.wingPoint([-3.5, 1.34, -0.91]), radius: 0.055, down: 7, power: 4500 },
-      { name: "Right wing landing light", point: aircraft2.reference.wingPoint([3.5, 1.34, -0.91]), radius: 0.055, down: 7, power: 4500 },
+      { name: "Left wing landing light", point: aircraft2.reference.wingPoint([-3.5, 1.34, -0.91]), radius: 0.055, down: 7, yaw: -4, power: 4500 },
+      { name: "Right wing landing light", point: aircraft2.reference.wingPoint([3.5, 1.34, -0.91]), radius: 0.055, down: 7, yaw: 4, power: 4500 },
       { name: "Nose landing light", point: [0, -1.02, -3.415], radius: 0.075, down: 5, power: 5500 }
     ]);
   }
@@ -33055,12 +33065,15 @@ void main(){
     rig.name = rigName;
     const lamps = [], texture = glowTexture(), color = 16773848;
     for (const mount of mounts) {
-      const angle = mount.down * Math.PI / 180, direction = new Vector3(0, -Math.sin(angle), -Math.cos(angle));
+      const angle = MathUtils.degToRad(mount.down);
+      const yaw = MathUtils.degToRad(mount.yaw ?? 0);
+      const forward = new Vector3(0, -Math.sin(angle), -Math.cos(angle));
+      const direction = new Vector3(Math.sin(yaw) * Math.cos(angle), forward.y, forward.z * Math.cos(yaw));
       const lensMaterial = new MeshStandardMaterial({ color: 15001311, emissive: color, emissiveIntensity: 0, metalness: 0.15, roughness: 0.18 });
       const fixture = new Group();
       fixture.name = mount.name + " housing";
       fixture.position.fromArray(mount.point);
-      fixture.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), mount.facing ?? direction);
+      fixture.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), mount.facing ?? forward);
       aircraft2.group.add(fixture);
       const bezel = new Mesh(new TorusGeometry(mount.radius + 8e-3, 8e-3, 8, 24), new MeshStandardMaterial({ color: 6911610, metalness: 0.75, roughness: 0.28 }));
       fixture.add(bezel);
@@ -33072,9 +33085,9 @@ void main(){
       glow.scale.setScalar(mount.radius * 6);
       glow.position.z = 0.025;
       fixture.add(glow);
-      const light = new SpotLight(color, mount.power, 200, 12 * Math.PI / 180, 0.65, 2);
+      const light = new SpotLight(color, mount.power, 200, MathUtils.degToRad(8), 0.65, 2);
       light.name = mount.name;
-      light.position.fromArray(mount.point).addScaledVector(direction, 0.035);
+      light.position.fromArray(mount.point).addScaledVector(forward, 0.035);
       light.castShadow = false;
       light.position.z -= 0.3048;
       light.target.position.copy(light.position).addScaledVector(direction, 50);
@@ -33859,8 +33872,8 @@ void main(){
     const wingLightY = undersideY(group.getObjectByName("Right swept jet wing"), underwingX, underwingZ);
     const noseLightY = undersideY(hull, 0, noseLightZ);
     return addLandingLights(aircraft2, "Jet landing light beams", [
-      { name: "Left jet underwing light", point: [-underwingX, wingLightY, underwingZ], facing: below, radius: 0.078, down: 8, power: 4500 },
-      { name: "Right jet underwing light", point: [underwingX, wingLightY, underwingZ], facing: below, radius: 0.078, down: 8, power: 4500 },
+      { name: "Left jet underwing light", point: [-underwingX, wingLightY, underwingZ], facing: below, radius: 0.078, down: 8, yaw: -3, power: 4500 },
+      { name: "Right jet underwing light", point: [underwingX, wingLightY, underwingZ], facing: below, radius: 0.078, down: 8, yaw: 3, power: 4500 },
       { name: "Jet nose light", point: [0, noseLightY, noseLightZ], facing: below, radius: 0.085, down: 7, power: 5500 }
     ]);
   }
@@ -33872,6 +33885,43 @@ void main(){
   function papiWhiteCount(angle) {
     return [2.5, 2 + 50 / 60, 3 + 10 / 60, 3.5].filter((a) => angle >= a).length;
   }
+  function keepSteadyGlowVisible(light, viewport) {
+    const { material: material2, isPoints } = light;
+    light.onBeforeRender = (renderer2) => renderer2.getCurrentViewport(viewport.value);
+    material2.customProgramCacheKey = () => isPoints ? "steady-airport-points" : "steady-airport-sprite";
+    material2.onBeforeCompile = (shader) => {
+      shader.uniforms.steadyLightViewport = viewport;
+      shader.vertexShader = `uniform vec4 steadyLightViewport;
+const float steadyLightMinimum = 5.0;
+varying float steadyLightDepth;
+` + shader.vertexShader;
+      const fade = "diffuseColor.a *= 1.0 - smoothstep(7000.0, 12500.0, steadyLightDepth);";
+      if (isPoints) {
+        shader.uniforms.steadyLightWorldSize = { value: material2.size };
+        shader.vertexShader = "uniform float steadyLightWorldSize;\n varying vec3 steadyLightPoint;\n" + shader.vertexShader.replace("#include <logdepthbuf_vertex>", `
+        steadyLightDepth = max(-mvPosition.z, 0.001);
+        float diameter = max(steadyLightMinimum, steadyLightWorldSize * projectionMatrix[1][1] * steadyLightViewport.w / (2.0 * steadyLightDepth));
+        vec2 center = steadyLightViewport.xy + (gl_Position.xy / gl_Position.w * 0.5 + 0.5) * steadyLightViewport.zw;
+        steadyLightPoint = vec3(center, diameter);
+        gl_PointSize = diameter + 2.0;
+        #include <logdepthbuf_vertex>
+      `);
+        shader.fragmentShader = "varying float steadyLightDepth;\n varying vec3 steadyLightPoint;\n" + shader.fragmentShader.replace("#include <map_particle_fragment>", `
+        diffuseColor *= texture2D(map, (gl_FragCoord.xy - steadyLightPoint.xy) / steadyLightPoint.z + 0.5);
+        ${fade}
+      `);
+      } else {
+        shader.vertexShader = shader.vertexShader.replace("vec2 alignedPosition =", `
+        steadyLightDepth = max(-mvPosition.z, 0.001);
+        float minimumSize = 2.0 * steadyLightDepth * steadyLightMinimum / (projectionMatrix[1][1] * steadyLightViewport.w);
+        scale = max(scale, vec2(minimumSize));
+        vec2 alignedPosition =
+      `);
+        shader.fragmentShader = "varying float steadyLightDepth;\n" + shader.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
+${fade}`);
+      }
+    };
+  }
   function createAirportLighting(scene2, airports, taxiwayExclusions = []) {
     const root = new Group();
     root.name = "Airport lighting";
@@ -33880,24 +33930,27 @@ void main(){
     active.name = "Illuminated airport lamps";
     root.add(active);
     const texture = glowTexture(), fixtures = [], ends = [], papis = [], beacons = [], batches = [];
+    texture.minFilter = texture.magFilter = LinearFilter;
+    const viewport = { value: new Vector4() };
     const housingMaterial = new MeshStandardMaterial({ color: 7500650, roughness: 0.85 });
     const white = new Color(16774367), red = new Color(16717840), green = new Color(1638224);
     function batch(name, positions, color) {
       const geometry = new BufferGeometry();
       geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
-      for (const [size, opacity] of [[4.5, 0.95], [0.75, 1]]) {
-        const points = new Points(geometry, new PointsMaterial({ color, map: texture, size, transparent: true, opacity, blending: AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }));
-        points.name = name;
-        active.add(points);
-        batches.push(points);
-      }
+      const material2 = new PointsMaterial({ color, map: texture, size: 3, transparent: true, opacity: 0.95, blending: AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
+      const points = new Points(geometry, material2);
+      points.name = name;
+      active.add(points);
+      batches.push(points);
+      keepSteadyGlowVisible(points, viewport);
     }
-    function lamp(parent, name, x, y, z, color, size = 5) {
+    function lamp(parent, name, x, y, z, color, size = 5, steady = true) {
       const light = new Sprite(new SpriteMaterial({ map: texture, color, transparent: true, opacity: 1, blending: AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }));
       light.name = name;
       light.position.set(x, y, z);
       light.scale.setScalar(size);
       parent.add(light);
+      if (steady) keepSteadyGlowVisible(light, viewport);
       return light;
     }
     function fixture(x, y, z) {
@@ -33966,8 +34019,8 @@ void main(){
       active.add(head);
       const arm = new Mesh(new BoxGeometry(2.5, 0.5, 0.65), housingMaterial);
       head.add(arm);
-      const w = lamp(head, "Airport beacon white", 1.3, 0, 0, white, 18);
-      const g = lamp(head, "Airport beacon green", -1.3, 0, 0, green, 18);
+      const w = lamp(head, "Airport beacon white", 1.3, 0, 0, white, 18, false);
+      const g = lamp(head, "Airport beacon green", -1.3, 0, 0, green, 18, false);
       for (const flash of [w, g]) flash.material.color.multiplyScalar(1.45);
       beacons.push({ head, white: w, green: g });
     }
@@ -34686,9 +34739,8 @@ void main(){
     const inverse = rudder.matrixWorld.clone().invert(), source = skin.geometry.attributes.position, index = skin.geometry.index;
     const points = Array.from({ length: source.count }, (_, i) => new Vector3().fromBufferAttribute(source, i).applyMatrix4(skin.matrixWorld).applyMatrix4(inverse));
     const minY = Math.min(...points.map((p) => p.y)), maxY = Math.max(...points.map((p) => p.y)), minZ = Math.min(...points.map((p) => p.z)), maxZ = Math.max(...points.map((p) => p.z));
-    const stabilizerBounds = new Box3().setFromObject(aircraft2.group.getObjectByName("Horizontal stabilizer"));
-    const visibleBottom = new Vector3(0, stabilizerBounds.max.y, 0).applyMatrix4(inverse).y + 0.12;
-    const numberEnd = Math.min(760, 1024 * (maxY - visibleBottom) / (maxY - minY)), numberStep = (numberEnd - 100) / (REGISTRATION.length - 1);
+    const numberStep = (596 - 100) / (REGISTRATION.length - 1);
+    const registrationU = (0.17 - minZ) / (maxZ - minZ);
     for (const side of [-1, 1]) {
       const positions = [], uv = [], normal = new Vector3();
       for (let i = 0; i < (index ? index.count : source.count); i += 3) {
@@ -34729,7 +34781,7 @@ void main(){
         c.font = "bold 80px Arial";
         c.textAlign = "center";
         c.textBaseline = "middle";
-        for (let i = 0; i < REGISTRATION.length; i++) c.fillText(REGISTRATION[i], canvas.width * (side < 0 ? 0.33 : 0.67), 100 + i * numberStep);
+        for (let i = 0; i < REGISTRATION.length; i++) c.fillText(REGISTRATION[i], canvas.width * (side < 0 ? registrationU : 1 - registrationU), 100 + i * numberStep);
         texture.image = canvas;
         texture.needsUpdate = true;
       }
@@ -34759,14 +34811,14 @@ void main(){
     const positions = Array.from(position.array), uv = Array.from(geometry.attributes.uv.array);
     const indices = [], outline = [], steps = 5;
     const depths = [0, 0.01, 0.038, 0.1, 0.23, 0.47, 0.74, 1];
-    const frontWidth = 0.535, frontCenter = 0.117, frontHeight = 0.359, exponent = 2.85;
+    const frontWidth = 0.535, frontCenter = 0.117, frontLowerHeight = 0.319, exponent = 2.85;
     const noseBase = bodyPoint([0, 0, noseZ])[1], noseScale2 = bodyPoint([0, 1, noseZ])[1] - noseBase;
     const crown = bodyPoint([0, joinTop, joinZ2])[1];
     const frontUpperHeight = (crown - noseBase) / noseScale2 - frontCenter;
     function roundPoint(x, y, width, top2, bottom2) {
       const u = x / width, v = (2 * y - top2 - bottom2) / (top2 - bottom2);
       const length = (Math.abs(u) ** exponent + Math.abs(v) ** exponent) ** (1 / exponent);
-      const height = v > 0 ? frontUpperHeight : frontHeight;
+      const height = v > 0 ? frontUpperHeight : frontLowerHeight;
       return [frontWidth * u / length, frontCenter + height * v / length];
     }
     for (let i = 0; i < geometry.index.count; i += 3) {
@@ -35202,7 +35254,6 @@ ${windshieldOpeningShader(-8e-3)}
     glass.userData.cessnaEnvironment = polished;
     cream.userData.cessnaCoat = polished ? 0.36 : 0.1;
     if (!polished) teal.userData.cessnaCoat = gold.userData.cessnaCoat = 0.15;
-    const controlRib = polished ? standard(7371648, { roughness: 0.7, transparent: true, opacity: CONTROL_RIB_OPACITY, depthWrite: false }) : null;
     group.userData.livery = livery;
     group.name = "Strut-braced high-wing tourer";
     function panel(parent, points, material2) {
@@ -35233,6 +35284,7 @@ ${windshieldOpeningShader(-8e-3)}
       [-1.85, 0.689, 0.65, -0.63],
       [-1.7, 0.705, 0.67, -0.632],
       [-0.95, 0.73, 1.22, -0.64],
+      CABIN_KEEL_BREAK,
       [0.2, 0.715625, 1.22, -0.61125],
       cabinRear,
       [1.4, shoulderWidth, 0.63, -0.44],
@@ -35553,10 +35605,6 @@ ${windshieldOpeningShader(-8e-3)}
       for (let row = rows - 1; row >= 0; row--) border.push(grid[row * (columns + 1)]);
       windowBezel(border.map(({ point }) => point), "Continuous front windshield", border.map(({ normal }) => normal), polished);
     }
-    function sourceHeightAt(z, height) {
-      const base = bodyPoint([0, 0, z])[1], scale = bodyPoint([0, 1, z])[1] - base;
-      return (height - base) / scale;
-    }
     const doorSillY = bodyPoint([0, -0.43, -0.6])[1];
     const panelLine = standard(5464938, { transparent: true, opacity: 0.3, depthWrite: false, side: DoubleSide });
     function addDoorOutlines() {
@@ -35604,12 +35652,6 @@ ${windshieldOpeningShader(-8e-3)}
       sideWindow(side, REAR_WINDOW_PROFILE, label + " rear side window");
       box2(group, 0.035, 0.035, 0.18, teal, side * 0.746, 0.25, -0.03);
     }
-    function addControlRibs(skin, name) {
-      if (!controlRib) return;
-      const ribs = mesh(skin, controlRibGeometry(skin.geometry), controlRib);
-      ribs.name = name;
-      ribs.userData.noShadow = true;
-    }
     const wingBaseY = 1.27, flapChord = 0.5;
     const { hingeGap, hingeCenter } = CESSNA_CONTROL_SECTION;
     const hingeY = wingBaseY + hingeCenter, tipJoin = 5.98;
@@ -35637,7 +35679,7 @@ ${windshieldOpeningShader(-8e-3)}
     const wing = mesh(group, cessnaWingGeometry([[-tipJoin, tipLeading], [-2.75, -0.95], [2.75, -0.95], [tipJoin, tipLeading], [tipJoin, tipRootTrailing], [flapBreak, flapTrailing], [-flapBreak, flapTrailing], [-tipJoin, tipRootTrailing]], wingTrailingAt), cream, 0, wingBaseY, 0);
     wing.name = "Tapered high wing";
     wing.userData.roundedLeadingEdge = true;
-    const flaps = [], ailerons = [], elevators = [];
+    const flaps = [], ailerons = [], elevators = [], ribbedControls = /* @__PURE__ */ new Map();
     wing.updateMatrixWorld(true);
     for (const side of [-1, 1]) {
       const hinge = new Group();
@@ -35657,7 +35699,7 @@ ${windshieldOpeningShader(-8e-3)}
       flapGeometry.computeVertexNormals();
       const flap = mesh(hinge, flapGeometry, polished ? cream : teal, 0, -hingeCenter);
       flap.name = "Inboard flap panel";
-      if (polished) flap.userData.ribPlanform = flapPlanform;
+      if (polished) ribbedControls.set(flap, flapPlanform);
       hinge.userData.side = side;
       flaps.push(hinge);
       const aileron = new Group();
@@ -35677,7 +35719,7 @@ ${windshieldOpeningShader(-8e-3)}
         [side * aileronRoot, innerHinge + 0.5]
       ];
       const aileronSkin = mesh(aileron, cessnaControlGeometry(aileronPlanform, (x) => wingLeadingAt(x) - aileronPivotZ), cream, 0, -hingeCenter);
-      if (polished) aileronSkin.userData.ribPlanform = aileronPlanform;
+      if (polished) ribbedControls.set(aileronSkin, aileronPlanform);
       ailerons.push(aileron);
       const tipPlanform = [[side * tipJoin, tipLeading], [side * 6.24, tipLeading], [side * 6.24, tipTrailing], [side * tipJoin, tipRootTrailing]];
       const tipTrailingAt = (x) => MathUtils.lerp(aileronTrailingAt(tipJoin), aileronTipTrailingZ, (x - tipJoin) / (6.24 - tipJoin));
@@ -35686,7 +35728,7 @@ ${windshieldOpeningShader(-8e-3)}
       tip.userData.roundedLeadingEdge = true;
       const strutSpan = side * 2.85, strutZ = wingLeadingAt(Math.abs(strutSpan)) + 0.12;
       const strutMountZ = bodySourceZAt(wingPoint([strutSpan, 0, strutZ])[2]), strutMountY = doorSillY + 0.12;
-      const doorMount = sideSurface(side, sourceHeightAt(strutMountZ, strutMountY), strutMountZ);
+      const doorMount = sideSurface(side, bodySourceYAt(strutMountZ, strutMountY), strutMountZ);
       doorMount[0] -= side * 0.042;
       const wingSeat = new Raycaster(new Vector3(strutSpan, 0, strutZ), new Vector3(0, 1, 0)).intersectObject(wing, false)[0];
       if (!wingSeat) throw new Error("The strut needs a wing mounting surface");
@@ -35708,18 +35750,20 @@ ${windshieldOpeningShader(-8e-3)}
       light.name = "Wingtip light";
     }
     const tailY = 0.23, tailHinge = 4.1, tailControlChordScale = 0.75 * 0.9;
-    const rootCorner = 0.37, paintLine = 1.81, trailingCorner = 1.84;
+    const rootCorner = 0.37, paintLine = 1.79, trailingCorner = 1.84;
     const trailingAt = (x) => MathUtils.lerp(4.96, 4.7, (x - rootCorner) / (trailingCorner - rootCorner));
+    const outerHingeSpan = 1.99, outerHingeEnd = 4.116;
+    const outerSpanAt = (z) => MathUtils.lerp(trailingCorner, outerHingeSpan, (4.7 - z) / (4.7 - outerHingeEnd));
     const tailStations = [
       [0, 3.2, 4.62],
       [0.15, 3.22, 4.132],
       [rootCorner, 3.233, 4.62, trailingAt(rootCorner)],
       [0.72, 3.33, 4.55, trailingAt(0.72)],
-      [paintLine, 3.515, 4.44, trailingAt(paintLine)],
+      [paintLine, 3.5115, 4.444, trailingAt(paintLine)],
       [trailingCorner, 3.522, 4.43, trailingAt(trailingCorner)],
-      [1.91, 3.539, 4.34, 4.57],
-      [1.955, 3.568, 4.24, 4.39],
-      [1.98, 3.6, 4.116]
+      [outerSpanAt(4.57), 3.53, 4.34, 4.57],
+      [outerSpanAt(4.39), 3.545, 4.24, 4.39],
+      [outerHingeSpan, 3.62, outerHingeEnd]
     ].map(([x, leading, sectionEnd, movingEnd = sectionEnd]) => [x, leading, tailHinge, sectionEnd, movingEnd - sectionEnd]);
     const elevatorTipStations = tailStations.filter(([x]) => x >= paintLine);
     const fixedTipStations = [
@@ -35746,7 +35790,7 @@ ${windshieldOpeningShader(-8e-3)}
       const elevatorGeometry = (stations2, caps) => horizontalTailGeometry(stationsOnSide(stations2, side), true, tailControlChordScale, caps).translate(0, 0, -tailHinge);
       const elevatorSkin = mesh(elevator, elevatorGeometry(inboardStations.slice(1), innerCaps), polished ? cream : teal);
       elevatorSkin.name = "Elevator airfoil";
-      addControlRibs(elevatorSkin, "Elevator rib markings");
+      if (polished) ribbedControls.set(elevatorSkin, null);
       const elevatorTip = mesh(elevator, elevatorGeometry(elevatorTipStations, tipCaps), gold);
       elevatorTip.name = label + " red elevator tip";
       elevators.push(elevator);
@@ -35757,11 +35801,33 @@ ${windshieldOpeningShader(-8e-3)}
         return a.map((v, k) => (1 - t) * (1 - t) * v + 2 * (1 - t) * t * control[k] + t * t * b[k]);
       });
     }
-    const rudderHinge = 4.179;
-    const tailOutline = [[1.44, 0.55], [2.8, 0.61], ...quadratic([2.8, 0.61], [3.18, 0.61], [3.27, 0.73]), [3.7, 1.94], ...quadratic([3.7, 1.94], [3.72, 2.06], [3.89, 2.06]), [rudderHinge, 2.06], [rudderHinge, 0.1]];
-    const tail = mesh(group, verticalTailGeometry(tailOutline, 0.1, 1.9), polished ? cream : teal);
+    const rudderHinge = 4.179, finCrown = 1.97, paintEdge = 1.84;
+    const dorsalHeight = 0.57, finFoot = [3.25, 0.83], leadingSlope = 3.84, shoulderHeight = 1.72;
+    const finShoulder = [finFoot[0] + (shoulderHeight - finFoot[1]) / leadingSlope, shoulderHeight];
+    const dorsalControl = [finFoot[0] - (finFoot[1] - dorsalHeight) / leadingSlope, dorsalHeight];
+    const crownControl = [finShoulder[0] + (finCrown - finShoulder[1]) / leadingSlope, finCrown];
+    const tailOutline = [
+      [1.62, dorsalHeight],
+      [2.76, dorsalHeight],
+      ...quadratic([2.76, dorsalHeight], dorsalControl, finFoot),
+      finShoulder,
+      ...quadratic(finShoulder, crownControl, [3.685, finCrown]),
+      [rudderHinge, finCrown],
+      [rudderHinge, 0.1]
+    ];
+    function tailCrownGeometry(outline, min, max, isRudder = false) {
+      const geometry = verticalTailGeometry(outline, min, max, isRudder), position = geometry.attributes.position;
+      for (let i = 0; i < position.count; i++) {
+        const y = position.getY(i), z = position.getZ(i);
+        const blend = MathUtils.clamp((y - 1.7) / (finCrown - 1.7), 0, 1);
+        position.setY(i, y + 0.18 * (3.77 - z) * blend);
+      }
+      geometry.computeVertexNormals();
+      return geometry;
+    }
+    const tail = mesh(group, tailCrownGeometry(tailOutline, 0.1, paintEdge), polished ? cream : teal);
     tail.name = "Swept vertical tail";
-    const tailCap = mesh(group, verticalTailGeometry(tailOutline, 1.9, 2.06), gold);
+    const tailCap = mesh(group, tailCrownGeometry(tailOutline, paintEdge, finCrown), gold);
     tailCap.name = "Red vertical tail tip";
     const rudder = new Group();
     rudder.name = "Rudder";
@@ -35770,19 +35836,19 @@ ${windshieldOpeningShader(-8e-3)}
     const rudderAxis = new Vector3(0, 1, 0);
     const keelY = bodyPoint([0, -0.074, 4.1])[1];
     const rudderBottom = 0.15 + (keelY + 0.48) / FIN_HEIGHT_SCALE;
-    const lowerCurve = [4.9, rudderBottom + 0.026];
+    const lowerCurve = [4.93, rudderBottom + 0.045];
     const rudderOutline = [
       [rudderHinge, rudderBottom],
-      [rudderHinge, 2.06],
-      [4.8, 2.06],
-      ...quadratic([4.8, 2.06], [4.86, 2.05], [4.88, 1.91]),
-      [5.24, 0.24],
-      ...quadratic([5.24, 0.24], [5.3, rudderBottom + 0.13], lowerCurve),
+      [rudderHinge, finCrown],
+      [4.57, finCrown],
+      ...quadratic([4.57, finCrown], [4.72, finCrown], [4.77, 1.8]),
+      [5.19, 0.4],
+      ...quadratic([5.19, 0.4], [5.26, rudderBottom + 0.15], lowerCurve),
       ...quadratic(lowerCurve, [4.65, rudderBottom], [rudderHinge, rudderBottom])
     ].map(([z, y]) => [rudderHinge + (z - rudderHinge) * tailControlChordScale, y]);
-    const rudderMesh = mesh(rudder, verticalTailGeometry(rudderOutline, rudderBottom, 1.9, true).translate(0, -0.15, -rudderHinge), polished ? cream : teal);
+    const rudderMesh = mesh(rudder, tailCrownGeometry(rudderOutline, rudderBottom, paintEdge, true).translate(0, -0.15, -rudderHinge), polished ? cream : teal);
     rudderMesh.name = "Plain rudder skin";
-    const rudderCap = mesh(rudder, verticalTailGeometry(rudderOutline, 1.9, 2.06, true).translate(0, -0.15, -rudderHinge), gold);
+    const rudderCap = mesh(rudder, tailCrownGeometry(rudderOutline, paintEdge, finCrown, true).translate(0, -0.15, -rudderHinge), gold);
     rudderCap.name = "Red rudder tip";
     const wheels = [], gearWhite = standard(16777215, { metalness: 0.05, roughness: 0.5 });
     function addWheelFairing(name, [x, y, z], [width, height, length]) {
@@ -35915,7 +35981,7 @@ ${windshieldOpeningShader(-8e-3)}
           const points = [];
           for (let z = -3.23; z < 4.1; z += 0.12) {
             const p = profile2(z);
-            const y = fraction < 0.5 ? sourceHeightAt(z, height) : MathUtils.lerp(p.bottom, p.top, fraction);
+            const y = fraction < 0.5 ? bodySourceYAt(z, height) : MathUtils.lerp(p.bottom, p.top, fraction);
             points.push(y <= p.bottom || y >= p.top || inWindow(y, z) ? null : skinPoint(side, y, z));
           }
           row(points);
@@ -35956,9 +36022,9 @@ ${windshieldOpeningShader(-8e-3)}
         if (!part.isMesh || part === fuselage || ![cream, gearWhite].includes(part.material)) return;
         for (let ancestor = part.parent; ancestor; ancestor = ancestor.parent) {
           if (movingSurfaces.has(ancestor)) {
-            if (part.userData.ribPlanform) {
+            if (ribbedControls.has(part)) {
               part.material = controlSkin.clone();
-              addWingControlRibs(part.material, part.geometry, part.userData.ribPlanform);
+              addControlSurfaceRibs(part.material, part.geometry, ribbedControls.get(part));
             } else part.material = controlSkin;
             return;
           }
@@ -37516,6 +37582,134 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     } };
   }
 
+  // flight-resolution.js
+  var pixelRatioCaps = { high: 1.75, low: 1, extraLow: 0.8 };
+  var preferenceKey = "alpine-flight-graphics-resolution";
+  function createFlightResolution(renderer2, controls) {
+    let preset = "high";
+    try {
+      const saved = localStorage.getItem(preferenceKey);
+      if (Object.prototype.hasOwnProperty.call(pixelRatioCaps, saved)) preset = saved;
+    } catch {
+    }
+    const buttons = controls.querySelectorAll("button");
+    function selectPreset(value) {
+      preset = value;
+      for (const button of buttons) {
+        button.setAttribute("aria-pressed", String(button.dataset.resolution === preset));
+      }
+    }
+    selectPreset(preset);
+    for (const button of buttons) {
+      button.addEventListener("click", () => {
+        selectPreset(button.dataset.resolution);
+        try {
+          localStorage.setItem(preferenceKey, preset);
+        } catch {
+        }
+      });
+    }
+    const size = new Vector2();
+    const region = new Vector4();
+    const panelCorners = Array.from({ length: 4 }, () => new Vector3());
+    const clippedPoint = new Vector3();
+    const screenCamera = new Camera();
+    const panelCamera = new PerspectiveCamera();
+    const screen = new Scene();
+    const material2 = new ShaderMaterial({
+      uniforms: { frame: { value: null } },
+      vertexShader: "varying vec2 frameUV; void main() { frameUV = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+      // The framebuffer already contains the display colors, including tone mapping.
+      fragmentShader: "uniform sampler2D frame; varying vec2 frameUV; void main() { gl_FragColor = texture2D(frame, frameUV); }",
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false
+    });
+    const quad = new Mesh(new PlaneGeometry(2, 2), material2);
+    quad.frustumCulled = false;
+    screen.add(quad);
+    function getPanelRegion(camera2, face, width, height) {
+      face.updateWorldMatrix(true, false);
+      camera2.updateMatrixWorld();
+      if (!face.geometry.boundingBox) face.geometry.computeBoundingBox();
+      const { min, max } = face.geometry.boundingBox;
+      panelCorners[0].set(min.x, min.y, min.z);
+      panelCorners[1].set(max.x, min.y, min.z);
+      panelCorners[2].set(max.x, max.y, min.z);
+      panelCorners[3].set(min.x, max.y, min.z);
+      for (const point of panelCorners) point.applyMatrix4(face.matrixWorld).applyMatrix4(camera2.matrixWorldInverse);
+      let left = Infinity, bottom2 = Infinity, right = -Infinity, top2 = -Infinity;
+      function includePoint(point) {
+        clippedPoint.copy(point).applyMatrix4(camera2.projectionMatrix);
+        left = Math.min(left, clippedPoint.x);
+        bottom2 = Math.min(bottom2, clippedPoint.y);
+        right = Math.max(right, clippedPoint.x);
+        top2 = Math.max(top2, clippedPoint.y);
+      }
+      const near = -camera2.near;
+      for (let i = 0; i < panelCorners.length; i++) {
+        const point = panelCorners[i];
+        const next = panelCorners[(i + 1) % panelCorners.length];
+        if (point.z <= near) includePoint(point);
+        if (point.z <= near !== next.z <= near) {
+          clippedPoint.copy(point).lerp(next, (near - point.z) / (next.z - point.z));
+          includePoint(clippedPoint);
+        }
+      }
+      if (left > 1 || right < -1 || bottom2 > 1 || top2 < -1) return null;
+      const x = Math.max(0, Math.floor((left + 1) * width / 2) - 2);
+      const y = Math.max(0, Math.floor((bottom2 + 1) * height / 2) - 2);
+      const endX = Math.min(width, Math.ceil((right + 1) * width / 2) + 2);
+      const endY = Math.min(height, Math.ceil((top2 + 1) * height / 2) + 2);
+      return region.set(x, y, endX - x, endY - y);
+    }
+    return function renderFlight(scene2, camera2, panelFace) {
+      renderer2.getSize(size);
+      const { x: width, y: height } = size;
+      const nativeRatio = window.devicePixelRatio || 1;
+      const worldRatio = Math.min(nativeRatio, pixelRatioCaps[preset]);
+      const panel = panelFace && worldRatio < nativeRatio && getPanelRegion(camera2, panelFace, width, height);
+      const displayRatio = panel ? nativeRatio : worldRatio;
+      if (renderer2.getPixelRatio() !== displayRatio) renderer2.setPixelRatio(displayRatio);
+      if (!panel) {
+        renderer2.render(scene2, camera2);
+        return;
+      }
+      const scaledWidth = Math.max(1, Math.floor(width * worldRatio));
+      const scaledHeight = Math.max(1, Math.floor(height * worldRatio));
+      let frame = material2.uniforms.frame.value;
+      if (!frame || frame.image.width !== scaledWidth || frame.image.height !== scaledHeight) {
+        frame?.dispose();
+        frame = new FramebufferTexture(scaledWidth, scaledHeight);
+        frame.minFilter = frame.magFilter = LinearFilter;
+        material2.uniforms.frame.value = frame;
+      }
+      const shadowsAutoUpdate = renderer2.shadowMap.autoUpdate;
+      try {
+        renderer2.setScissorTest(true);
+        renderer2.setViewport(0, 0, scaledWidth / displayRatio, scaledHeight / displayRatio);
+        renderer2.setScissor(0, 0, scaledWidth / displayRatio, scaledHeight / displayRatio);
+        renderer2.render(scene2, camera2);
+        renderer2.copyFramebufferToTexture(frame);
+        renderer2.shadowMap.autoUpdate = false;
+        renderer2.setViewport(0, 0, width, height);
+        renderer2.setScissorTest(false);
+        renderer2.render(screen, screenCamera);
+        panelCamera.copy(camera2, false);
+        panelCamera.setViewOffset(width, height, panel.x, height - panel.y - panel.w, panel.z, panel.w);
+        renderer2.setViewport(panel);
+        renderer2.setScissor(panel);
+        renderer2.setScissorTest(true);
+        renderer2.render(scene2, panelCamera);
+      } finally {
+        renderer2.shadowMap.autoUpdate = shadowsAutoUpdate;
+        renderer2.setScissorTest(false);
+        renderer2.setViewport(0, 0, width, height);
+        renderer2.setScissor(0, 0, width, height);
+      }
+    };
+  }
+
   // game.js
   var $ = (id) => document.getElementById(id);
   var model = new FlightModel();
@@ -37650,6 +37844,9 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   var sceneryBeforeMission = null;
   var deliveryMenu = createDeliveryMenu({ onStart: startDelivery, onHome: openStartScreen });
   var flightHelp = $("flight-help");
+  var flightTipText = $("flight-tip-text");
+  var flightTipEnding = $("flight-tip-ending");
+  var displayedTip;
   var resumeAfterHelp = false;
   $("flight-help-link").addEventListener("click", () => {
     resumeAfterHelp = model.state.mode === "playing" && !model.state.paused;
@@ -37662,8 +37859,10 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   flightHelp.addEventListener("close", () => {
     if (resumeAfterHelp && model.state.mode === "playing") model.state.paused = false;
     resumeAfterHelp = false;
+    $("world").focus({ preventScroll: true });
   });
-  var lightSettings = { runway: false, landing: false, strobes: false, navigation: true };
+  var freeFlightLightSettings = { runway: false, landing: false, strobes: false, navigation: true };
+  var lightSettings = freeFlightLightSettings;
   var lightSwitchIds = { runway: "runway-lights-switch", landing: "landing-lights-switch", strobes: "strobe-lights-switch", navigation: "navigation-lights-switch" };
   function lightSwitchAvailable(key) {
     return key === "strobes" || key === "navigation" || !!aircraft.landingLightRig;
@@ -37805,6 +38004,8 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
         for (const button of $("aircraft-picker").children) button.setAttribute("aria-pressed", String(button.dataset.aircraft === "silver-red"));
       }
     }
+    lightSettings = lastFlightHome ? { runway: true, landing: true, strobes: true, navigation: true } : freeFlightLightSettings;
+    applyLightSettings();
     observedLandings = 0;
     resetCameraView();
     centerControls();
@@ -37976,7 +38177,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   var flightKey = (event) => ({ KeyW: "w", KeyS: "s", KeyE: "e", KeyR: "r", Digit0: trimDownKey, KeyP: trimUpKey })[event.code] || (event.key.length === 1 ? event.key.toLowerCase() : event.key);
   window.addEventListener("keydown", (event) => {
     if (deliveryMenu.dialog.open || flightHelp.open) return;
-    if (event.target.closest("#games-from-flight") && ["Enter", " "].includes(event.key)) return;
+    if (event.target.closest("#games-from-flight,#flight-resolution") && ["Enter", " "].includes(event.key)) return;
     const code = event.code || event.key;
     if ((code === "Backslash" || event.key === "\\") && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
       event.preventDefault();
@@ -38007,7 +38208,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   var suppressResumeClick = false;
   window.addEventListener("pointerdown", (event) => {
     suppressResumeClick = false;
-    if (deliveryMenu.dialog.open || flightHelp.open || model.state.mode !== "playing" || !model.state.paused || event.target.closest("#restart,#games-from-flight")) return;
+    if (deliveryMenu.dialog.open || flightHelp.open || model.state.mode !== "playing" || !model.state.paused || event.target.closest("#restart,#games-from-flight,#flight-resolution")) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     resumePointerId = event.pointerId;
@@ -38725,7 +38926,13 @@ ${SIDE_WINDOW_SHADER}  return false;
       else if (!s.onGround && range >= 1800) tip = (deliveryRun.mission.hangar ? "Passenger flight to " : "Delivery to ") + destination.name + ". Follow the destination marker on the valley chart.";
       if (deliveryRun.landed) $("home-distance").textContent = Math.round(Math.hypot(s.x - deliveryRun.mission.bay.x, s.z - deliveryRun.mission.bay.z)) + (deliveryRun.mission.hangar ? " M TO HANGAR 02" : " M TO HANDOFF");
     }
-    $("flight-tip").textContent = s.paused ? "Flight paused. Press any key or click to continue." : tip;
+    const instruction = s.paused ? "Flight paused. Press any key or click to continue." : tip;
+    if (instruction !== displayedTip) {
+      displayedTip = instruction;
+      const end = instruction.lastIndexOf(" ") + 1;
+      flightTipText.textContent = instruction.slice(0, end);
+      flightTipEnding.textContent = instruction.slice(end);
+    }
     drawMap();
   }
   try {
@@ -38778,7 +38985,7 @@ ${SIDE_WINDOW_SHADER}  return false;
       }
       world.updateRunwayFocus(camera, s.mode === "ready" && cameraMode === "chase");
       renderAircraftReflection(camera, aircraft.group, dashboard.group);
-      renderer.render(scene, camera);
+      renderFlight(scene, camera, cameraMode === "interior" ? dashboard.face : null);
       frames++;
       if (frames === 2) {
         if (window.AlpineBoot) window.AlpineBoot.complete();
@@ -38789,7 +38996,6 @@ ${SIDE_WINDOW_SHADER}  return false;
     window.AlpineBoot?.progress("Starting the flight engine\u2026");
     renderer = new WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true, powerPreference: "high-performance" });
     renderer.setSize(innerWidth, innerHeight);
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFSoftShadowMap;
     renderer.toneMapping = ACESFilmicToneMapping;
@@ -38802,6 +39008,7 @@ ${SIDE_WINDOW_SHADER}  return false;
     world = buildWorld(scene);
     aircraft = makeAircraft({ livery: "silver-red" });
     const renderAircraftReflection = createHangarReflections(renderer, world.hangars);
+    const renderFlight = createFlightResolution(renderer, $("flight-resolution"));
     const cockpitGlass = /* @__PURE__ */ new Set();
     aircraft.group.traverse((part) => {
       if (part.isMesh && part.userData.glazing) cockpitGlass.add(part.material);

@@ -61,29 +61,39 @@ if(cessnaAtmosphere>0.0 && gl_FrontFacing){
 }
 
 // Shade the rib lines on the panel itself so they stay visible at grazing angles.
-export function addWingControlRibs(material, geometry, planform) {
+export function addControlSurfaceRibs(material, geometry, planform) {
   const {first, spacing, count, halfWidth}=controlRibLayout(geometry);
   const position=geometry.attributes.position;
-  const coordinates=new Float32Array(position.count*2);
-  for(let i=0;i<position.count;i++){
-    coordinates[i*2]=position.getX(i);coordinates[i*2+1]=position.getZ(i);
+  const coordinates=new Float32Array(position.count*4);
+  const chordAtSpan=new Map();
+  if(!planform){
+    // The elevator loft changes taper at the root. Use each mesh station's actual chord.
+    for(let i=0;i<position.count;i++){
+      const x=position.getX(i),z=position.getZ(i),bounds=chordAtSpan.get(x);
+      if(bounds){bounds[0]=Math.min(bounds[0],z);bounds[1]=Math.max(bounds[1],z);}
+      else chordAtSpan.set(x,[z,z]);
+    }
   }
-  geometry.setAttribute('controlRibPosition',new THREE.BufferAttribute(coordinates,2));
-  const [[rootX,rootFront],[tipX,tipFront],[,tipBack],[,rootBack]]=planform;
+  for(let i=0;i<position.count;i++){
+    const x=position.getX(i),z=position.getZ(i);
+    let front,back;
+    if(planform){
+      const [[rootX,rootFront],[tipX,tipFront],[,tipBack],[,rootBack]]=planform;
+      const span=THREE.MathUtils.clamp((x-rootX)/(tipX-rootX),0,1);
+      front=THREE.MathUtils.lerp(rootFront,tipFront,span);
+      back=THREE.MathUtils.lerp(rootBack,tipBack,span);
+    }else [front,back]=chordAtSpan.get(x);
+    coordinates.set([x,z,front,back],i*4);
+  }
+  geometry.setAttribute('controlRibPosition',new THREE.BufferAttribute(coordinates,4));
   material.onBeforeCompile=shader=>{
     shader.uniforms.controlRibLayout={value:new THREE.Vector4(first,spacing,count,halfWidth)};
-    shader.uniforms.controlRibSpan={value:new THREE.Vector2(rootX,tipX)};
-    shader.uniforms.controlRibChord={value:new THREE.Vector4(rootFront,tipFront,rootBack,tipBack)};
-    shader.vertexShader='attribute vec2 controlRibPosition; varying vec2 vControlRibPosition;\n'+shader.vertexShader
+    shader.vertexShader='attribute vec4 controlRibPosition; varying vec4 vControlRibPosition;\n'+shader.vertexShader
       .replace('#include <begin_vertex>','#include <begin_vertex>\nvControlRibPosition=controlRibPosition;');
-    shader.fragmentShader=`varying vec2 vControlRibPosition;
-uniform vec4 controlRibLayout,controlRibChord;
-uniform vec2 controlRibSpan;
+    shader.fragmentShader=`varying vec4 vControlRibPosition;
+uniform vec4 controlRibLayout;
 `+shader.fragmentShader.replace('#include <opaque_fragment>',`
-  float span=clamp((vControlRibPosition.x-controlRibSpan.x)/(controlRibSpan.y-controlRibSpan.x),0.0,1.0);
-  float leadingEdge=mix(controlRibChord.x,controlRibChord.y,span);
-  float trailingEdge=mix(controlRibChord.z,controlRibChord.w,span);
-  float chord=(vControlRibPosition.y-leadingEdge)/(trailingEdge-leadingEdge);
+  float chord=(vControlRibPosition.y-vControlRibPosition.z)/max(vControlRibPosition.w-vControlRibPosition.z,0.0001);
   float ribPhase=(vControlRibPosition.x-controlRibLayout.x)/controlRibLayout.y;
   float ribNumber=floor(ribPhase+0.5);
   float ribDistance=abs(ribPhase-ribNumber)*controlRibLayout.y;
@@ -97,7 +107,7 @@ uniform vec2 controlRibSpan;
   #include <opaque_fragment>
 `);
   };
-  material.customProgramCacheKey=()=> 'cessna-wing-control-ribs';
+  material.customProgramCacheKey=()=> 'cessna-control-surface-ribs';
 }
 
 

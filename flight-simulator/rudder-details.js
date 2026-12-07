@@ -8,9 +8,9 @@ export function addRudderDetails(aircraft){
   const inverse=rudder.matrixWorld.clone().invert(),source=skin.geometry.attributes.position,index=skin.geometry.index;
   const points=Array.from({length:source.count},(_,i)=>new THREE.Vector3().fromBufferAttribute(source,i).applyMatrix4(skin.matrixWorld).applyMatrix4(inverse));
   const minY=Math.min(...points.map(p=>p.y)),maxY=Math.max(...points.map(p=>p.y)),minZ=Math.min(...points.map(p=>p.z)),maxZ=Math.max(...points.map(p=>p.z));
-  const stabilizerBounds=new THREE.Box3().setFromObject(aircraft.group.getObjectByName('Horizontal stabilizer'));
-  const visibleBottom=new THREE.Vector3(0,stabilizerBounds.max.y,0).applyMatrix4(inverse).y+.12;
-  const numberEnd=Math.min(760,1024*(maxY-visibleBottom)/(maxY-minY)),numberStep=(numberEnd-100)/(REGISTRATION.length-1);
+  // Keep the registration in the upper part of the rudder independently of the tailplane height.
+  const numberStep=(596-100)/(REGISTRATION.length-1);
+  const registrationU=(.17-minZ)/(maxZ-minZ);
   for(const side of [-1,1]){
     const positions=[],uv=[],normal=new THREE.Vector3();
     for(let i=0;i<(index?index.count:source.count);i+=3){
@@ -37,7 +37,8 @@ export function addRudderDetails(aircraft){
         c.restore();
       }
       c.fillStyle=aircraft.group.userData.livery==='classic'?'#e6bb63':'#7f101a';c.font='bold 80px Arial';c.textAlign='center';c.textBaseline='middle';
-      for(let i=0;i<REGISTRATION.length;i++)c.fillText(REGISTRATION[i],canvas.width*(side<0?.33:.67),100+i*numberStep);
+      // All glyph centers follow one line at a fixed distance aft of the hinge.
+      for(let i=0;i<REGISTRATION.length;i++)c.fillText(REGISTRATION[i],canvas.width*(side<0?registrationU:1-registrationU),100+i*numberStep);
       texture.image=canvas;texture.needsUpdate=true;
     }
     const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geometry.computeVertexNormals();

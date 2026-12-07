@@ -4,23 +4,44 @@ import * as THREE from './vendor/three.module.js';
 // Original UVs and material assignments are deliberately retained.
 const tailShift=.43;
 export const FIN_HEIGHT_SCALE=.91;
+export const CABIN_KEEL_BREAK=[-.40,.723125,1.22,-.62625];
+const cabinKeelZ=-1.25,cabinKeel=-.265,tailKeelZ=3.887+tailShift,tailKeel=.249;
+const bellyFraction=.30;
 const stations=[
-  [-3.4,-3.4,.49,-.43,.75,-.18],[-3.05,-3.05,.58,-.56,.80,-.35],
-  [-1.85,-2.70,.65,-.63,.802,-.40],[-1.70,-2.55,.67,-.632,.803,-.40],[-.95,-1.80,1.22,-.64,1.22,-.40],
+  [-3.4,-3.4,.49,-.43,.75,-.18,-.18],[-3.05,-3.05,.58,-.56,.80,-.35,-.292],
+  [-1.85,-2.70,.65,-.63,.802,-.40,-.287],[-1.70,-2.55,.67,-.632,.803,-.40,-.275],[-.95,-1.80,1.22,-.64,1.22,-.40,cabinKeel],
+  [CABIN_KEEL_BREAK[0],cabinKeelZ,CABIN_KEEL_BREAK[2],CABIN_KEEL_BREAK[3],1.213125,-.3965625],
   [.2,-.65,1.22,-.61125,1.205625,-.3928125],
   [.65,-.20,1.22,-.60,1.20,-.39],[1.4,.55,.63,-.44,1.12,-.32],
   [3.8,3.68+tailShift,.20,-.10,.84,.08],
-  // End the fixed tailcone ahead of the moving rudder, below the stabilizer.
-  [4.10,3.887+tailShift,.172,-.074,.83,.23]
+  // End the fixed tailcone ahead of the moving rudder.
+  [4.10,tailKeelZ,.172,-.074,.83,.23]
 ];
-// A single rising keel line runs from behind the main gear to the tailcone.
-for(const station of stations)if(station[0]>=.2)station[5]=-.3928125+(station[1]+.65)/(5.25*(4.49+tailShift)/4.49)*(.35+.3928125);
-export function bodyPoint([x,y,z]){
+// The traced belly eases into a shallower, straight rise from the cabin to the tail.
+for(const station of stations){
+  if(station[0]>=.2)station[5]=-.3928125+(station[1]+.65)/(5.25*(4.49+tailShift)/4.49)*(.35+.3928125);
+  if(station[1]>=cabinKeelZ)station[6]=THREE.MathUtils.lerp(cabinKeel,tailKeel,(station[1]-cabinKeelZ)/(tailKeelZ-cabinKeelZ));
+}
+function bodyStationAt(z){
   let i=stations.findIndex((s,i)=>i<stations.length-1&&z<=stations[i+1][0]);
   if(i<0)i=stations.length-2;
-  const a=stations[i],b=stations[i+1],t=(z-a[0])/(b[0]-a[0]),mix=k=>a[k]+(b[k]-a[k])*t;
+  const a=stations[i],b=stations[i+1],t=(z-a[0])/(b[0]-a[0]);
+  return k=>a[k]+(b[k]-a[k])*t;
+}
+export function bodyPoint([x,y,z]){
+  const mix=bodyStationAt(z);
   const oldTop=mix(2),oldBottom=mix(3),top=mix(4),bottom=mix(5);
-  return [x*.9,bottom+(y-oldBottom)/(oldTop-oldBottom)*(top-bottom)-1.12,mix(1)];
+  const fraction=(y-oldBottom)/(oldTop-oldBottom);
+  const bellyLift=(mix(6)-bottom)*THREE.MathUtils.clamp(1-fraction/bellyFraction,0,1);
+  return [x*.9,bottom+fraction*(top-bottom)+bellyLift-1.12,mix(1)];
+}
+export function bodySourceYAt(z,finishedY){
+  const mix=bodyStationAt(z),bottom=mix(5),keel=mix(6),span=mix(4)-bottom;
+  const bellyTop=bottom+bellyFraction*span,height=finishedY+1.12;
+  let fraction=(height-bottom)/span;
+  if(height<=keel)fraction=(height-keel)/span;
+  else if(height<bellyTop)fraction=bellyFraction*(height-keel)/(bellyTop-keel);
+  return THREE.MathUtils.lerp(mix(3),mix(2),fraction);
 }
 export function bodySourceZAt(z){
   let i=stations.findIndex((s,i)=>i<stations.length-1&&z<=stations[i+1][1]);
@@ -37,7 +58,7 @@ export const CESSNA_PROPELLER_SCALE=.75;
 
 export const CESSNA_WING_CHORD_SCALE=1.12;
 export const wingPoint=([x,y,z])=>[x,y-1.12,-1.98+(z+.95)*CESSNA_WING_CHORD_SCALE];
-export const stabilizerPoint=([x,y,z])=>[x*.975,y-.48,3.05+(z-3.22)*.92+tailShift+.03];
+export const stabilizerPoint=([x,y,z])=>[x*.975,y-.67,3.05+(z-3.22)*.92+tailShift+.03];
 export const finPoint=([x,y,z])=>[x*.9,-.48+(y-.15)*FIN_HEIGHT_SCALE,2.94+(z-3.05)*.85+tailShift];
 
 export function applyReferenceProportions(aircraft){

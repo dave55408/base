@@ -147,53 +147,6 @@ export function controlRibLayout(skin){
   return {first,spacing,count,halfWidth};
 }
 
-export function controlRibGeometry(skin){
-  const {first,spacing,count,halfWidth}=controlRibLayout(skin);
-  const ribs=Array.from({length:count},()=>[]),points=[];
-  const position=skin.attributes.position,index=skin.index,normal=new THREE.Vector3();
-  // Clip each strip against the real skin triangles. This follows their exact taper and curvature.
-  for(let i=0;i<index.count;i+=3){
-    const triangle=[0,1,2].map(j=>new THREE.Vector3().fromBufferAttribute(position,index.getX(i+j)));
-    THREE.Triangle.getNormal(...triangle,normal);
-    if(Math.abs(normal.y)<.12)continue;
-    const low=Math.min(...triangle.map(point=>point.x)),high=Math.max(...triangle.map(point=>point.x));
-    const start=Math.max(0,Math.ceil((low-halfWidth-first)/spacing));
-    const end=Math.min(count-1,Math.floor((high+halfWidth-first)/spacing));
-    for(let rib=start;rib<=end;rib++){
-      const center=first+rib*spacing;
-      const left=clipRibPolygon(triangle,'x',center-halfWidth,1);
-      const polygon=clipRibPolygon(left,'x',center+halfWidth,-1);
-      if(polygon.length>=3)ribs[rib].push({polygon,lift:Math.sign(normal.y)*.0015});
-    }
-  }
-  for(const rib of ribs){
-    if(!rib.length)continue;
-    const depths=rib.flatMap(({polygon})=>polygon.map(point=>point.z));
-    const front=Math.min(...depths),back=Math.max(...depths),chord=back-front;
-    for(const {polygon,lift} of rib){
-      const inset=clipRibPolygon(polygon,'z',front+.06*chord,1);
-      const strip=clipRibPolygon(inset,'z',back-.05*chord,-1);
-      for(let i=1;i<strip.length-1;i++){
-        for(const point of [strip[0],strip[i],strip[i+1]])points.push(point.x,point.y+lift,point.z);
-      }
-    }
-  }
-  const geometry=new THREE.BufferGeometry();
-  geometry.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
-function clipRibPolygon(polygon,axis,boundary,direction){
-  const clipped=[];
-  for(let i=0;i<polygon.length;i++){
-    const a=polygon[i],b=polygon[(i+1)%polygon.length];
-    const da=(a[axis]-boundary)*direction,db=(b[axis]-boundary)*direction;
-    if(da>=0)clipped.push(a);
-    if((da<0&&db>0)||(da>0&&db<0))clipped.push(a.clone().lerp(b,da/(da-db)));
-  }
-  return clipped;
-}
 function chordBounds(planform,x){
   const cuts=[];
   for(let i=0;i<planform.length;i++){

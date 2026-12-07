@@ -11,6 +11,7 @@ import {createDeliveryMenu,createDeliveryRun} from './delivery-missions.js';
 import {createHangarReflections} from './hangar-reflections.js';
 import {makeCockpitPanel} from './cockpit-panel.js';
 import {createFlightInstruments,jetInstrumentReadings} from './flight-instruments.js';
+import {createFlightResolution} from './flight-resolution.js';
 
 const $=id=>document.getElementById(id),model=new FlightModel(),keys=new Set(),resumeKeys=new Set();
 const flightKeycaps=new Map();
@@ -89,7 +90,8 @@ let renderer,scene,camera,world,aircraft,dashboard,scenery,cameraMode='chase',gu
 let destinationIndex=1,observedLandings=0;
 let deliveryRun=null,sceneryBeforeMission=null;
 const deliveryMenu=createDeliveryMenu({onStart:startDelivery,onHome:openStartScreen});
-const flightHelp=$('flight-help');
+const flightHelp=$('flight-help'),flightTipText=$('flight-tip-text'),flightTipEnding=$('flight-tip-ending');
+let displayedTip;
 let resumeAfterHelp=false;
 $('flight-help-link').addEventListener('click',()=>{
   resumeAfterHelp=model.state.mode==='playing'&&!model.state.paused;
@@ -99,8 +101,10 @@ $('flight-help-link').addEventListener('click',()=>{
 flightHelp.addEventListener('close',()=>{
   if(resumeAfterHelp&&model.state.mode==='playing')model.state.paused=false;
   resumeAfterHelp=false;
+  $('world').focus({preventScroll:true});
 });
-const lightSettings={runway:false,landing:false,strobes:false,navigation:true};
+const freeFlightLightSettings={runway:false,landing:false,strobes:false,navigation:true};
+let lightSettings=freeFlightLightSettings;
 const lightSwitchIds={runway:'runway-lights-switch',landing:'landing-lights-switch',strobes:'strobe-lights-switch',navigation:'navigation-lights-switch'};
 function lightSwitchAvailable(key){return key==='strobes'||key==='navigation'||!!aircraft.landingLightRig;}
 function applyLightSettings(){
@@ -198,6 +202,8 @@ function resetFlight(mission, playing=true){
       for(const button of $('aircraft-picker').children)button.setAttribute('aria-pressed',String(button.dataset.aircraft==='silver-red'));
     }
   }
+  lightSettings=lastFlightHome?{runway:true,landing:true,strobes:true,navigation:true}:freeFlightLightSettings;
+  applyLightSettings();
   observedLandings=0;
   resetCameraView();centerControls();model.reset();
   if(playing)model.start();
@@ -310,7 +316,7 @@ const flightKey=event=>({KeyW:'w',KeyS:'s',KeyE:'e',KeyR:'r',Digit0:trimDownKey,
 // Consume the resume key, including repeats until release, before focused controls see it.
 window.addEventListener('keydown',event=>{
   if(deliveryMenu.dialog.open||flightHelp.open)return;
-  if(event.target.closest('#games-from-flight')&&['Enter',' '].includes(event.key))return;
+  if(event.target.closest('#games-from-flight,#flight-resolution')&&['Enter',' '].includes(event.key))return;
   const code=event.code||event.key;
   if((code==='Backslash'||event.key==='\\')&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey){
     event.preventDefault();event.stopImmediatePropagation();
@@ -329,7 +335,7 @@ window.addEventListener('keyup',event=>resumeKeys.delete(event.code||event.key),
 let resumePointerId=null,suppressResumeClick=false;
 window.addEventListener('pointerdown',event=>{
   suppressResumeClick=false;
-  if(deliveryMenu.dialog.open||flightHelp.open||model.state.mode!=='playing'||!model.state.paused||event.target.closest('#restart,#games-from-flight'))return;
+  if(deliveryMenu.dialog.open||flightHelp.open||model.state.mode!=='playing'||!model.state.paused||event.target.closest('#restart,#games-from-flight,#flight-resolution'))return;
   event.preventDefault();event.stopImmediatePropagation();
   resumePointerId=event.pointerId;suppressResumeClick=true;pause();
 },true);
@@ -782,14 +788,22 @@ function updateHUD(){
     else if(!s.onGround&&range>=1800)tip=(deliveryRun.mission.hangar?'Passenger flight to ':'Delivery to ')+destination.name+'. Follow the destination marker on the valley chart.';
     if(deliveryRun.landed)$('home-distance').textContent=Math.round(Math.hypot(s.x-deliveryRun.mission.bay.x,s.z-deliveryRun.mission.bay.z))+(deliveryRun.mission.hangar?' M TO HANGAR 02':' M TO HANDOFF');
   }
-  $('flight-tip').textContent=s.paused?'Flight paused. Press any key or click to continue.':tip;drawMap();
+  const instruction=s.paused?'Flight paused. Press any key or click to continue.':tip;
+  if(instruction!==displayedTip){
+    displayedTip=instruction;
+    const end=instruction.lastIndexOf(' ')+1;
+    flightTipText.textContent=instruction.slice(0,end);
+    flightTipEnding.textContent=instruction.slice(end);
+  }
+  drawMap();
 }
 
 try{
   window.AlpineBoot?.progress('Starting the flight engine…');
-  renderer=new THREE.WebGLRenderer({antialias:true,logarithmicDepthBuffer:true,powerPreference:'high-performance'});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;renderer.outputColorSpace=THREE.SRGBColorSpace;$('world').append(renderer.domElement);bindMouseCamera();
+  renderer=new THREE.WebGLRenderer({antialias:true,logarithmicDepthBuffer:true,powerPreference:'high-performance'});renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;renderer.outputColorSpace=THREE.SRGBColorSpace;$('world').append(renderer.domElement);bindMouseCamera();
   scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(61,innerWidth/innerHeight,.3,48000);world=buildWorld(scene);aircraft=makeAircraft({livery:'silver-red'});
   const renderAircraftReflection=createHangarReflections(renderer,world.hangars);
+  const renderFlight=createFlightResolution(renderer,$('flight-resolution'));
   const cockpitGlass=new Set();aircraft.group.traverse(part=>{if(part.isMesh&&part.userData.glazing)cockpitGlass.add(part.material);});aircraft.group.userData.cockpitGlass=[...cockpitGlass];prepareCockpitShell();
   dashboard=makeCockpitPanel();const panelOrigin=aircraft.bodyPoint([0,-.05,-1.3]),panelYScale=aircraft.bodyPoint([0,1,-1.3])[1]-aircraft.bodyPoint([0,0,-1.3])[1];dashboard.group.position.set(0,panelOrigin[1]+.10,-.73);dashboard.group.scale.set(.9,panelYScale,1);dashboard.group.userData.cessnaPose={position:dashboard.group.position.toArray(),scale:dashboard.group.scale.toArray()};aircraft.group.add(dashboard.group);
   scene.add(aircraft.group);if(aircraft.landingLightRig)scene.add(aircraft.landingLightRig);applyLightSettings();updateAircraft();snapCamera();buildMap();scenery=createSceneryController(scene,world,renderer,applyInterfaceScenery);createSceneryPicker(scenery);createAircraftPicker(selectAircraft);document.body.classList.add('ready');
@@ -820,7 +834,7 @@ try{
     if(s.mode==='crashed'&&dialogKind!==s.mode){playCrashSound();setDialog(s.mode);}
     updateScene(s.paused?0:dt);updateSound(s.paused?0:dt);if(now-lastHUD>90){updateHUD();lastHUD=now;}
     world.updateRunwayFocus(camera,s.mode==='ready'&&cameraMode==='chase');
-    renderAircraftReflection(camera,aircraft.group,dashboard.group);renderer.render(scene,camera);frames++;
+    renderAircraftReflection(camera,aircraft.group,dashboard.group);renderFlight(scene,camera,cameraMode==='interior'?dashboard.face:null);frames++;
     if(frames===2){if(window.AlpineBoot)window.AlpineBoot.complete();else $('loading').hidden=true;}
     requestAnimationFrame(animate);
   }

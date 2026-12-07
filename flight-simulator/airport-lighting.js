@@ -7,21 +7,63 @@ export const AIRPORT_LIGHTING_MODES=['sunrise','sunset','night'];
 export const PAPI_THRESHOLD_INSET = 170;
 export function papiWhiteCount(angle){return [2.5,2+50/60,3+10/60,3.5].filter(a=>angle>=a).length;}
 
+function keepSteadyGlowVisible(light,viewport){
+  const {material,isPoints}=light;
+  light.onBeforeRender=renderer=>renderer.getCurrentViewport(viewport.value);
+  material.customProgramCacheKey=()=>isPoints?'steady-airport-points':'steady-airport-sprite';
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.steadyLightViewport=viewport;
+    shader.vertexShader=`uniform vec4 steadyLightViewport;
+const float steadyLightMinimum = 5.0;
+varying float steadyLightDepth;
+`+shader.vertexShader;
+    const fade='diffuseColor.a *= 1.0 - smoothstep(7000.0, 12500.0, steadyLightDepth);';
+    if(isPoints){
+      shader.uniforms.steadyLightWorldSize={value:material.size};
+      shader.vertexShader='uniform float steadyLightWorldSize;\n varying vec3 steadyLightPoint;\n'+shader.vertexShader.replace('#include <logdepthbuf_vertex>',`
+        steadyLightDepth = max(-mvPosition.z, 0.001);
+        float diameter = max(steadyLightMinimum, steadyLightWorldSize * projectionMatrix[1][1] * steadyLightViewport.w / (2.0 * steadyLightDepth));
+        vec2 center = steadyLightViewport.xy + (gl_Position.xy / gl_Position.w * 0.5 + 0.5) * steadyLightViewport.zw;
+        steadyLightPoint = vec3(center, diameter);
+        gl_PointSize = diameter + 2.0;
+        #include <logdepthbuf_vertex>
+      `);
+      // Sample around the projected center so the glow follows subpixel camera motion.
+      shader.fragmentShader='varying float steadyLightDepth;\n varying vec3 steadyLightPoint;\n'+shader.fragmentShader.replace('#include <map_particle_fragment>',`
+        diffuseColor *= texture2D(map, (gl_FragCoord.xy - steadyLightPoint.xy) / steadyLightPoint.z + 0.5);
+        ${fade}
+      `);
+    }else{
+      shader.vertexShader=shader.vertexShader.replace('vec2 alignedPosition =',`
+        steadyLightDepth = max(-mvPosition.z, 0.001);
+        float minimumSize = 2.0 * steadyLightDepth * steadyLightMinimum / (projectionMatrix[1][1] * steadyLightViewport.w);
+        scale = max(scale, vec2(minimumSize));
+        vec2 alignedPosition =
+      `);
+      shader.fragmentShader='varying float steadyLightDepth;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>\n${fade}`);
+    }
+  };
+}
+
 export function createAirportLighting(scene,airports,taxiwayExclusions=[]){
   const root=new THREE.Group();root.name='Airport lighting';scene.add(root);
   const active=new THREE.Group();active.name='Illuminated airport lamps';root.add(active);
   const texture=glowTexture(),fixtures=[],ends=[],papis=[],beacons=[],batches=[];
+  texture.minFilter=texture.magFilter=THREE.LinearFilter;
+  const viewport={value:new THREE.Vector4()};
   const housingMaterial=new THREE.MeshStandardMaterial({color:0x72736a,roughness:.85});
   const white=new THREE.Color(0xfff4df),red=new THREE.Color(0xff1810),green=new THREE.Color(0x18ff50);
   function batch(name,positions,color){
     const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-    for(const [size,opacity] of [[4.5,.95],[.75,1]]){
-      const points=new THREE.Points(geometry,new THREE.PointsMaterial({color,map:texture,size,transparent:true,opacity,blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false,fog:false}));points.name=name;active.add(points);batches.push(points);
-    }
+    const material=new THREE.PointsMaterial({color,map:texture,size:3,transparent:true,opacity:.95,blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false,fog:false});
+    const points=new THREE.Points(geometry,material);points.name=name;active.add(points);batches.push(points);
+    keepSteadyGlowVisible(points,viewport);
   }
-  function lamp(parent,name,x,y,z,color,size=5){
+  function lamp(parent,name,x,y,z,color,size=5,steady=true){
     const light=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,color,transparent:true,opacity:1,blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false,fog:false}));
-    light.name=name;light.position.set(x,y,z);light.scale.setScalar(size);parent.add(light);return light;
+    light.name=name;light.position.set(x,y,z);light.scale.setScalar(size);parent.add(light);
+    if(steady)keepSteadyGlowVisible(light,viewport);
+    return light;
   }
   function fixture(x,y,z){fixtures.push([x,y-.12,z]);}
   function taxiPath(positions,path,y){
@@ -67,8 +109,8 @@ export function createAirportLighting(scene,airports,taxiwayExclusions=[]){
     const pedestal=new THREE.Mesh(new THREE.CylinderGeometry(.45,.6,1.8,8),housingMaterial);pedestal.position.set(bx,by+.9,bz);root.add(pedestal);
     const head=new THREE.Group();head.name=airport.name+' rotating beacon';head.position.set(bx,by+2,bz);active.add(head);
     const arm=new THREE.Mesh(new THREE.BoxGeometry(2.5,.5,.65),housingMaterial);head.add(arm);
-    const w=lamp(head,'Airport beacon white',1.3,0,0,white,18);
-    const g=lamp(head,'Airport beacon green',-1.3,0,0,green,18);
+    const w=lamp(head,'Airport beacon white',1.3,0,0,white,18,false);
+    const g=lamp(head,'Airport beacon green',-1.3,0,0,green,18,false);
     for(const flash of [w,g])flash.material.color.multiplyScalar(1.45);
     beacons.push({head,white:w,green:g});
   }

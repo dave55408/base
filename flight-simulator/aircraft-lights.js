@@ -52,17 +52,23 @@ export function addAircraftLights(aircraft,{tailLights=true,rearStrobeZ}={}){
     const white=tailLamp('Steady white tail light',rear,0xfff5df,.055,aircraft.group,.24);
     white.light.intensity=.08;white.light.distance=.6;white.glow.material.opacity=.4;steady.push(white);
     // Seat the rounded beacon in the fin and show a narrow mounting collar at the crown.
-    const beaconMount=aircraft.reference.finPoint([0,2.06,3.995]);
+    const crown=group.getObjectByName('Red vertical tail tip');
+    const aboveCrown=group.localToWorld(new THREE.Vector3(...aircraft.reference.finPoint([0,3,3.765])));
+    const mount=new THREE.Raycaster(aboveCrown,up.clone().negate()).intersectObject(crown,false)[0];
+    if(!mount)throw new Error('The tail beacon needs a crown mounting surface');
+    const beaconMount=group.worldToLocal(mount.point);
+    const beaconNormal=mount.face.normal.clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(crown.matrix));
     const profile=[[0,-.081],[.045,-.081],[.052,-.015],[.052,.021],[.049,.054],
       [.044,.067],[.034,.076],[.021,.081],[0,.082]].map(point=>new THREE.Vector2(...point));
     const lens=new THREE.Mesh(new THREE.LatheGeometry(profile,32));
-    lens.name='Flashing red tail beacon';lens.position.fromArray(beaconMount);group.add(lens);
+    lens.name='Flashing red tail beacon';lens.position.copy(beaconMount);group.add(lens);
     beacon=illuminate(lens,0xff2018,.24);
     lens.material=new THREE.MeshStandardMaterial({color:0xff2018,emissive:0xff170d,roughness:.27});
     beacon.glow.position.y=beacon.light.position.y=.043;
     const collar=new THREE.Mesh(new THREE.CylinderGeometry(.058,.062,.013,32),
       new THREE.MeshStandardMaterial({color:0xb2acad,metalness:.45,roughness:.32}));
-    collar.name='Tail beacon mounting collar';collar.position.fromArray(beaconMount);collar.position.y+=.002;group.add(collar);
+    collar.name='Tail beacon mounting collar';collar.position.copy(beaconMount).addScaledVector(beaconNormal,.002);
+    collar.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),beaconNormal);group.add(collar);
     beacon.light.distance=.6;beacon.glow.material.blending=THREE.NormalBlending;
   }
   let elapsed=0;

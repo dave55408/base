@@ -9,14 +9,14 @@ export function roundCowling(geometry,frontSection,joinSection,polished){
   const positions=Array.from(position.array),uv=Array.from(geometry.attributes.uv.array);
   const indices=[],outline=[],steps=5;
   const depths=[0,.01,.038,.10,.23,.47,.74,1];
-  const frontWidth=.535,frontCenter=.117,frontHeight=.359,exponent=2.85;
+  const frontWidth=.535,frontCenter=.117,frontLowerHeight=.319,exponent=2.85;
   const noseBase=bodyPoint([0,0,noseZ])[1],noseScale=bodyPoint([0,1,noseZ])[1]-noseBase;
   const crown=bodyPoint([0,joinTop,joinZ])[1];
   const frontUpperHeight=(crown-noseBase)/noseScale-frontCenter;
   function roundPoint(x,y,width,top,bottom){
     const u=x/width,v=(2*y-top-bottom)/(top-bottom);
     const length=(Math.abs(u)**exponent+Math.abs(v)**exponent)**(1/exponent);
-    const height=v>0?frontUpperHeight:frontHeight;
+    const height=v>0?frontUpperHeight:frontLowerHeight;
     return [frontWidth*u/length,frontCenter+height*v/length];
   }
   for(let i=0;i<geometry.index.count;i+=3){

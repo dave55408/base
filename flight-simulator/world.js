@@ -2,7 +2,7 @@ import * as THREE from './vendor/three.module.js';
 import {HULL_PATTERN} from './hull-pattern.js';
 import {FRONT_SIDE_WINDOW_PROFILE,REAR_WINDOW_PROFILE,WINDSHIELD_SILL,WINDSHIELD_COLUMNS,windshieldHeader,windshieldSillZ,windshieldSillHeight} from './rear-window-shape.js';
 import {makeJetAircraft} from './jet-aircraft.js';
-import {cessnaWingGeometry,cessnaControlGeometry,controlRibGeometry,horizontalTailGeometry,verticalTailGeometry,CESSNA_CONTROL_SECTION} from './rounded-wing.js';
+import {cessnaWingGeometry,cessnaControlGeometry,horizontalTailGeometry,verticalTailGeometry,CESSNA_CONTROL_SECTION} from './rounded-wing.js';
 import {createAirportLighting,PAPI_THRESHOLD_INSET} from './airport-lighting.js';
 import {createHouseLights} from './house-lights.js';
 import {createHangarLighting} from './hangar-lights.js';
@@ -11,11 +11,11 @@ import {addAircraftLights} from './aircraft-lights.js';
 import {addDeliveryParking,makeHomePickup} from './delivery-trucks.js';
 import {makeDirtRunwaySurface} from './dirt-runway.js';
 import {addCessnaLandingLights} from './landing-lights.js';
-import {addRudderDetails,CONTROL_RIB_OPACITY} from './rudder-details.js';
-import {addWingControlRibs,applyPaintFinish} from './paint-finish.js';
+import {addRudderDetails} from './rudder-details.js';
+import {addControlSurfaceRibs,applyPaintFinish} from './paint-finish.js';
 import {addRecessedIntakes,roundCowling,SPINNER_RING_COLOR} from './nose-intakes.js';
 import {addRedCowling} from './side-stripe.js';
-import {applyReferenceProportions,bodyPoint,bodySourceZAt,CESSNA_PROPELLER_SCALE,CESSNA_PROPELLER_Z,FIN_HEIGHT_SCALE,wingPoint} from './aircraft-proportions.js';
+import {applyReferenceProportions,bodyPoint,bodySourceYAt,bodySourceZAt,CABIN_KEEL_BREAK,CESSNA_PROPELLER_SCALE,CESSNA_PROPELLER_Z,FIN_HEIGHT_SCALE,wingPoint} from './aircraft-proportions.js';
 import {AIRPORT,SECOND_AIRPORT,AIRPORTS,LANDING_SITES,AIRPORT_APRONS,CLOUDREST_HANGAR_02,CLOUDREST_TAXIWAY_LIGHT,SOUTH_STRIP,SOUTH_SETTLEMENT,GROUND_CLEARANCE,terrainHeight,riverX,riverWidth} from './flight.js';
 
 export function randomGenerator(seed){return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};}
@@ -38,7 +38,6 @@ export function makeAircraft({livery='classic'}={}){
   glass.userData.cessnaEnvironment=polished;
   cream.userData.cessnaCoat=polished?.36:.10;
   if(!polished)teal.userData.cessnaCoat=gold.userData.cessnaCoat=.15;
-  const controlRib=polished?standard(0x707b80,{roughness:.7,transparent:true,opacity:CONTROL_RIB_OPACITY,depthWrite:false}):null;
   group.userData.livery=livery;
   group.name='Strut-braced high-wing tourer';
   function panel(parent,points,material){
@@ -58,7 +57,7 @@ export function makeAircraft({livery='classic'}={}){
   const tailSection=(tailplaneRootZ-1.4)/(aftTailcone[0]-1.4);
   const sections=[
     [-3.4,.47,.49,-.43],[-3.05,.610,.58,-.56],[-1.85,.689,.65,-.63],[-1.70,.705,.67,-.632],
-    [-.95,.73,1.22,-.64],[.2,.715625,1.22,-.61125],cabinRear,[1.4,shoulderWidth,.63,-.44],
+    [-.95,.73,1.22,-.64],CABIN_KEEL_BREAK,[.2,.715625,1.22,-.61125],cabinRear,[1.4,shoulderWidth,.63,-.44],
     [tailplaneRootZ,tailplaneRootWidth,THREE.MathUtils.lerp(.63,aftTailcone[2],tailSection),THREE.MathUtils.lerp(-.44,aftTailcone[3],tailSection)],
     aftTailcone,[4.10,.136,.172,-.074],
   ];
@@ -303,10 +302,6 @@ export function makeAircraft({livery='classic'}={}){
     for(let row=rows-1;row>=0;row--)border.push(grid[row*(columns+1)]);
     windowBezel(border.map(({point})=>point),'Continuous front windshield',border.map(({normal})=>normal),polished);
   }
-  function sourceHeightAt(z,height){
-    const base=bodyPoint([0,0,z])[1],scale=bodyPoint([0,1,z])[1]-base;
-    return (height-base)/scale;
-  }
   const doorSillY=bodyPoint([0,-.43,-.60])[1];
   const panelLine=standard(0x53636a,{transparent:true,opacity:.3,depthWrite:false,side:THREE.DoubleSide});
   function addDoorOutlines(){
@@ -354,11 +349,6 @@ export function makeAircraft({livery='classic'}={}){
     sideWindow(side,REAR_WINDOW_PROFILE,label+' rear side window');
     box(group,.035,.035,.18,teal,side*.746,.25,-.03);
   }
-  function addControlRibs(skin,name){
-    if(!controlRib)return;
-    const ribs=mesh(skin,controlRibGeometry(skin.geometry),controlRib);
-    ribs.name=name;ribs.userData.noShadow=true;
-  }
   // The wing's outer panels taper and round off as in the three-view drawing.
   // Split the skin at the paint boundary: overlapping red shells caused depth fighting.
   const wingBaseY=1.27,flapChord=.5;
@@ -387,7 +377,7 @@ export function makeAircraft({livery='classic'}={}){
     return 6.24-trailingInset*t**tipSweepPower;
   }
   const wing=mesh(group,cessnaWingGeometry([[-tipJoin,tipLeading],[-2.75,-.95],[2.75,-.95],[tipJoin,tipLeading],[tipJoin,tipRootTrailing],[flapBreak,flapTrailing],[-flapBreak,flapTrailing],[-tipJoin,tipRootTrailing]],wingTrailingAt),cream,0,wingBaseY,0);wing.name='Tapered high wing';wing.userData.roundedLeadingEdge=true;
-  const flaps=[],ailerons=[],elevators=[];
+  const flaps=[],ailerons=[],elevators=[],ribbedControls=new Map();
   wing.updateMatrixWorld(true);
   for(const side of [-1,1]){
     const hinge=new THREE.Group();hinge.name=side<0?'Left flap':'Right flap';hinge.position.set(0,hingeY,flapHingeZ);group.add(hinge);
@@ -404,7 +394,7 @@ export function makeAircraft({livery='classic'}={}){
     flapGeometry.computeVertexNormals();
     const flap=mesh(hinge,flapGeometry,polished?cream:teal,0,-hingeCenter);
     flap.name='Inboard flap panel';
-    if(polished)flap.userData.ribPlanform=flapPlanform;
+    if(polished)ribbedControls.set(flap,flapPlanform);
     hinge.userData.side=side;flaps.push(hinge);
     const aileron=new THREE.Group();aileron.name=side<0?'Left aileron':'Right aileron';aileron.userData.side=side;aileron.position.set(0,hingeY,aileronPivotZ);group.add(aileron);
     const innerHinge=aileronHingeAt(aileronRoot)-aileronPivotZ;
@@ -415,7 +405,7 @@ export function makeAircraft({livery='classic'}={}){
     const aileronPlanform=[[side*aileronRoot,innerHinge],[side*aileronEnd,outerHinge],
       [side*aileronEnd,aileronTrailingAt(aileronEnd)-aileronPivotZ],[side*aileronRoot,innerHinge+.5]];
     const aileronSkin=mesh(aileron,cessnaControlGeometry(aileronPlanform,x=>wingLeadingAt(x)-aileronPivotZ),cream,0,-hingeCenter);
-    if(polished)aileronSkin.userData.ribPlanform=aileronPlanform;
+    if(polished)ribbedControls.set(aileronSkin,aileronPlanform);
     ailerons.push(aileron);
     const tipPlanform=[[side*tipJoin,tipLeading],[side*6.24,tipLeading],[side*6.24,tipTrailing],[side*tipJoin,tipRootTrailing]];
     const tipTrailingAt=x=>THREE.MathUtils.lerp(aileronTrailingAt(tipJoin),aileronTipTrailingZ,(x-tipJoin)/(6.24-tipJoin));
@@ -423,7 +413,7 @@ export function makeAircraft({livery='classic'}={}){
     const strutSpan=side*2.85,strutZ=wingLeadingAt(Math.abs(strutSpan))+.12;
     // Match the finished fore-aft position even though wing and body use different station maps.
     const strutMountZ=bodySourceZAt(wingPoint([strutSpan,0,strutZ])[2]),strutMountY=doorSillY+.12;
-    const doorMount=sideSurface(side,sourceHeightAt(strutMountZ,strutMountY),strutMountZ);
+    const doorMount=sideSurface(side,bodySourceYAt(strutMountZ,strutMountY),strutMountZ);
     doorMount[0]-=side*.042;
     const wingSeat=new THREE.Raycaster(new THREE.Vector3(strutSpan,0,strutZ),new THREE.Vector3(0,1,0)).intersectObject(wing,false)[0];
     if(!wingSeat)throw new Error('The strut needs a wing mounting surface');
@@ -439,19 +429,21 @@ export function makeAircraft({livery='classic'}={}){
     light.name='Wingtip light';
   }
   const tailY=.23,tailHinge=4.10,tailControlChordScale=.75*.90;
-  const rootCorner=.37,paintLine=1.81,trailingCorner=1.84;
+  const rootCorner=.37,paintLine=1.79,trailingCorner=1.84;
   const trailingAt=x=>THREE.MathUtils.lerp(4.96,4.70,(x-rootCorner)/(trailingCorner-rootCorner));
-  // Trace the green outline from the root to the straight hinge at the rounded tip.
+  const outerHingeSpan=1.99,outerHingeEnd=4.116;
+  const outerSpanAt=z=>THREE.MathUtils.lerp(trailingCorner,outerHingeSpan,(4.70-z)/(4.70-outerHingeEnd));
+  // Keep the elevator's outboard edge straight between its trailing corner and the hinge.
   const tailStations=[
     [0,3.20,4.62],
     [.15,3.22,4.132],
     [rootCorner,3.233,4.62,trailingAt(rootCorner)],
     [.72,3.33,4.55,trailingAt(.72)],
-    [paintLine,3.515,4.44,trailingAt(paintLine)],
+    [paintLine,3.5115,4.444,trailingAt(paintLine)],
     [trailingCorner,3.522,4.43,trailingAt(trailingCorner)],
-    [1.91,3.539,4.34,4.57],
-    [1.955,3.568,4.24,4.39],
-    [1.98,3.60,4.116],
+    [outerSpanAt(4.57),3.53,4.34,4.57],
+    [outerSpanAt(4.39),3.545,4.24,4.39],
+    [outerHingeSpan,3.62,outerHingeEnd],
   ].map(([x,leading,sectionEnd,movingEnd=sectionEnd])=>[x,leading,tailHinge,sectionEnd,movingEnd-sectionEnd]);
   // The widest part of the rounded edge is ahead of the hinge.
   const elevatorTipStations=tailStations.filter(([x])=>x>=paintLine);
@@ -479,29 +471,46 @@ export function makeAircraft({livery='classic'}={}){
     const elevatorGeometry=(stations,caps)=>horizontalTailGeometry(stationsOnSide(stations,side),true,tailControlChordScale,caps).translate(0,0,-tailHinge);
     const elevatorSkin=mesh(elevator,elevatorGeometry(inboardStations.slice(1),innerCaps),polished?cream:teal);
     elevatorSkin.name='Elevator airfoil';
-    addControlRibs(elevatorSkin,'Elevator rib markings');
+    if(polished)ribbedControls.set(elevatorSkin,null);
     const elevatorTip=mesh(elevator,elevatorGeometry(elevatorTipStations,tipCaps),gold);
     elevatorTip.name=label+' red elevator tip';
     elevators.push(elevator);
   }
-  // Rounded leading crown, upright hinge, swept rear edge and rounded lower tip.
+  // The side trace has a low dorsal fillet, a steep rounded crown, and a tapered rudder.
   function quadratic(a,control,b,steps=10){return Array.from({length:steps},(_,i)=>{const t=(i+1)/steps;return a.map((v,k)=>(1-t)*(1-t)*v+2*(1-t)*t*control[k]+t*t*b[k]);});}
-  const rudderHinge=4.179;
-  const tailOutline=[[1.44,.55],[2.80,.61],...quadratic([2.80,.61],[3.18,.61],[3.27,.73]),[3.70,1.94],...quadratic([3.70,1.94],[3.72,2.06],[3.89,2.06]),[rudderHinge,2.06],[rudderHinge,.10]];
-  const tail=mesh(group,verticalTailGeometry(tailOutline,.10,1.9),polished?cream:teal);tail.name='Swept vertical tail';
-  const tailCap=mesh(group,verticalTailGeometry(tailOutline,1.9,2.06),gold);tailCap.name='Red vertical tail tip';
+  const rudderHinge=4.179,finCrown=1.97,paintEdge=1.84;
+  const dorsalHeight=.57,finFoot=[3.25,.83],leadingSlope=3.84,shoulderHeight=1.72;
+  const finShoulder=[finFoot[0]+(shoulderHeight-finFoot[1])/leadingSlope,shoulderHeight];
+  // Match the fillets' tangents to the level dorsal edge and the straight leading edge.
+  const dorsalControl=[finFoot[0]-(finFoot[1]-dorsalHeight)/leadingSlope,dorsalHeight];
+  const crownControl=[finShoulder[0]+(finCrown-finShoulder[1])/leadingSlope,finCrown];
+  const tailOutline=[[1.62,dorsalHeight],[2.76,dorsalHeight],...quadratic([2.76,dorsalHeight],dorsalControl,finFoot),
+    finShoulder,...quadratic(finShoulder,crownControl,[3.685,finCrown]),[rudderHinge,finCrown],[rudderHinge,.10]];
+  function tailCrownGeometry(outline,min,max,isRudder=false){
+    const geometry=verticalTailGeometry(outline,min,max,isRudder),position=geometry.attributes.position;
+    // Rake both crowns along the same line while holding the rest of the fin profile.
+    for(let i=0;i<position.count;i++){
+      const y=position.getY(i),z=position.getZ(i);
+      const blend=THREE.MathUtils.clamp((y-1.70)/(finCrown-1.70),0,1);
+      position.setY(i,y+.18*(3.77-z)*blend);
+    }
+    geometry.computeVertexNormals();
+    return geometry;
+  }
+  const tail=mesh(group,tailCrownGeometry(tailOutline,.10,paintEdge),polished?cream:teal);tail.name='Swept vertical tail';
+  const tailCap=mesh(group,tailCrownGeometry(tailOutline,paintEdge,finCrown),gold);tailCap.name='Red vertical tail tip';
   const rudder=new THREE.Group();rudder.name='Rudder';rudder.position.set(0,.15,rudderHinge);group.add(rudder);
   const rudderAxis=new THREE.Vector3(0,1,0);
   const keelY=bodyPoint([0,-.074,4.10])[1];
   const rudderBottom=.15+(keelY+.48)/FIN_HEIGHT_SCALE;
-  const lowerCurve=[4.90,rudderBottom+.026];
-  const rudderOutline=[[rudderHinge,rudderBottom],[rudderHinge,2.06],[4.80,2.06],
-    ...quadratic([4.80,2.06],[4.86,2.05],[4.88,1.91]),[5.24,.24],
-    ...quadratic([5.24,.24],[5.30,rudderBottom+.13],lowerCurve),
+  const lowerCurve=[4.93,rudderBottom+.045];
+  const rudderOutline=[[rudderHinge,rudderBottom],[rudderHinge,finCrown],[4.57,finCrown],
+    ...quadratic([4.57,finCrown],[4.72,finCrown],[4.77,1.80]),[5.19,.40],
+    ...quadratic([5.19,.40],[5.26,rudderBottom+.15],lowerCurve),
     ...quadratic(lowerCurve,[4.65,rudderBottom],[rudderHinge,rudderBottom])]
     .map(([z,y])=>[rudderHinge+(z-rudderHinge)*tailControlChordScale,y]);
-  const rudderMesh=mesh(rudder,verticalTailGeometry(rudderOutline,rudderBottom,1.9,true).translate(0,-.15,-rudderHinge),polished?cream:teal);rudderMesh.name='Plain rudder skin';
-  const rudderCap=mesh(rudder,verticalTailGeometry(rudderOutline,1.9,2.06,true).translate(0,-.15,-rudderHinge),gold);rudderCap.name='Red rudder tip';
+  const rudderMesh=mesh(rudder,tailCrownGeometry(rudderOutline,rudderBottom,paintEdge,true).translate(0,-.15,-rudderHinge),polished?cream:teal);rudderMesh.name='Plain rudder skin';
+  const rudderCap=mesh(rudder,tailCrownGeometry(rudderOutline,paintEdge,finCrown,true).translate(0,-.15,-rudderHinge),gold);rudderCap.name='Red rudder tip';
   // Tricycle landing gear with streamlined fairings and visible lower tires.
   const wheels=[],gearWhite=standard(0xffffff,{metalness:.05,roughness:.5});
   function addWheelFairing(name,[x,y,z],[width,height,length]){
@@ -597,7 +606,7 @@ export function makeAircraft({livery='classic'}={}){
         const points=[];
         for(let z=-3.23;z<4.10;z+=.12){
           const p=profile(z);
-          const y=fraction<.5?sourceHeightAt(z,height):THREE.MathUtils.lerp(p.bottom,p.top,fraction);
+          const y=fraction<.5?bodySourceYAt(z,height):THREE.MathUtils.lerp(p.bottom,p.top,fraction);
           points.push(y<=p.bottom||y>=p.top||inWindow(y,z)?null:skinPoint(side,y,z));
         }
         row(points);
@@ -628,9 +637,9 @@ export function makeAircraft({livery='classic'}={}){
       if(!part.isMesh||part===fuselage||![cream,gearWhite].includes(part.material))return;
       for(let ancestor=part.parent;ancestor;ancestor=ancestor.parent){
         if(movingSurfaces.has(ancestor)){
-          if(part.userData.ribPlanform){
+          if(ribbedControls.has(part)){
             part.material=controlSkin.clone();
-            addWingControlRibs(part.material,part.geometry,part.userData.ribPlanform);
+            addControlSurfaceRibs(part.material,part.geometry,ribbedControls.get(part));
           }else part.material=controlSkin;
           return;
         }

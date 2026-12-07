@@ -4,7 +4,17 @@
 <body class="ready">
   <div id="world" tabindex="-1" aria-label="3D flight simulator"></div>
   <div class="vignette" aria-hidden="true"></div>
-  <header><div class="flight-heading"><div class="brand"><span class="brand-icon">✦</span><div>ALPINE <b>FLIGHT</b><small id="flight-mode">CLOUDREST VALLEY · FREE FLIGHT</small></div></div><div class="flight-tip-group"><div id="flight-tip" role="status">A little power. A little courage. A whole valley to discover.</div><button id="flight-help-link" type="button" aria-haspopup="dialog" aria-controls="flight-help">More Help</button></div></div><div class="header-controls"><div class="top-buttons"><div class="sound-control"><button id="sound" aria-pressed="false">SOUND OFF</button><label class="volume-control" title="Sound volume"><input id="sound-volume" type="range" min="0" max="100" value="50" aria-label="Sound volume"><output id="sound-volume-value" for="sound-volume">50%</output></label></div><button id="camera">CHASE CAM</button><button id="flaps" title="T: flaps up / G: flaps down" disabled>FLAPS 0°</button><button id="pause" aria-keyshortcuts="Escape">PAUSE <kbd>Esc</kbd></button></div><nav id="scenery-picker" class="scenery-picker" aria-label="Scenery"></nav><nav id="aircraft-picker" class="aircraft-picker" aria-label="Aircraft"></nav>
+  <header><div class="flight-heading"><div class="brand"><span class="brand-icon" aria-hidden="true">&#10022;</span><div class="flight-brand-text">ALPINE <b>FLIGHT</b><small id="flight-mode">CLOUDREST VALLEY · FREE FLIGHT</small></div>
+        <div id="flight-resolution" class="flight-resolution" role="group" aria-labelledby="flight-resolution-title" aria-describedby="flight-resolution-tooltip">
+          <span id="flight-resolution-title">Resolution</span>
+          <div class="flight-resolution-options">
+            <button type="button" data-resolution="extraLow" aria-pressed="false">Extra Low (0.8 px)</button>
+            <button type="button" data-resolution="low" aria-pressed="false">Low (1.0 px)</button>
+            <button type="button" data-resolution="high" aria-pressed="true">High (1.75 px)</button>
+          </div>
+          <span id="flight-resolution-tooltip" role="tooltip">Lower settings draw fewer 3D pixels for smoother flight. The HUD and cockpit gauges stay sharp.</span>
+        </div>
+      </div><div class="flight-tip-group"><span id="flight-tip" role="status"><span id="flight-tip-text">A little power. A little courage. A whole valley to </span><span class="flight-tip-ending"><span id="flight-tip-ending">discover.</span> <button id="flight-help-link" type="button" aria-haspopup="dialog" aria-controls="flight-help">More Help</button></span></span></div></div><div class="header-controls"><div class="top-buttons"><div class="sound-control"><button id="sound" aria-pressed="false">SOUND OFF</button><label class="volume-control" title="Sound volume"><input id="sound-volume" type="range" min="0" max="100" value="50" aria-label="Sound volume"><output id="sound-volume-value" for="sound-volume">50%</output></label></div><button id="camera">CHASE CAM</button><button id="flaps" title="T: flaps up / G: flaps down" disabled>FLAPS 0°</button><button id="pause" aria-keyshortcuts="Escape">PAUSE <kbd>Esc</kbd></button></div><nav id="scenery-picker" class="scenery-picker" aria-label="Scenery"></nav><nav id="aircraft-picker" class="aircraft-picker" aria-label="Aircraft"></nav>
   </div><div class="navigation"><span class="nav-dot"></span><span id="phase">CLEAR FOR TAKEOFF</span><span class="nav-separator">/</span><span id="home-distance">CLOUDREST AIRFIELD</span></div></header>
   <div class="flight-reticle" aria-hidden="true"><i></i><span>⌄</span><i></i></div>
   <section id="welcome" class="welcome">
@@ -77,11 +87,42 @@
   <div id="dialog" class="dialog" hidden><div class="dialog-card"><div class="overline" id="dialog-label">FLIGHT PAUSED</div><h2 id="dialog-title">Take a breath.</h2><p id="dialog-text">Your valley will be right here.</p><div id="landing-coaching" hidden><h3>Next approach</h3><ul id="landing-tips"></ul></div><div class="flight-stats" id="flight-stats"></div><button class="primary" id="dialog-primary">KEEP FLYING ↗</button><button class="secondary" id="restart">BACK TO THE RUNWAY</button><button class="secondary" id="games-from-flight" type="button">GAMES</button></div></div>
   <dialog id="flight-help" class="flight-help-dialog" aria-labelledby="flight-help-title">
     <h2 id="flight-help-title">Flight screen overview</h2>
+    <div class="flight-help-schematic" aria-hidden="true">
+      <div class="schematic-panel schematic-resolution">
+        <b>Resolution</b>
+        <div class="schematic-buttons"><span>0.8</span><span>1.0</span><span>1.75</span></div>
+      </div>
+      <div class="schematic-panel schematic-tips">
+        <b>Real-time tips</b>
+        <div class="schematic-tip-lines"><span></span><span></span></div>
+      </div>
+      <div class="schematic-panel schematic-selection">
+        <b>Scenery</b>
+        <div class="schematic-scenery"><span></span><span></span><span></span></div>
+        <b>Aircraft</b>
+        <div class="schematic-buttons"><span>Cessna</span><span>Jet</span></div>
+      </div>
+      <div class="schematic-panel schematic-map">
+        <b>Valley map</b>
+        <div class="schematic-chart"></div>
+      </div>
+      <div class="schematic-panel schematic-instruments">
+        <b>Instrument dials</b>
+        <div class="schematic-gauges"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+      </div>
+      <div class="schematic-panel schematic-keys">
+        <b>Flight keys</b>
+        <div class="schematic-keycaps"><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd><kbd>&larr;</kbd><kbd>&darr;</kbd><kbd>&rarr;</kbd></div>
+      </div>
+      <span class="schematic-hints">Camera shortcuts / flight hints</span>
+    </div>
     <ul>
-      <li>The valley map starts in the lower left.</li>
-      <li>The flight instrument dials are at the bottom.</li>
-      <li>The flight keys are on the right.</li>
-      <li>Use the upper-right buttons to change the scenery, switch camera views, or choose your aircraft.</li>
+      <li>The valley map starts in the lower-left.</li>
+      <li>Realistic flight instrument dials are at the bottom.</li>
+      <li>The flight keys are on the lower-right.</li>
+      <li>You can set resolution in the upper-left.</li>
+      <li>Real-time flying tips appear near the top of the screen.</li>
+      <li>Use the upper-right buttons to change the scenery or choose your aircraft.</li>
       <li>Camera shortcuts and other flight hints are along the bottom edge.</li>
     </ul>
     <form method="dialog"><button type="submit" autofocus>Back to flight</button></form>

@@ -6,7 +6,7 @@ const result=await page.evaluate(()=>{
 const a=AlpineFlight;a.start();a.model.update=()=>{};a.scenery.set('night');const initial=JSON.stringify(a.state);let checks=true;
 for(const livery of ['classic','jet','silver-red']){document.querySelector('[data-aircraft="'+livery+'"]').click();const rigs=a.scene.children.filter(o=>o.name.endsWith('landing light beams'));checks&&=rigs.length===1&&rigs[0]===a.aircraft.landingLightRig;}
 const stable=initial===JSON.stringify(a.state);const assertDefaultOff=!a.aircraft.landingLightRig.visible;if(!assertDefaultOff)throw Error('Landing lights must start off');document.getElementById('landing-lights-switch').click();a.toggleCamera();const hidden=a.aircraft.group.visible===false&&a.aircraft.landingLightRig.visible&&a.aircraft.landingLightRig.parent===a.scene;a.toggleCamera();a.toggleCamera();
-a.camera.position.set(-289,29,1024);a.camera.lookAt(-300,20,975);a.world.sky.position.copy(a.camera.position);
+const {x,y,z}=a.state;a.camera.position.set(x+11,y+6.7,z+14);a.camera.lookAt(x,y-2.3,z-35);a.world.sky.position.copy(a.camera.position);
 const render=()=>{a.renderer.render(a.scene,a.camera);return a.renderer.domElement.toDataURL();};const on=render();a.aircraft.setLandingLights(false);const off=render();a.aircraft.setLandingLights(true);
 return {checks,stable,hidden,on,off};});assert(result.checks);assert(result.stable);assert(result.hidden);assert.deepEqual(errors,[]);
 // Compare rendered pixels to verify illumination, beyond merely creating lamp objects.

@@ -224,9 +224,9 @@ test('tail and rudder paint meet without overlapping skins from either side, inc
   const a=makeAircraft({livery:'silver-red'});
   for(const angle of [0,-.3,.3]){
     a.rudder.quaternion.setFromAxisAngle(a.rudderAxis,angle);a.group.updateMatrixWorld(true);
-    for(const [bodyName,capName,z,parent] of [['Swept vertical tail','Red vertical tail tip',3.9,a.group],['Plain rudder skin','Red rudder tip',4.60,a.rudder]]){
+    for(const [bodyName,capName,z,parent,capHeight] of [['Swept vertical tail','Red vertical tail tip',3.9,a.group,1.88],['Plain rudder skin','Red rudder tip',4.49,a.rudder,1.79]]){
       const body=a.group.getObjectByName(bodyName),cap=a.group.getObjectByName(capName);
-      for(const [y,expected] of [[1.85,body],[1.97,cap]])for(const side of [-1,1]){
+      for(const [y,expected] of [[capHeight-.10,body],[capHeight,cap]])for(const side of [-1,1]){
         const origin=new THREE.Vector3(...a.reference.finPoint([side*2,y,z]));if(parent===a.rudder)origin.sub(parent.position);parent.localToWorld(origin);
         const direction=new THREE.Vector3(-side,0,0).transformDirection(parent.matrixWorld);
         const hits=new THREE.Raycaster(origin,direction).intersectObjects([body,cap],false);
@@ -248,7 +248,7 @@ test('visual airframe proportions match the supplied orthographic reference',()=
   assert((body.max.x-body.min.x)/span>.10&&(body.max.x-body.min.x)/span<.112);
   assert(wing.min.z< -1.95&&wing.min.z> -2.01);
   const finTip=bounds('Red vertical tail tip').union(bounds('Red rudder tip'));
-  assert(finTip.max.y-wing.max.y>.89&&finTip.max.y-wing.max.y<.96);
+  assert(finTip.max.y-wing.max.y>.81&&finTip.max.y-wing.max.y<.86);
   for(const wheel of a.wheels){const size=new THREE.Box3().setFromObject(wheel).getSize(new THREE.Vector3());assert(size.y>.37&&size.y<.49);}
   assert.deepEqual(a.group.getObjectByName('Tapered fuselage').material.map.repeat.toArray(),[8,5]);
 });
@@ -380,10 +380,18 @@ test('every glazed window has a narrow solid bezel',()=>{
   }
 });
 
-test('tail has a level upper edge and the rudder carries ribs and an ID on both sides',()=>{
+test('the fin and rudder share a straight crown line and the rudder carries an ID on both sides',()=>{
   const a=makeAircraft({livery:'silver-red'});a.group.updateMatrixWorld(true);
-  const fixed=new THREE.Box3().setFromObject(a.group.getObjectByName('Red vertical tail tip')),moving=new THREE.Box3().setFromObject(a.group.getObjectByName('Red rudder tip'));
-  assert(Math.abs(fixed.max.y-moving.max.y)<.001);
+  const fixed=a.group.getObjectByName('Red vertical tail tip'),moving=a.group.getObjectByName('Red rudder tip');
+  const trace=[];
+  for(const [crown,stations] of [[fixed,[3.72,3.92,4.13]],[moving,[4.22,4.33,4.41]]])for(const station of stations){
+    const [,,z]=a.reference.finPoint([0,0,station]);
+    const hit=new THREE.Raycaster(new THREE.Vector3(0,2,z),new THREE.Vector3(0,-1,0)).intersectObject(crown,false)[0];
+    assert(hit);trace.push(hit.point);
+  }
+  const first=trace[0],last=trace.at(-1),slope=(last.y-first.y)/(last.z-first.z);
+  assert(slope>-.20&&slope<-.18,'the crown slopes toward the trailing edge');
+  for(const point of trace)assert(Math.abs(point.y-first.y-slope*(point.z-first.z))<1e-5,'both pieces follow the same crown line');
   assert.equal(a.registration,'MN89563');const decals=a.rudder.children.filter(p=>p.userData.rudderMarking);assert.equal(decals.length,2);
   for(const decal of decals){assert(decal.geometry.attributes.position.count>0);assert.equal(decal.userData.registration,a.registration);assert.equal(decal.parent,a.rudder);assert(decal.material.map);assert(decal.material.isMeshStandardMaterial,'tail lettering uses lit paint');assert.equal(decal.material.emissive.getHex(),0);assert(decal.receiveShadow);}
 });
@@ -394,7 +402,23 @@ test('drawn tail outline has a forward root fillet and a broad rudder below and 
   const rudder=new THREE.Box3().setFromObject(a.rudder),fixedTail=a.group.getObjectByName('Horizontal stabilizer');
   const stabilizer=new THREE.Box3().setFromObject(fixedTail);
   const elevators=new THREE.Box3();for(const elevator of a.elevators)elevators.union(new THREE.Box3().setFromObject(elevator));
-  assert(fin.min.z>1.98&&fin.min.z<2.03);
+  assert(fin.min.z>2.14&&fin.min.z<2.17);
+  const fixedFin=a.group.getObjectByName('Swept vertical tail');
+  const dorsalHeights=[2.25,2.55,2.85,3.10].map(z=>new THREE.Raycaster(new THREE.Vector3(0,2,z),new THREE.Vector3(0,-1,0)).intersectObject(fixedFin,false)[0].point.y);
+  assert(Math.max(...dorsalHeights)-Math.min(...dorsalHeights)<.003,'the dorsal edge holds a straight line before curving up into the fin');
+  const leadingEdge=new THREE.Raycaster(new THREE.Vector3(0,.75,3),new THREE.Vector3(0,0,1)).intersectObject(fixedFin,false)[0];
+  assert(leadingEdge&&leadingEdge.point.z>3.67&&leadingEdge.point.z<3.71,'the vertical fin reaches forward to the traced outline');
+  const finPanels=[fixedFin,a.group.getObjectByName('Red vertical tail tip')];
+  const leadingAt=y=>new THREE.Raycaster(new THREE.Vector3(0,y,3),new THREE.Vector3(0,0,1)).intersectObjects(finPanels,false)[0].point.z;
+  const straightProjection=leadingAt(.85)+(leadingAt(.96)-leadingAt(.85))*(1.15-.85)/(.96-.85);
+  assert(leadingAt(1.15)-straightProjection>.02,'the front of the crown rounds away from the leading edge');
+  const rudderSkin=a.rudder.getObjectByName('Plain rudder skin');
+  const trailingAt=y=>new THREE.Raycaster(new THREE.Vector3(0,y,6),new THREE.Vector3(0,0,-1)).intersectObject(rudderSkin,false)[0].point.z;
+  const lower=trailingAt(-.16),upper=trailingAt(.74),middle=trailingAt(.44);
+  assert(lower-upper>.165&&lower-upper<.175,'the upper trailing edge slopes forward relative to the bottom');
+  assert(Math.abs(middle-THREE.MathUtils.lerp(lower,upper,2/3))<1e-5,'the trailing edge stays straight between the rounded corners');
+  assert(Math.abs(fixedTail.position.y+.44)<1e-6,'the stabilizer aligns with the green side-view trace');
+  for(const elevator of a.elevators)assert(Math.abs(elevator.position.y-fixedTail.position.y)<1e-6,'the elevator hinges align with the stabilizer');
   const innerElevator=a.elevators[0].getObjectByName('Elevator airfoil');
   const elevatorPoints=innerElevator.geometry.attributes.position;
   const point=new THREE.Vector3();let leading=Infinity;
@@ -416,6 +440,7 @@ test('drawn tail outline has a forward root fillet and a broad rudder below and 
       return Array.from({length:positions.count},(_,i)=>Math.abs(part.localToWorld(point.fromBufferAttribute(positions,i)).x));
     };
     const paintEdge=Math.max(...spans(skin));
+    assert(Math.abs(paintEdge-1.79*.975)<1e-6,'the red paint starts at the revised span station');
     assert(Math.abs(paintEdge-Math.min(...spans(tip)))<1e-6,'moving paint meets at the split');
     assert(Math.abs(paintEdge-Math.min(...spans(fixedTip)))<1e-6,'fixed and moving paint align');
     for(const part of [skin,tip]){
@@ -433,12 +458,16 @@ test('drawn tail outline has a forward root fillet and a broad rudder below and 
     assert(Math.abs(midZ-THREE.MathUtils.lerp(rootZ,tipZ,(midX-rootX)/(tipX-rootX)))<.001,'trailing edge stays straight between its corners');
     assert(ordered[0][1][1]<rootZ-.45,'inner corner angles away from the rudder');
     assert(ordered.at(-1)[1][1]<tipZ-.25,'outer corner tapers into the tip');
+    const [outerX,[,outerZ]]=ordered.at(-1);
+    for(const [span,[,back]] of ordered.slice(5,-1)){
+      assert(Math.abs(back-THREE.MathUtils.lerp(tipZ,outerZ,(span-tipX)/(outerX-tipX)))<1e-5,'the outboard taper follows a straight line');
+    }
   }
   assert(a.rudder.position.z-fin.max.z>.01&&a.rudder.position.z-fin.max.z<.02,'fixed fin ends at the rudder hinge clearance');
   assert(Math.abs(a.bodyPoint([0,0,4.10])[2]-4.317)<1e-6);
   assert(Math.abs(elevators.max.z-4.85695)<.002);
-  assert(Math.abs(rudder.max.z-4.94264)<.002&&rudder.max.z>elevators.max.z+.07);
-  assert(rudder.min.y<stabilizer.min.y-.35);
+  assert(rudder.max.z>elevators.max.z+.05&&rudder.max.z<elevators.max.z+.07);
+  assert(stabilizer.min.y-rudder.min.y>.35&&stabilizer.min.y-rudder.min.y<.38);
   assert(a.rudderAxis.distanceTo(new THREE.Vector3(0,1,0))<1e-6);
   assert.equal(a.registration,'MN89563');
 });
@@ -468,6 +497,7 @@ test('continuous nose cooling opening extends behind the propeller with a recess
 test('tailcone supports the stabilizer and stops ahead of the moving rudder',()=>{
   const a=makeAircraft({livery:'silver-red'});a.group.updateMatrixWorld(true);
   const body=a.group.getObjectByName('Tapered fuselage'),bounds=new THREE.Box3().setFromObject(body);
+  const tailplaneY=a.group.getObjectByName('Horizontal stabilizer').position.y;
   const neutralRudder=new THREE.Box3().setFromObject(a.rudder,true);
   assert(neutralRudder.min.z-bounds.max.z<.015,'fuselage ends just ahead of the straight rudder edge');
   assert(Math.abs(neutralRudder.min.z-a.rudder.position.z)<1e-5,'rudder front edge stays on its vertical hinge');
@@ -480,7 +510,8 @@ test('tailcone supports the stabilizer and stops ahead of the moving rudder',()=
   for(const z of [3.5,3.6,3.7]){
     const ray=new THREE.Raycaster(new THREE.Vector3(0,2,z),new THREE.Vector3(0,-1,0));
     const hits=ray.intersectObject(body,false);assert(hits.length,'continuous upper tailcone');
-    assert(hits[0].point.y>=-.37,'tailcone meets the underside of the stabilizer');
+    const keel=new THREE.Raycaster(new THREE.Vector3(0,-2,z),new THREE.Vector3(0,1,0)).intersectObject(body,false)[0];
+    assert(keel&&keel.point.y<tailplaneY&&hits[0].point.y>tailplaneY,'the tailplane remains inside the tailcone at its root');
   }
 });
 
@@ -492,9 +523,11 @@ test('rear fuselage tapers straight in plan and has a straight rising keel',()=>
     const hit=ray.intersectObject(body,false)[0];assert(hit);
     return hit.point.y;
   };
-  const frontZ=-.6,rearZ=3.7,frontY=keelAt(frontZ);
+  const frontZ=-1.25,rearZ=3.7,frontY=keelAt(frontZ);
+  assert(frontY> -1.39&&frontY< -1.38,'the belly tucks up under the cabin');
+  assert(Math.abs(keelAt(-1.8)-frontY)<1e-5,'the lower cabin stays level ahead of the break');
   const risePerMeter=(keelAt(rearZ)-frontY)/(rearZ-frontZ);
-  assert(risePerMeter>.12&&risePerMeter<.14);
+  assert(risePerMeter>.09&&risePerMeter<.095);
   for(const z of [-.2,.5,1.5,2.5,3.5]){
     const expected=frontY+(z-frontZ)*risePerMeter;
     assert(Math.abs(keelAt(z)-expected)<1e-5,'straight lower silhouette at '+z);
@@ -639,14 +672,19 @@ test('wing navigation and white tail lights stay steady while the red beacon fla
   assert(!beacon.glow.visible);
   assert.equal(sample(1.19),0,'the beacon stays dark for the remainder of the cycle');
   assert(Math.abs(sample(1.25)-.04)<1e-9,'the next rise starts at 1.2 seconds');
-  const crown=a.group.getObjectByName('Red vertical tail tip'),lens=beacon.lens.position;
-  assert(Math.abs(lens.y-a.reference.finPoint([0,2.06,3.995])[1])<1e-6,'half the beacon lens is recessed');
+  const crown=a.group.getObjectByName('Red vertical tail tip'),lens=beacon.lens;
+  assert(Math.abs(lens.position.z-a.reference.finPoint([0,0,3.765])[2])<1e-6,'the beacon sits farther forward on the crown');
   a.group.updateMatrixWorld(true);
+  const upright=new THREE.Vector3(0,1,0);
+  assert(upright.clone().transformDirection(lens.matrixWorld).distanceTo(upright.transformDirection(a.group.matrixWorld))<1e-6,'the beacon stands upright on the sloped crown');
+  const collar=a.group.getObjectByName('Tail beacon mounting collar');
+  const down=new THREE.Vector3(0,-1,0).transformDirection(collar.matrixWorld);
   for(let i=0;i<24;i++){
-    const angle=i/24*2*Math.PI,radius=.052;
-    const origin=lens.clone().add(new THREE.Vector3(radius*Math.cos(angle),1,radius*Math.sin(angle)));
-    const hit=new THREE.Raycaster(origin,new THREE.Vector3(0,-1,0)).intersectObject(crown,false)[0];
-    assert(hit&&Math.abs(hit.point.y-lens.y)<1e-6,'the fin crown supports the full lens footprint');
+    const angle=i/24*2*Math.PI,radius=.062;
+    const x=radius*Math.cos(angle),z=radius*Math.sin(angle);
+    const origin=collar.localToWorld(new THREE.Vector3(x,1,z)),seat=collar.localToWorld(new THREE.Vector3(x,-.002,z));
+    const hit=new THREE.Raycaster(origin,down).intersectObject(crown,false)[0];
+    assert(hit&&hit.point.distanceTo(seat)<.002,'the fin crown supports the full collar footprint');
   }
 });
 
@@ -730,12 +768,12 @@ test('Cessna rib markings follow both faces of the flaps, ailerons, and elevator
   }
   const aircraft=makeAircraft({livery:'silver-red'});
   aircraft.group.updateMatrixWorld(true);
-  for(const control of [...aircraft.flaps,...aircraft.ailerons]){
+  for(const control of [...aircraft.flaps,...aircraft.ailerons,...aircraft.elevators]){
     const [skin]=control.children,ribCoordinates=skin.geometry.attributes.controlRibPosition;
     assert(ribCoordinates&&ribCoordinates.count===skin.geometry.attributes.position.count);
     assert(ribCoordinates.array.every(Number.isFinite));
     assert.equal(skin.material.transparent,false);
-    assert.equal(skin.children.length,0,'lines share the wing panel depth');
+    assert.equal(skin.children.length,0,'lines share the control panel depth');
     const shader={uniforms:{},vertexShader:'#include <begin_vertex>',fragmentShader:'#include <opaque_fragment>'};
     skin.material.onBeforeCompile(shader);
     assert.match(shader.fragmentShader,/fwidth\(vControlRibPosition\.x\)/);
@@ -743,24 +781,20 @@ test('Cessna rib markings follow both faces of the flaps, ailerons, and elevator
     assert(layout.z>1&&layout.w>0);
   }
   for(const control of aircraft.elevators){
-    const skin=control.children[0],markings=skin.children.find(part=>part.name.endsWith('rib markings'));
-    assert(markings,control.name+' has rib markings');
-    const {position,normal}=markings.geometry.attributes;
-    const faces=new Set();
-    for(let i=0;i<position.count;i+=3){
-      const side=Math.sign(normal.getY(i));
-      if(!side)continue;
-      faces.add(side);
-      const point=new THREE.Vector3();
-      for(let j=0;j<3;j++)point.add(new THREE.Vector3().fromBufferAttribute(position,i+j));
-      point.divideScalar(3).applyMatrix4(markings.matrixWorld);
-      const direction=new THREE.Vector3(0,-side,0);
-      const ray=new THREE.Raycaster(point.clone().addScaledVector(direction,-1),direction);
-      const hit=ray.intersectObject(skin,false)[0];
-      assert(hit&&(point.y-hit.point.y)*side>.001,
-        control.name+' markings stay outside the skin');
+    const {position,controlRibPosition}=control.children[0].geometry.attributes;
+    const stations=new Map();
+    for(let i=0;i<position.count;i++){
+      const x=controlRibPosition.getX(i),z=controlRibPosition.getY(i);
+      const front=controlRibPosition.getZ(i),back=controlRibPosition.getW(i);
+      assert(back>front&&z>=front&&z<=back,'rib chord stays on the actual elevator skin');
+      const station=stations.get(x)??{front,back,faces:new Set()};
+      assert.equal(front,station.front);
+      assert.equal(back,station.back);
+      station.faces.add(Math.sign(position.getY(i)));
+      stations.set(x,station);
     }
-    assert.deepEqual([...faces].sort(),[-1,1]);
+    assert(stations.size>2,'rib chords follow the elevator taper across stations');
+    for(const {faces} of stations.values())assert(faces.has(-1)&&faces.has(1));
   }
 });
 
@@ -803,20 +837,15 @@ test('Cessna crown rivet rows stay straight from the nose through the tailcone',
   assert.deepEqual(hood.geometry.attributes.uv.array,hull.geometry.attributes.uv.array);
 });
 
-test('Cessna nose rounds into its original intake plane and the rudder crown is level',()=>{
+test('Cessna nose rounds into its original intake plane',()=>{
   const aircraft=makeAircraft({livery:'silver-red'});
   aircraft.group.updateMatrixWorld(true);
   const hull=aircraft.group.getObjectByName('Tapered fuselage');
   const face=aircraft.group.getObjectByName('Cowling front face');
   const outline=hull.geometry.userData.noseOutline;
   assert.equal(outline.length,40);
+  const chin=Math.min(...outline.map(([x,y])=>aircraft.bodyPoint([x,y,-3.4])[1]));
+  assert(chin> -1.08&&chin< -1.05,'the lower cowling tucks up beneath the spinner');
   assert(hull.geometry.attributes.normal.array.every(Number.isFinite));
   assert(Math.abs(new THREE.Box3().setFromObject(face,true).min.z+3.4)<1e-6);
-  const rudderCrown=aircraft.rudder.getObjectByName('Red rudder tip');
-  for(const sourceZ of [4.45,4.53,4.58]){
-    const [,top,z]=aircraft.reference.finPoint([0,2.06,sourceZ]);
-    const ray=new THREE.Raycaster(new THREE.Vector3(0,top+1,z),new THREE.Vector3(0,-1,0));
-    const hit=ray.intersectObject(rudderCrown,false)[0];
-    assert(hit&&Math.abs(hit.point.y-top)<1e-6,'rudder top stays at a single height');
-  }
 });

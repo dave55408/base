@@ -424,8 +424,8 @@ export function makeJetAircraft(){
   const wingLightY=undersideY(group.getObjectByName('Right swept jet wing'),underwingX,underwingZ);
   const noseLightY=undersideY(hull,0,noseLightZ);
   return addLandingLights(aircraft,'Jet landing light beams',[
-    {name:'Left jet underwing light',point:[-underwingX,wingLightY,underwingZ],facing:below,radius:.078,down:8,power:4500},
-    {name:'Right jet underwing light',point:[underwingX,wingLightY,underwingZ],facing:below,radius:.078,down:8,power:4500},
+    {name:'Left jet underwing light',point:[-underwingX,wingLightY,underwingZ],facing:below,radius:.078,down:8,yaw:-3,power:4500},
+    {name:'Right jet underwing light',point:[underwingX,wingLightY,underwingZ],facing:below,radius:.078,down:8,yaw:3,power:4500},
     {name:'Jet nose light',point:[0,noseLightY,noseLightZ],facing:below,radius:.085,down:7,power:5500}
   ]);
 }
