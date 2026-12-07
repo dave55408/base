@@ -22,6 +22,12 @@ export function bodyPoint([x,y,z]){
   const oldTop=mix(2),oldBottom=mix(3),top=mix(4),bottom=mix(5);
   return [x*.9,bottom+(y-oldBottom)/(oldTop-oldBottom)*(top-bottom)-1.12,mix(1)];
 }
+export function bodySourceZAt(z){
+  let i=stations.findIndex((s,i)=>i<stations.length-1&&z<=stations[i+1][1]);
+  if(i<0)i=stations.length-2;
+  const a=stations[i],b=stations[i+1];
+  return THREE.MathUtils.lerp(a[0],b[0],(z-a[1])/(b[1]-a[1]));
+}
 // Shared centerline, halfway between the previous hub and inlet heights.
 export const NOSE_CENTER_HEIGHT=(-.51+bodyPoint([0,.035,-3.4])[1])/2;
 const noseZero=bodyPoint([0,0,-3.4])[1],noseScale=bodyPoint([0,1,-3.4])[1]-noseZero;

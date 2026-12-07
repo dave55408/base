@@ -122,10 +122,11 @@ export function makeJetAircraft(){
     const shape=new THREE.Shape();points.forEach(([x,z],i)=>i?shape.lineTo(x,-z):shape.moveTo(x,-z));shape.closePath();
     const geometry=new THREE.ExtrudeGeometry(shape,{depth:thickness,bevelEnabled:false});geometry.rotateX(-Math.PI/2);return geometry;
   }
-  function hinged(name,outline,a,b,y,material,target,thickness=.10){
+  function hinged(name,outline,a,b,y,material,target,thickness=.10,leadingDepth=0){
     if(a[0]>b[0])[a,b]=[b,a];
     const hinge=new THREE.Group();hinge.rotation.order='YXZ';hinge.name=name;hinge.position.set((a[0]+b[0])/2,y,(a[1]+b[1])/2);hinge.rotation.y=-Math.atan2(b[1]-a[1],b[0]-a[0]);group.add(hinge);hinge.updateMatrixWorld(true);
-    const geometry=plateGeometry(outline,thickness);geometry.translate(0,y-thickness/2,0);geometry.applyMatrix4(hinge.matrixWorld.clone().invert());add(hinge,geometry,material,name+' skin');target.push(hinge);return hinge;
+    const geometry=leadingDepth?roundedWingGeometry(outline,thickness,leadingDepth):plateGeometry(outline,thickness);
+    geometry.translate(0,y-thickness/2,0);geometry.applyMatrix4(hinge.matrixWorld.clone().invert());add(hinge,geometry,material,name+' skin');target.push(hinge);return hinge;
   }
   const flaps=[],ailerons=[],elevators=[],wheels=[];
   const wingTip=4.7,wingThickness=.11;
@@ -141,14 +142,16 @@ export function makeJetAircraft(){
       const control=hinged((side<0?'Left':'Right')+' jet '+name,outline,[side*x1,z1],[side*x2,z2],-.225,controlPaint,target,aileron?wingThickness:undefined);
       control.userData.side=side;
     }
-    hinged((side<0?'Left':'Right')+' jet elevator',[[side*.62,3.35],[side*2.30,4.45],[side*2.30,5.35],[side*.62,4.80]],[side*.62,4.08],[side*2.30,4.82],-.10,controlPaint,elevators);
+    hinged((side<0?'Left':'Right')+' jet elevator',[[side*.62,3.35],[side*2.30,4.45],[side*2.30,5.35],[side*.62,4.80]],[side*.62,4.08],[side*2.30,4.82],-.10,controlPaint,elevators,.10,.135);
     add(group,new THREE.SphereGeometry(.055,12,8),paint,'Wingtip light',[side*4.60,-.17,1.80]);
   }
   function vertical(points,material,parent,name){
     const shape=new THREE.Shape();points.forEach(([z,y],i)=>i?shape.lineTo(-z,y):shape.moveTo(-z,y));shape.closePath();
     const geometry=new THREE.ExtrudeGeometry(shape,{depth:.08,bevelEnabled:false});geometry.rotateY(Math.PI/2);geometry.translate(-.04,0,0);return add(parent,geometry,material,name);
   }
-  const fin=vertical([[1.5,.70],[3.85,2.9],[4.65,2.9],[3.95,.64]],finPaint,group,'Swept jet fin');
+  const finSkin=roundedWingGeometry([[.70,1.5],[2.9,3.85],[2.9,4.65],[.64,3.95]],.08,.14);
+  finSkin.translate(0,-.04,0).rotateZ(Math.PI/2);
+  const fin=add(group,finSkin,finPaint,'Swept jet fin');
   const tailCode='MN',registrationNumber='89563';
   const tailDecal=new THREE.PlaneGeometry(2.34,1.56);
   for(const side of [-1,1]){

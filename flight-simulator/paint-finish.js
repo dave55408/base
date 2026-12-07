@@ -1,63 +1,105 @@
 import * as THREE from './vendor/three.module.js';
 import {HULL_PATTERN} from './hull-pattern.js';
+import {controlRibLayout} from './rounded-wing.js';
 
 export const AIRCRAFT_PAINT_OPACITY=.8;
 
-export function createCessnaReflection(){
-  const canvas=document.createElement('canvas');
-  canvas.width=512;canvas.height=256;
-  const c=canvas.getContext('2d');
-  const sky=c.createLinearGradient(0,0,0,256);
-  for(const [stop,color] of [
-    [0,'#648db1'],[.32,'#9ac4df'],[.49,'#e0eff7'],[.51,'#bdcdd2'],[1,'#484039'],
-  ])sky.addColorStop(stop,color);
-  c.fillStyle=sky;c.fillRect(0,0,512,256);
-  const terrain=c.createLinearGradient(0,111,0,256);
-  for(const [stop,color] of [
-    [0,'#99948b'],[.4,'#746e63'],[1,'#534c48'],
-  ])terrain.addColorStop(stop,color);
-  c.beginPath();c.moveTo(0,132);
-  for(let x=0;x<=512;x+=4){
-    const yaw=x/512*Math.PI*2;
-    const ridge=132-12*Math.abs(Math.sin(yaw*2))-5*Math.abs(Math.sin(yaw*7));
-    c.lineTo(x,ridge);
-  }
-  c.lineTo(512,256);c.lineTo(0,256);c.closePath();c.fillStyle=terrain;c.fill();
-  for(const [x,y,width,height] of [[109,72,58,21],[374,91,75,17]]){
-    c.save();c.translate(x,y);c.scale(width,height);
-    const glow=c.createRadialGradient(0,0,0,0,0,1);
-    glow.addColorStop(0,'#ffffffc0');glow.addColorStop(1,'#ffffff00');
-    c.fillStyle=glow;c.fillRect(-1,-1,2,2);c.restore();
-  }
-  const reflection=new THREE.CanvasTexture(canvas);
-  reflection.name='Cessna polished sky and terrain';
-  reflection.mapping=THREE.EquirectangularReflectionMapping;
-  reflection.colorSpace=THREE.SRGBColorSpace;
-  reflection.userData.cessnaReflection=true;
-  return reflection;
-}
-
-const cessnaReflectionLighting=THREE.ShaderChunk.envmap_physical_pars_fragment
-  .replace('return PI * envMapColor.rgb * envMapIntensity;',
-    'return PI * envMapColor.rgb * envMapIntensity * cessnaReflectionTint(worldNormal);')
-  .replace('return envMapColor.rgb * envMapIntensity;',
-    'return envMapColor.rgb * envMapIntensity * cessnaReflectionTint(reflectVec);');
-
-export function addCessnaReflectionTint(material,tint){
+export function addCessnaSceneryLighting(material,tint){
   const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
+  const coat=material.userData.cessnaCoat;
+  const polished=material.userData.cessnaEnvironment;
   material.onBeforeCompile=function(shader,renderer){
     compile.call(this,shader,renderer);
-    shader.uniforms.cessnaSkyTint={value:tint.sky};
-    shader.uniforms.cessnaGroundTint={value:tint.ground};
-    shader.fragmentShader=`uniform vec3 cessnaSkyTint,cessnaGroundTint;
-vec3 cessnaReflectionTint(vec3 direction){
-  return mix(cessnaGroundTint,cessnaSkyTint,smoothstep(-.25,.25,direction.y));
+    shader.uniforms.cessnaCoat={value:coat};
+    if(polished){
+      shader.uniforms.cessnaDaylightContrast=tint.contrast;
+      shader.fragmentShader='uniform float cessnaCoat,cessnaDaylightContrast;\n'+shader.fragmentShader.replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+// The clear finish samples the same sky as the underlying airframe.
+#ifdef USE_ENVMAP
+if(gl_FrontFacing){
+  float viewAngle=clamp(dot(geometryNormal,geometryViewDir),0.0,1.0);
+  float reflectance=cessnaCoat*(0.075+0.68*pow(1.0-viewAngle,4.0));
+  vec3 coatReflection=getIBLRadiance(geometryViewDir,geometryNormal,0.19);
+  reflectedLight.indirectDiffuse*=1.0-reflectance;
+  reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,coatReflection,reflectance);
+  // Roll off the strongest sky reflections so the metal finish keeps its detail.
+  float reflectedLuma=dot(reflectedLight.indirectSpecular,vec3(.2126,.7152,.0722));
+  float glare=smoothstep(.18,.85,reflectedLuma);
+  reflectedLight.indirectSpecular*=1.0-.68*cessnaDaylightContrast*glare;
 }
-`+shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>',cessnaReflectionLighting);
+#endif
+`).replace('#include <opaque_fragment>',`
+if(cessnaDaylightContrast>0.0){
+  // Deepen the softer tones without brightening highlights or changing their hue.
+  float airframeLuma=dot(outgoingLight,vec3(.2126,.7152,.0722));
+  float shade=1.0-smoothstep(.16,.95,airframeLuma);
+  outgoingLight*=1.0-cessnaDaylightContrast*(.32+.68*shade);
+}
+#include <opaque_fragment>
+`);
+      return;
+    }
+    Object.assign(shader.uniforms,{cessnaAtmosphere:tint.atmosphere,cessnaHorizon:{value:tint.horizon},
+      cessnaZenith:{value:tint.zenith},cessnaSunGlow:{value:tint.sunGlow},cessnaSunDirection:{value:tint.sunDirection}});
+    shader.fragmentShader=`uniform float cessnaCoat,cessnaAtmosphere;
+uniform vec3 cessnaHorizon,cessnaZenith,cessnaSunGlow,cessnaSunDirection;
+`+shader.fragmentShader.replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+if(cessnaAtmosphere>0.0 && gl_FrontFacing){
+  vec3 reflectedSky=inverseTransformDirection(reflect(-geometryViewDir,geometryNormal),viewMatrix);
+  vec3 skyColor=mix(cessnaHorizon,cessnaZenith,smoothstep(0.03,0.78,reflectedSky.y));
+  float sunGlow=smoothstep(0.25,0.98,dot(reflectedSky,cessnaSunDirection));
+  skyColor=mix(skyColor,cessnaSunGlow,sunGlow*0.55);
+  float skyVisibility=mix(0.22,1.0,smoothstep(-0.35,0.2,reflectedSky.y));
+  float viewAngle=clamp(dot(geometryNormal,geometryViewDir),0.0,1.0);
+  float fresnel=0.27+0.61*pow(1.0-viewAngle,3.0);
+  reflectedLight.indirectSpecular+=skyColor*(cessnaAtmosphere*cessnaCoat*fresnel*skyVisibility);
+}
+`);
   };
-  material.customProgramCacheKey=()=>key+'-cessna-reflection-tint';
+  material.customProgramCacheKey=()=>key+(polished?'-cessna-environment-coat':'-cessna-scenery-coat');
   material.needsUpdate=true;
 }
+
+// Shade the rib lines on the panel itself so they stay visible at grazing angles.
+export function addWingControlRibs(material, geometry, planform) {
+  const {first, spacing, count, halfWidth}=controlRibLayout(geometry);
+  const position=geometry.attributes.position;
+  const coordinates=new Float32Array(position.count*2);
+  for(let i=0;i<position.count;i++){
+    coordinates[i*2]=position.getX(i);coordinates[i*2+1]=position.getZ(i);
+  }
+  geometry.setAttribute('controlRibPosition',new THREE.BufferAttribute(coordinates,2));
+  const [[rootX,rootFront],[tipX,tipFront],[,tipBack],[,rootBack]]=planform;
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.controlRibLayout={value:new THREE.Vector4(first,spacing,count,halfWidth)};
+    shader.uniforms.controlRibSpan={value:new THREE.Vector2(rootX,tipX)};
+    shader.uniforms.controlRibChord={value:new THREE.Vector4(rootFront,tipFront,rootBack,tipBack)};
+    shader.vertexShader='attribute vec2 controlRibPosition; varying vec2 vControlRibPosition;\n'+shader.vertexShader
+      .replace('#include <begin_vertex>','#include <begin_vertex>\nvControlRibPosition=controlRibPosition;');
+    shader.fragmentShader=`varying vec2 vControlRibPosition;
+uniform vec4 controlRibLayout,controlRibChord;
+uniform vec2 controlRibSpan;
+`+shader.fragmentShader.replace('#include <opaque_fragment>',`
+  float span=clamp((vControlRibPosition.x-controlRibSpan.x)/(controlRibSpan.y-controlRibSpan.x),0.0,1.0);
+  float leadingEdge=mix(controlRibChord.x,controlRibChord.y,span);
+  float trailingEdge=mix(controlRibChord.z,controlRibChord.w,span);
+  float chord=(vControlRibPosition.y-leadingEdge)/(trailingEdge-leadingEdge);
+  float ribPhase=(vControlRibPosition.x-controlRibLayout.x)/controlRibLayout.y;
+  float ribNumber=floor(ribPhase+0.5);
+  float ribDistance=abs(ribPhase-ribNumber)*controlRibLayout.y;
+  float filterWidth=max(fwidth(vControlRibPosition.x),0.0005);
+  float halfWidth=controlRibLayout.w;
+  float coverage=(clamp(ribDistance+0.5*filterWidth,-halfWidth,halfWidth)-
+    clamp(ribDistance-0.5*filterWidth,-halfWidth,halfWidth))/filterWidth;
+  coverage*=step(0.0,ribNumber)*(1.0-step(controlRibLayout.z,ribNumber));
+  coverage*=smoothstep(0.055,0.075,chord)*(1.0-smoothstep(0.915,0.94,chord));
+  outgoingLight*=1.0-0.35*coverage;
+  #include <opaque_fragment>
+`);
+  };
+  material.customProgramCacheKey=()=> 'cessna-wing-control-ribs';
+}
+
 
 export function applyPaintFinish(group,fuselage,hullMaterial){
   const records=[],materials=new Set(),textures=new Map();group.updateMatrixWorld(true);
@@ -81,13 +123,14 @@ export function applyPaintFinish(group,fuselage,hullMaterial){
     geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
   }
   for(const material of materials){
+    material.userData.cessnaCoat=.65;material.userData.cessnaEnvironment=true;
     if(!material.userData.solidPaint){
       const color=material.color.getHex();let texture=textures.get(color);
       if(!texture){texture=new THREE.Texture();texture.name='80% red paint over metal';texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=texture.wrapT=THREE.RepeatWrapping;texture.repeat.copy(hullMaterial.map.repeat);texture.anisotropy=8;textures.set(color,texture);}
       material.userData.paintColor=color;material.userData.paintOpacity=AIRCRAFT_PAINT_OPACITY;
       material.map=texture;material.color.set(0xffffff);
     }
-    material.transparent=!!material.userData.paintEdgeBlend;material.opacity=1;material.metalness=.4;material.roughness=.24;material.envMap=hullMaterial.envMap;material.envMapIntensity=1.05;
+    material.transparent=!!material.userData.paintEdgeBlend;material.opacity=1;material.metalness=.4;material.roughness=.24;material.envMapIntensity=1.05;
   }
   if(typeof Image!=='undefined'){
     const image=new Image();image.onload=()=>{

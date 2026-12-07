@@ -5,10 +5,13 @@ import {CESSNA_WING_CHORD_SCALE} from './aircraft-proportions.js';
 export function roundedWingGeometry(planform,thickness=.14,leadingDepth=.14){
   const profile=[];
   const arcSteps=16;
-  for(let i=0;i<=arcSteps;i++){const angle=i/arcSteps*Math.PI/2;profile.push([leadingDepth*(1-Math.cos(angle)),thickness/2*(1+Math.sin(angle))]);}
+  for(let i=0;i<=arcSteps;i++){const angle=i/arcSteps*Math.PI/2;profile.push([1-Math.cos(angle),thickness/2*(1+Math.sin(angle))]);}
   profile.push([null,thickness],[null,0]);
-  for(let i=arcSteps;i>=0;i--){const angle=i/arcSteps*Math.PI/2;profile.push([leadingDepth*(1-Math.cos(angle)),thickness/2*(1-Math.sin(angle))]);}
-  return loftWing(planform,chord=>profile.map(([depth,y])=>[depth??chord,y]));
+  for(let i=arcSteps;i>=0;i--){const angle=i/arcSteps*Math.PI/2;profile.push([1-Math.cos(angle),thickness/2*(1-Math.sin(angle))]);}
+  return loftWing(planform,chord=>{
+    const noseDepth=Math.min(leadingDepth,chord/2);
+    return profile.map(([fraction,y])=>[fraction===null?chord:fraction*noseDepth,y]);
+  });
 }
 
 export const CESSNA_CONTROL_SECTION=Object.freeze({hingeGap:.02,hingeCenter:.049});
@@ -136,11 +139,16 @@ export function verticalTailGeometry(outline,minHeight,maxHeight,isRudder=false)
     capEnd:maxHeight===Math.max(...heights),weldLeading:true}).rotateZ(Math.PI/2);
 }
 
-export function controlRibGeometry(skin){
+export function controlRibLayout(skin){
   skin.computeBoundingBox();
   const {min,max}=skin.boundingBox,spacing=.24,halfWidth=.007;
   const count=Math.max(1,Math.floor((max.x-min.x-.22)/spacing)+1);
   const first=(min.x+max.x-(count-1)*spacing)/2;
+  return {first,spacing,count,halfWidth};
+}
+
+export function controlRibGeometry(skin){
+  const {first,spacing,count,halfWidth}=controlRibLayout(skin);
   const ribs=Array.from({length:count},()=>[]),points=[];
   const position=skin.attributes.position,index=skin.index,normal=new THREE.Vector3();
   // Clip each strip against the real skin triangles. This follows their exact taper and curvature.

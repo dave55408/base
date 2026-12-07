@@ -273,6 +273,32 @@ test('jet tail fins match the swept trapezoid outline on both sides',()=>{
   }
 });
 
+test('jet elevator and dorsal fin leading edges round into their original thickness',()=>{
+  const jet=makeAircraft({livery:'jet'});jet.group.updateMatrixWorld(true);
+  function section(skin,axis,station,thicknessAxis,center,leading,half){
+    const positions=skin.geometry.attributes.position;
+    const points=[];
+    for(let i=0;i<positions.count;i++){
+      const point=new THREE.Vector3().fromBufferAttribute(positions,i).applyMatrix4(skin.matrixWorld);
+      if(Math.abs(point[axis]-station)<1e-5)points.push(point);
+    }
+    const nose=points.filter(point=>Math.abs(point.z-leading)<1e-5);
+    assert(nose.length>0);
+    assert(nose.every(point=>Math.abs(point[thicknessAxis]-center)<1e-5));
+    for(const sign of [-1,1]){
+      assert(points.some(point=>point.z>leading+.008&&point.z<leading+.10&&
+        sign*(point[thicknessAxis]-center)>half*.25&&sign*(point[thicknessAxis]-center)<half*.96));
+      assert(points.some(point=>Math.abs(point[thicknessAxis]-center-sign*half)<1e-5));
+    }
+  }
+  for(const [index,side] of [[0,-1],[1,1]]){
+    section(jet.elevators[index].children[0],'x',side*2.30,'y',jet.elevators[index].position.y,4.45,.05);
+  }
+  const fin=jet.group.getObjectByName('Swept jet fin');
+  section(fin,'y',fin.position.y+2.9,'x',0,3.85,.04);
+});
+
+
 test('all jet tires, hubs and struts stow completely inside the fuselage and disappear with closed bays',()=>{
   const jet=makeAircraft({livery:'jet'}),hull=jet.group.getObjectByName('Jet fuselage');
   jet.updateGear(.15,false,100,5,10.15);assert(jet.gearLegs.every(leg=>leg.pivot.visible),'show gear during the folding animation');

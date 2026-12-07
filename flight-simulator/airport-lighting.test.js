@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from './vendor/three.module.js';
-import {AIRPORTS} from './flight.js';
+import {AIRPORT,AIRPORTS} from './flight.js';
 import {createAirportLighting,papiWhiteCount} from './airport-lighting.js';
 
 test('both airports have paired white edges, blue taxiways, four-light PAPIs and civil beacons',()=>{
@@ -14,9 +14,14 @@ test('both airports have paired white edges, blue taxiways, four-light PAPIs and
     assert(lights.batches.find(b=>b.name===a.name+' blue taxiway edges').geometry.attributes.position.count>20);
   }
   assert(lights.papis.every(p=>p.boxes.length===4));
+  for(const beacon of lights.beacons){
+    assert.equal(beacon.white.scale.x,18);
+    assert.equal(beacon.green.scale.x,18);
+    assert(beacon.white.material.color.r>1&&beacon.green.material.color.g>1);
+  }
 });
 test('taxiway markers and their fixtures stay outside hangar footprints',()=>{
-  const floor=new THREE.Box3(new THREE.Vector3(-500,20,752),new THREE.Vector3(-450,20.4,808));
+  const floor=new THREE.Box3(new THREE.Vector3(-500,20,AIRPORT.z+202),new THREE.Vector3(-450,20.4,AIRPORT.z+258));
   const inside=(x,z)=>x>=floor.min.x&&x<=floor.max.x&&z>=floor.min.z&&z<=floor.max.z;
   const bluePositions=lighting=>lighting.batches.find(batch=>batch.name==='Cloudrest Airfield blue taxiway edges').geometry.attributes.position;
   const before=bluePositions(createAirportLighting(new THREE.Scene(),AIRPORTS));

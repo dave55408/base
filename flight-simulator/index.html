@@ -1,17 +1,22 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Alpine Flight · Cloudrest Valley</title><link rel="stylesheet" href="style.css"></head>
-<body>
-  <div id="world" aria-label="3D flight simulator"></div>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Alpine Flight · Cloudrest Valley</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="delivery.css"></head>
+<body class="ready">
+  <div id="world" tabindex="-1" aria-label="3D flight simulator"></div>
   <div class="vignette" aria-hidden="true"></div>
-  <header><div class="flight-heading"><div class="brand"><span class="brand-icon">✦</span><div>ALPINE <b>FLIGHT</b><small>CLOUDREST VALLEY · FREE FLIGHT</small></div></div><div id="flight-tip" role="status">A little power. A little courage. A whole valley to discover.</div></div><div class="header-controls"><div class="top-buttons"><div class="sound-control"><button id="sound" aria-pressed="false">SOUND OFF</button><label class="volume-control" title="Sound volume"><input id="sound-volume" type="range" min="0" max="100" value="50" aria-label="Sound volume"><output id="sound-volume-value" for="sound-volume">50%</output></label></div><button id="camera">CHASE CAM</button><button id="flaps" title="T: flaps up / G: flaps down" disabled>FLAPS 0°</button><button id="pause">PAUSE <kbd>P</kbd></button></div><nav id="scenery-picker" class="scenery-picker" aria-label="Scenery"></nav><nav id="aircraft-picker" class="aircraft-picker" aria-label="Aircraft"></nav>
+  <header><div class="flight-heading"><div class="brand"><span class="brand-icon">✦</span><div>ALPINE <b>FLIGHT</b><small id="flight-mode">CLOUDREST VALLEY · FREE FLIGHT</small></div></div><div class="flight-tip-group"><div id="flight-tip" role="status">A little power. A little courage. A whole valley to discover.</div><button id="flight-help-link" type="button" aria-haspopup="dialog" aria-controls="flight-help">More Help</button></div></div><div class="header-controls"><div class="top-buttons"><div class="sound-control"><button id="sound" aria-pressed="false">SOUND OFF</button><label class="volume-control" title="Sound volume"><input id="sound-volume" type="range" min="0" max="100" value="50" aria-label="Sound volume"><output id="sound-volume-value" for="sound-volume">50%</output></label></div><button id="camera">CHASE CAM</button><button id="flaps" title="T: flaps up / G: flaps down" disabled>FLAPS 0°</button><button id="pause" aria-keyshortcuts="Escape">PAUSE <kbd>Esc</kbd></button></div><nav id="scenery-picker" class="scenery-picker" aria-label="Scenery"></nav><nav id="aircraft-picker" class="aircraft-picker" aria-label="Aircraft"></nav>
   </div><div class="navigation"><span class="nav-dot"></span><span id="phase">CLEAR FOR TAKEOFF</span><span class="nav-separator">/</span><span id="home-distance">CLOUDREST AIRFIELD</span></div></header>
   <div class="flight-reticle" aria-hidden="true"><i></i><span>⌄</span><i></i></div>
   <section id="welcome" class="welcome">
-    <div class="overline">YOUR NEXT GREAT LITTLE ESCAPE</div><h1>A little closer<br>to the <em>sky.</em></h1>
-    <p>A quiet mountain town. A winding turquoise river.<br>One little airplane, and nowhere you have to be.</p>
-    <button class="primary" id="start">LET’S FLY <span>↗</span></button>
-    <small>Fly north to Ridgeview, or explore and return home.<br>Drag to look around. Scroll to zoom. Double-click to reset the camera.</small>
+    <div class="welcome-brand">
+      <span class="welcome-glyph" aria-hidden="true">&#10022;</span>
+      <div>
+        <h1 class="welcome-title">Alpine <b>Flight</b></h1>
+        <p class="welcome-subtitle">CloudRest Valley</p>
+      </div>
+    </div>
+    <button class="primary" id="start" type="button">Free Flight</button>
+    <button class="delivery-action welcome-games" id="games" type="button">Games</button>
   </section>
   <section class="map-panel"><div class="map-heading"><span>VALLEY CHART</span><button id="guide" aria-pressed="true" title="Toggle destination guidance (H)">GUIDE ↗</button></div><canvas id="map" width="240" height="240" aria-label="North-up valley map with your aircraft, Cloudrest, Ridgeview, and Southdell Strip"></canvas><button id="destination" title="Switch airport destination (N)">TO: RIDGEVIEW / N</button><div class="map-footer"><span id="map-coordinates">CLOUDREST</span></div></section>
   <div class="hud"><div class="metric"><span>AIRSPEED IAS</span><strong id="speed">0<small>KTS</small></strong><div class="bar"><i id="speed-bar"></i></div></div><div class="metric"><span>ALTITUDE <small>AGL</small></span><strong id="altitude">0<small>FT</small></strong><div class="bar"><i id="altitude-bar"></i></div></div><div class="metric heading-metric"><span>HEADING</span><strong id="heading">000<small>°</small></strong><div id="aeroReadout" class="heading-ticks">N &nbsp; · &nbsp; E &nbsp; · &nbsp; S &nbsp; · &nbsp; W</div></div><div class="metric power-metric"><label for="power">ENGINE POWER <output id="power-label">0%</output></label><input id="power" type="range" min="0" max="100" value="0" aria-label="Engine power"><span class="power-note">W / S TO ADJUST</span></div></div>
@@ -35,11 +40,11 @@
           </div>
           <div class="handling-controls" id="handling-controls" hidden>
             <label for="jet-handling" title="Changes how the jet accelerates, responds to controls, takes off, and stalls. Cessna uses Cessna-style handling at twice the Cessna airspeeds. 50/50 blends the two models. Jet uses the full jet flight model.">Jet Flight Dynamics</label>
-            <input id="jet-handling" type="range" min="0" max="100" step="50" value="100" aria-valuetext="Jet" aria-description="Changes how the jet accelerates, responds to controls, takes off, and stalls. Cessna uses Cessna-style handling at twice the Cessna airspeeds. 50/50 blends the two models. Jet uses the full jet flight model.">
+            <input id="jet-handling" type="range" min="0" max="100" step="50" value="50" aria-valuetext="50% Cessna, 50% Jet" aria-description="Changes how the jet accelerates, responds to controls, takes off, and stalls. Cessna uses Cessna-style handling at twice the Cessna airspeeds. 50/50 blends the two models. Jet uses the full jet flight model.">
             <div class="handling-presets" role="group" aria-label="Jet Flight Dynamics presets">
               <button type="button" data-handling="0" aria-pressed="false">Cessna</button>
-              <button type="button" data-handling="50" aria-pressed="false">50/50</button>
-              <button type="button" data-handling="100" aria-pressed="true">Jet</button>
+              <button type="button" data-handling="50" aria-pressed="true">50/50</button>
+              <button type="button" data-handling="100" aria-pressed="false">Jet</button>
             </div>
           </div>
         </div>
@@ -50,7 +55,7 @@
     <div class="keyboard-guide-heading"><h2 id="keyboard-guide-title">Flight keys</h2><select id="control-mode" aria-label="Flight control mode"><option value="spring">Spring-centered</option><option value="sticky">Sticky</option></select></div>
     <div class="keyboard-layout" aria-hidden="true">
       <kbd data-flight-key="w" style="grid-area:w">W</kbd><kbd data-flight-key="e" style="grid-area:e">E</kbd><kbd data-flight-key="r" style="grid-area:r">R</kbd><kbd data-flight-key="t" style="grid-area:t">T</kbd>
-      <kbd data-flight-key="=" style="grid-area:equals">=</kbd><kbd data-flight-key="]" style="grid-area:rbr">]</kbd>
+      <kbd data-flight-key="0" style="grid-area:trim-down">0</kbd><kbd data-flight-key="p" style="grid-area:trim-up">P</kbd>
       <kbd data-flight-key="s" style="grid-area:s">S</kbd><kbd data-flight-key="g" style="grid-area:g">G</kbd>
       <kbd data-flight-key="x" style="grid-area:x">X</kbd><kbd data-flight-key="b" style="grid-area:b">B</kbd>
       <kbd data-flight-key=" " style="grid-area:space">Space</kbd>
@@ -61,7 +66,7 @@
       <li><span><kbd data-flight-key="ArrowUp" aria-label="Up arrow">&uarr;</kbd><kbd data-flight-key="ArrowDown" aria-label="Down arrow">&darr;</kbd></span>Pitch down / up</li>
       <li><span><kbd data-flight-key="ArrowLeft" aria-label="Left arrow">&larr;</kbd><kbd data-flight-key="ArrowRight" aria-label="Right arrow">&rarr;</kbd></span>Bank left / right</li>
       <li><span><kbd data-flight-key="e">E</kbd><kbd data-flight-key="r">R</kbd></span>Rudder left / right</li>
-      <li><span><kbd data-flight-key="=" aria-label="Equals">=</kbd><kbd data-flight-key="]" aria-label="Right bracket">]</kbd></span>Trim nose down / up</li>
+      <li><span><kbd data-flight-key="0">0</kbd><kbd data-flight-key="p">P</kbd></span>Trim nose down / up</li>
       <li><span><kbd data-flight-key="t">T</kbd><kbd data-flight-key="g">G</kbd></span>Flaps up / down</li>
       <li><span><kbd data-flight-key="b">B</kbd><kbd data-flight-key=" ">Space</kbd></span>Wheel brakes</li>
       <li><span><kbd data-flight-key="x">X</kbd></span>Center controls</li>
@@ -69,7 +74,55 @@
   </aside>
   <div class="bottom-hint"><span>H GUIDE</span><span>C / MOUSE CAMERA</span><span>&#92; FULLSCREEN</span><span>N DESTINATION</span><span>SHIFT+R RESTART</span><span id="distance-flown">0.0 KM FLOWN</span></div>
   <div class="touch-controls" aria-label="Touch flight controls"><button data-control="left" aria-label="Bank left">←</button><div><button data-control="up" aria-label="Push forward: pitch down">↑</button><button data-control="down" aria-label="Pull back: pitch up">↓</button></div><button data-control="right" aria-label="Bank right">→</button><button data-control="brake" aria-label="Brake (B or Space)">BRAKE</button><div class="touch-rudder"><button data-control="rudderLeft" aria-label="Left rudder (E)">RUD L</button><button data-control="rudderRight" aria-label="Right rudder (R)">RUD R</button></div></div>
-  <div id="dialog" class="dialog" hidden><div class="dialog-card"><div class="overline" id="dialog-label">FLIGHT PAUSED</div><h2 id="dialog-title">Take a breath.</h2><p id="dialog-text">Your valley will be right here.</p><div id="landing-coaching" hidden><h3>Next approach</h3><ul id="landing-tips"></ul></div><div class="flight-stats" id="flight-stats"></div><button class="primary" id="dialog-primary">KEEP FLYING ↗</button><button class="secondary" id="restart">BACK TO THE RUNWAY</button></div></div>
+  <div id="dialog" class="dialog" hidden><div class="dialog-card"><div class="overline" id="dialog-label">FLIGHT PAUSED</div><h2 id="dialog-title">Take a breath.</h2><p id="dialog-text">Your valley will be right here.</p><div id="landing-coaching" hidden><h3>Next approach</h3><ul id="landing-tips"></ul></div><div class="flight-stats" id="flight-stats"></div><button class="primary" id="dialog-primary">KEEP FLYING ↗</button><button class="secondary" id="restart">BACK TO THE RUNWAY</button><button class="secondary" id="games-from-flight" type="button">GAMES</button></div></div>
+  <dialog id="flight-help" class="flight-help-dialog" aria-labelledby="flight-help-title">
+    <h2 id="flight-help-title">Flight screen overview</h2>
+    <ul>
+      <li>The valley map starts in the lower left.</li>
+      <li>The flight instrument dials are at the bottom.</li>
+      <li>The flight keys are on the right.</li>
+      <li>Use the upper-right buttons to change the scenery, switch camera views, or choose your aircraft.</li>
+      <li>Camera shortcuts and other flight hints are along the bottom edge.</li>
+    </ul>
+    <form method="dialog"><button type="submit" autofocus>Back to flight</button></form>
+  </dialog>
+  <dialog id="delivery-dialog" class="delivery-dialog" aria-labelledby="delivery-title">
+    <h2 id="delivery-title" tabindex="-1">Games</h2>
+    <div id="delivery-menu" class="delivery-choices"></div>
+    <section id="delivery-briefing" hidden>
+      <p id="delivery-intro"></p>
+      <h3>How to earn points</h3>
+      <ul class="delivery-rules">
+        <li id="delivery-goal">60 pts · Land at the destination and stop in the marked bay.</li>
+        <li>20 pts · Touch down at 350 ft/min or less.</li>
+        <li id="delivery-bonus"></li>
+      </ul>
+    </section>
+    <section id="delivery-receipt" hidden>
+      <div class="delivery-letter" id="delivery-letter" hidden>
+        <p id="delivery-letter-text"></p>
+        <p id="delivery-letter-signature"></p>
+      </div>
+      <div class="delivery-document-header" id="delivery-document-header">
+        <div><span id="delivery-reference" class="delivery-reference"></span><p id="delivery-recipient"></p></div>
+        <strong class="delivery-stamp">Delivered</strong>
+      </div>
+      <table class="delivery-cargo" id="delivery-manifest">
+        <thead><tr><th scope="col">Cargo</th><th scope="col">Qty</th></tr></thead>
+        <tbody id="delivery-cargo"></tbody>
+      </table>
+      <div class="delivery-signoff" id="delivery-signoff" hidden>
+        <span>Received by</span>
+        <strong id="delivery-signature"></strong>
+        <span id="delivery-signer-role"></span>
+      </div>
+      <div class="delivery-score-heading"><h3>Flight summary</h3><strong id="delivery-score"></strong></div>
+      <p id="delivery-summary"></p>
+      <p id="delivery-landing-detail"></p>
+      <ul id="delivery-points" class="delivery-points"></ul>
+    </section>
+    <div id="delivery-actions" class="delivery-actions"></div>
+  </dialog>
   <div id="loading"><span>✦</span><strong>Opening up the valley…</strong><small>Building the mountains, planting the pines.</small></div>
   <script src="boot.js"></script>
 </body></html>

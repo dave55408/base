@@ -1,6 +1,6 @@
 import {C150,evaluateAerodynamics,engineRPMTarget} from './aerodynamics.js';
 import {JET,JET_CESSNA_SPEED_FACTOR,KNOTS,evaluateJet} from './jet-flight.js';
-export const AIRPORT={x:-300,z:550,elevation:20,length:1100,width:56,name:'Cloudrest Airfield',id:'cloudrest'};
+export const AIRPORT={x:-300,z:950,elevation:20,length:1100,width:56,name:'Cloudrest Airfield',id:'cloudrest'};
 export const SECOND_AIRPORT={x:1450,z:-3900,elevation:28,length:900,width:50,name:'Ridgeview Airfield',id:'ridgeview'};
 export const SOUTH_STRIP={x:-345,z:18950,elevation:24,length:930,width:48,name:'Southdell Strip',id:'southfork',surface:'dirt'};
 export const SOUTH_SETTLEMENT={x:-710,z:SOUTH_STRIP.z};
@@ -23,8 +23,8 @@ export function terrainHeight(x,z){
   const channel=17*Math.exp(-Math.pow(distance/(riverWidth(z)*1.05),4));
   const endRidge=900*Math.exp(-Math.pow((z+7600)/1900,2))*(.75+Math.pow(Math.sin(x*.0008),2)*.2);
   const base=floor+ridge+detail+endRidge-channel;
-  const airportBlend=clamp(Math.max(Math.abs(x+510)/1100,Math.abs(z-550)/1750)-.65,0,.4)/.4;
-  const valley=20+(base-20)*airportBlend;
+  const airportBlend=clamp(Math.max(Math.abs(x+510)/1100,Math.abs(z-AIRPORT.z)/1750)-.65,0,.4)/.4;
+  const valley=AIRPORT.elevation+(base-AIRPORT.elevation)*airportBlend;
   const ridgeviewX=x-SECOND_AIRPORT.x,ridgeviewZ=z-SECOND_AIRPORT.z;
   // Extend the east apron plateau through the terrain cells beneath the hangar.
   const apronFalloff=clamp((Math.abs(ridgeviewZ-100)-135)/120,0,1);
@@ -43,12 +43,16 @@ export function terrainHeight(x,z){
 }
 export const runwayAt=(x,z,margin=0)=>LANDING_SITES.find(a=>Math.abs(x-a.x)<=a.width/2-margin&&Math.abs(z-a.z)<=a.length/2-margin);
 export const onRunway=(x,z,margin=0)=>Boolean(runwayAt(x,z,margin));
+export const CLOUDREST_HANGAR_02={x:-475,z:AIRPORT.z+350,width:51,depth:56,doorOffset:24,doorHalfWidth:12};
+export const CLOUDREST_TAXIWAY_LIGHT={x:-449,z:AIRPORT.z+311};
 export const AIRPORT_APRONS=[
-  {airport:AIRPORT,x:-418,z:835,w:120,d:240,taxiX:-355,taxiZ:795,taxiW:100,taxiD:20},
+  {airport:AIRPORT,x:-418,z:AIRPORT.z+285,w:120,d:240,taxiX:-355,taxiZ:AIRPORT.z+245,taxiW:100,taxiD:20},
   {airport:SECOND_AIRPORT,x:SECOND_AIRPORT.x+100,z:SECOND_AIRPORT.z+100,w:140,d:230,taxiX:SECOND_AIRPORT.x+53,taxiZ:SECOND_AIRPORT.z+80,taxiW:85,taxiD:20},
   {airport:SOUTH_STRIP,x:SOUTH_STRIP.x-62,z:SOUTH_STRIP.z+250,w:54,d:70,taxiX:SOUTH_STRIP.x-30,taxiZ:SOUTH_STRIP.z+250,taxiW:26,taxiD:16}
 ];
 export function airportSurfaceAt(x,z){
+  const hangar=CLOUDREST_HANGAR_02;
+  if(Math.abs(x-hangar.x)<=hangar.width/2&&Math.abs(z-hangar.z)<=hangar.depth/2)return AIRPORT;
   return runwayAt(x,z)||AIRPORT_APRONS.find(a=>Math.abs(x-a.x)<=a.w/2&&Math.abs(z-a.z)<=a.d/2||Math.abs(x-a.taxiX)<=a.taxiW/2&&Math.abs(z-a.taxiZ)<=a.taxiD/2)?.airport;
 }
 export function collidesWithObstacle(s,b){
@@ -99,11 +103,11 @@ export class FlightModel{
   setAirframe(airframe){this.airframe=airframe;this._publish();}
   setJetGearPosition(position){this.state.gearPosition=clamp(position,0,1);}
   reset(){
-    Object.assign(this.state,{gearPosition:0,mode:'ready',phase:'takeoff',x:AIRPORT.x,y:AIRPORT.elevation+GROUND_CLEARANCE,z:1010,heading:0,pitch:0,bank:0,
+    Object.assign(this.state,{gearPosition:0,mode:'ready',phase:'takeoff',x:AIRPORT.x,y:AIRPORT.elevation+GROUND_CLEARANCE,z:AIRPORT.z+AIRPORT.length/2-90,heading:0,pitch:0,bank:0,
       pitchRate:0,rollRate:0,yawRate:0,p:0,q:0,r:0,pitchTravel:0,rollTravel:0,speed:0,groundSpeed:0,verticalSpeed:0,vx:0,vy:0,vz:0,
       throttle:0,engineRPM:800,elevatorTrim:0,elevator:0,aileron:0,rudder:0,alpha:0,beta:0,stalled:false,stallWarning:false,stallSpeed:23,
       onGround:true,wasAirborne:false,airTime:0,airborneTime:0,time:0,distance:0,maxRange:0,explored:false,checkpoints:0,landingSpeed:0,landingSink:0,
-      reason:'',landingFailure:'',paused:false,flapSetting:0,flaps:0,landingAirport:null,landings:0});
+      reason:'',landingFailure:'',paused:false,flapSetting:0,flaps:0,landingAirport:null,touchdown:null,landings:0});
     this._orientation=[0,0,0,1];this._velocity=[0,0,0];this._rates=[0,0,0];this._publish();return this.state;
   }
   setThrustMultiplier(multiplier=1){if(!Number.isFinite(multiplier)||multiplier<=0)throw new RangeError('Thrust multiplier must be positive');this.thrustMultiplier=multiplier;}
@@ -254,7 +258,7 @@ export class FlightModel{
         const landingLimit=lerp(37*Math.sqrt(aero.sigma)*KNOTS*JET_CESSNA_SPEED_FACTOR,195,this.jetHandling);
         const tooFast=jet?s.indicatedAirspeed*KNOTS>landingLimit:s.speed>=37*this.speedMultiplier;
         const gearDown=!jet||s.gearPosition<.10;
-        const runway=onRunway(s.x,s.z,2),aligned=linedUp&&Math.abs(s.beta)<.3;
+        const runway=runwayAt(s.x,s.z,2),aligned=linedUp&&Math.abs(s.beta)<.3;
         const wingsLevel=up[1]>.9&&Math.abs(s.bank)<.27,hardLanding=s.vy<=-4.8*this.speedMultiplier;
         if(!runway)this.crash('You touched down off the runway.','runway');
         else if(!gearDown)this.crash('The landing gear was still up or in transit.','gear');
@@ -263,7 +267,8 @@ export class FlightModel{
         else if(!wingsLevel)this.crash('The aircraft was tilted too far at touchdown.','attitude');
         else if(hardLanding)this.crash('You were descending too quickly at touchdown.','sink');
         else{
-          s.landings++;s.landingAirport=runwayAt(s.x,s.z).id;s.landingSpeed=s.speed;s.landingSink=Math.abs(s.vy);s.onGround=true;s.airborneTime=0;s.y=floor;s.phase='rollout';s.throttle=0;
+          s.landings++;s.landingAirport=runway.id;s.landingSpeed=s.speed;s.landingSink=Math.abs(s.vy);
+          s.touchdown={x:s.x,z:s.z,heading:s.heading,sink:s.landingSink};s.onGround=true;s.airborneTime=0;s.y=floor;s.phase='rollout';s.throttle=0;
           const speed=Math.hypot(s.vx,s.vz)/this.speedMultiplier;this._velocity=[Math.sin(s.heading)*speed,0,-Math.cos(s.heading)*speed];this._rates=[0,0,0];this._orientation=attitudeQuaternion(jet?clamp(s.pitch,0,.18):0,s.heading,0);s.stalled=false;
         }
       }

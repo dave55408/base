@@ -1,7 +1,10 @@
 import * as THREE from './vendor/three.module.js';
 import {SCENERY_THUMBNAILS} from './scenery-thumbnails.js';
 import {createAlpineFlowers} from './alpine-flowers.js';
-import {addCessnaReflectionTint} from './paint-finish.js';
+import {addCessnaSceneryLighting} from './paint-finish.js';
+import {AIRPORT} from './flight.js';
+
+const AIRFRAME_DAYLIGHT_CONTRAST=new Map([['original',.26],['valley',.20],['spring',.20]]);
 
 export const SCENERY_PRESETS=[
   {id:'original',label:'Overcast',caption:'Overcast',cabinFloor:0x3a3a3a,fog:'#c5ceca',fogDensity:.00029},
@@ -17,6 +20,9 @@ const skyFragment=`
 varying vec3 vPosition;
 uniform vec3 sun,skyTop,skyHorizon,cloudLight,cloudShade,sunGlow,sunDisk;
 uniform float cloudAmount,horizonGlowStrength,nightMode,sunsetMode;
+#ifdef REFLECTION_CAPTURE
+uniform float skyDominantReflection;
+#endif
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.)),f.x),f.y);}
 float fbm(vec2 p){float n=0.,a=.55;for(int i=0;i<4;i++){n+=a*noise(p);p=p*2.03+vec2(17.1,9.2);a*=.48;}return n;}
@@ -53,7 +59,14 @@ void main(){
     c=mix(c,warmth,clamp((halo*.42+band*.12)*horizonGlowStrength,0.,.72));
     c+=sunDisk*(halo*.21+core*.9)*horizonGlowStrength;
   }
-  gl_FragColor=vec4(c,1.);
+  #ifdef REFLECTION_CAPTURE
+    // Keep some underside contrast while carrying the sky color below the horizon.
+    vec3 lowerSky=mix(skyHorizon,skyTop,.28)*.73;
+    c=mix(c,lowerSky,skyDominantReflection*smoothstep(0.,.85,-d.y));
+    gl_FragColor=sRGBTransferEOTF(vec4(max(c,vec3(0.)),1.));
+  #else
+    gl_FragColor=vec4(c,1.);
+  #endif
 }`;
 
 // These mountains sit beyond the flyable valley; changing scenery never moves
@@ -94,6 +107,48 @@ function applyLandscapeHaze(material,strength,midgroundHaze,forest=false){
   material.customProgramCacheKey=()=>`landscape-haze-${strength}-${forest}`;material.needsUpdate=true;
 }
 
+function createCessnaEnvironment(renderer,scene,world,hemi,peaks){
+  const capture=new THREE.Scene();
+  capture.fog=scene.fog;
+  const sky=world.sky.clone(false);
+  sky.material=world.sky.material.clone();
+  sky.material.defines.REFLECTION_CAPTURE=1;
+  const skyDominantReflection={value:0};
+  sky.material.uniforms={...world.sky.material.uniforms,skyDominantReflection};
+  const terrain=world.terrain.clone(false),water=world.water.clone(false);
+  const runway=scene.getObjectByName(AIRPORT.name+' paved runway').clone(false);
+  const distantTerrain=peaks.clone();
+  const direct=new THREE.DirectionalLight(),ambient=hemi.clone();
+  capture.add(sky,terrain,water,runway,distantTerrain,direct,ambient);
+  const position=new THREE.Vector3(AIRPORT.x,AIRPORT.elevation+36,AIRPORT.z+100);
+  sky.position.copy(position);
+  const prefilter=new THREE.PMREMGenerator(renderer),maps=new Map();
+
+  function get(id){
+    if(!maps.has(id)){
+      const skyDominant=AIRFRAME_DAYLIGHT_CONTRAST.has(id);
+      skyDominantReflection.value=skyDominant?1:0;
+      terrain.visible=water.visible=runway.visible=!skyDominant;
+      distantTerrain.visible=peaks.visible&&!skyDominant;
+      distantTerrain.scale.copy(peaks.scale);
+      ambient.copy(hemi,false);
+      direct.color.copy(world.sun.color);
+      direct.intensity=world.sun.intensity;
+      direct.position.copy(sky.material.uniforms.sun.value);
+      const map=prefilter.fromScene(capture,0,1,38000,{size:128,position});
+      map.texture.name='Cessna scenery reflection: '+id;
+      maps.set(id,map);
+    }
+    return maps.get(id).texture;
+  }
+
+  renderer.domElement.addEventListener('webglcontextrestored',()=>{
+    for(const map of maps.values())map.dispose();
+    maps.clear();
+  });
+  return get;
+}
+
 export function createSceneryController(scene,world,renderer,onChange=()=>{}){
   const hemi=scene.children.find(p=>p.isHemisphereLight),forests=scene.children.filter(p=>p.name==='Forest trees');
   const groundMaterials=new Set();scene.traverse(p=>{if(p.isMesh&&p.material?.color?.getHex()===0x9fae70)groundMaterials.add(p.material);});
@@ -115,28 +170,38 @@ export function createSceneryController(scene,world,renderer,onChange=()=>{}){
   let current=SCENERY_PRESETS[0],flowers=null;
   const environmentIntensities=new Map();
   const tintedCessnaMaterials=new WeakSet();
-  const reflectionTint={sky:new THREE.Color(),ground:new THREE.Color()};
+  const reflectionTint={horizon:new THREE.Color(),
+    zenith:new THREE.Color(),sunGlow:new THREE.Color(),sunDirection:new THREE.Vector3(),
+    atmosphere:{value:0},contrast:{value:0}};
+  const getCessnaEnvironment=createCessnaEnvironment(renderer,scene,world,hemi,peaks);
   function refreshMaterials(){
-    const tintCessna=['rose-dawn','sunrise','sunset','night'].includes(current.id);
-    for(const [color,value,amount] of [[reflectionTint.sky,current.horizon,.76],[reflectionTint.ground,current.ground,.65]]){
-      color.setRGB(1,1,1);
-      if(tintCessna){
-        const hue=new THREE.Color(value);
-        // Change reflected color without changing the overall brightness of the polished finish.
-        hue.multiplyScalar(1/(.2126*hue.r+.7152*hue.g+.0722*hue.b));
-        color.lerp(hue,amount);
-      }
+    const twilight=['rose-dawn','sunrise','sunset'].includes(current.id);
+    const night=current.id==='night';
+    reflectionTint.atmosphere.value=twilight?1:0;
+    reflectionTint.contrast.value=AIRFRAME_DAYLIGHT_CONTRAST.get(current.id)??0;
+    if(twilight){
+      reflectionTint.horizon.copy(uniforms.skyHorizon.value).convertSRGBToLinear();
+      reflectionTint.zenith.copy(uniforms.skyTop.value).convertSRGBToLinear();
+      reflectionTint.sunGlow.copy(uniforms.sunGlow.value).convertSRGBToLinear();
+      reflectionTint.sunDirection.copy(sunOffset).normalize();
     }
+    let cessnaEnvironment;
     scene.traverse(part=>{for(const material of (Array.isArray(part.material)?part.material:[part.material])){
-      if(!material?.envMap)continue;
-      if(!environmentIntensities.has(material))environmentIntensities.set(material,material.envMapIntensity);
-      material.envMapIntensity=environmentIntensities.get(material)*(current.id==='night'?.14:1);
-      if(material.envMap.userData.cessnaReflection&&!tintedCessnaMaterials.has(material)){
-        addCessnaReflectionTint(material,reflectionTint);
+      if(!material)continue;
+      if(material.userData.cessnaEnvironment){
+        cessnaEnvironment??=getCessnaEnvironment(current.id);
+        material.envMap=cessnaEnvironment;
+      }else if(material.envMap){
+        if(!environmentIntensities.has(material))environmentIntensities.set(material,material.envMapIntensity);
+        material.envMapIntensity=environmentIntensities.get(material)*(night?.14:1);
+      }
+      if(material.userData.cessnaCoat&&!tintedCessnaMaterials.has(material)){
+        addCessnaSceneryLighting(material,reflectionTint);
         tintedCessnaMaterials.add(material);
       }
     }});
   }
+  renderer.domElement.addEventListener('webglcontextrestored',refreshMaterials);
   // This custom sky writes display colors directly, matching the original shader.
   const displayColor=(key,value)=>uniforms[key].value.copy(new THREE.Color(value).convertLinearToSRGB());
   function set(id){

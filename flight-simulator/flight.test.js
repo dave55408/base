@@ -253,22 +253,24 @@ test('visual airframe proportions match the supplied orthographic reference',()=
   assert.deepEqual(a.group.getObjectByName('Tapered fuselage').material.map.repeat.toArray(),[8,5]);
 });
 
-test('wing struts sit under the leading edge and meet the marked spots near the door sills',()=>{
-  const a=makeAircraft({livery:'silver-red'});a.group.updateMatrixWorld(true);
-  const wing=a.group.getObjectByName('Tapered high wing'),hull=a.group.getObjectByName('Tapered fuselage');
-  for(const [side,label] of [[-1,'Left'],[1,'Right']]){
-    const strut=a.group.getObjectByName(label+' wing strut');
-    const [doorAnchor,wingAnchor]=strut.userData.rodEnds;
-    const lower=new THREE.Vector3(...a.bodyPoint(doorAnchor));
-    const upper=new THREE.Vector3(...a.reference.wingPoint(wingAnchor));
-    assert(Math.abs(doorAnchor[2]+1.36)<1e-6&&Math.abs(lower.y-a.bodyPoint([0,-.43,-.60])[1]-.12)<1e-6);
-    const skin=new THREE.Raycaster(new THREE.Vector3(side*2,lower.y,lower.z),new THREE.Vector3(-side,0,0)).intersectObject(hull,false)[0];
-    assert(skin&&side*(skin.point.x-lower.x)>.015&&side*(skin.point.x-lower.x)<.06);
-    const front=new THREE.Raycaster(new THREE.Vector3(upper.x,upper.y,-3),new THREE.Vector3(0,0,1)).intersectObject(wing,false)[0];
-    const bottom=new THREE.Raycaster(new THREE.Vector3(upper.x,-1,upper.z),new THREE.Vector3(0,1,0)).intersectObject(wing,false)[0];
-    assert(front&&upper.z-front.point.z>.05&&upper.z-front.point.z<.15);
-    assert(bottom&&upper.y-bottom.point.y>.02&&upper.y-bottom.point.y<.04);
-    assert(strut.getWorldPosition(new THREE.Vector3()).distanceTo(lower.clone().lerp(upper,.5))<1e-6);
+test('wing struts align fore and aft from the leading edge to the fuselage',()=>{
+  for(const livery of ['classic','silver-red']){
+    const a=makeAircraft({livery});a.group.updateMatrixWorld(true);
+    const wing=a.group.getObjectByName('Tapered high wing'),hull=a.group.getObjectByName('Tapered fuselage');
+    for(const [side,label] of [[-1,'Left'],[1,'Right']]){
+      const strut=a.group.getObjectByName(label+' wing strut');
+      const [doorAnchor,wingAnchor]=strut.userData.rodEnds;
+      const lower=new THREE.Vector3(...a.bodyPoint(doorAnchor));
+      const upper=new THREE.Vector3(...a.reference.wingPoint(wingAnchor));
+      assert(Math.abs(lower.z-upper.z)<1e-6&&Math.abs(lower.y-a.bodyPoint([0,-.43,-.60])[1]-.12)<1e-6);
+      const skin=new THREE.Raycaster(new THREE.Vector3(side*2,lower.y,lower.z),new THREE.Vector3(-side,0,0)).intersectObject(hull,false)[0];
+      assert(skin&&side*(skin.point.x-lower.x)>.015&&side*(skin.point.x-lower.x)<.06);
+      const front=new THREE.Raycaster(new THREE.Vector3(upper.x,upper.y,-3),new THREE.Vector3(0,0,1)).intersectObject(wing,false)[0];
+      const bottom=new THREE.Raycaster(new THREE.Vector3(upper.x,-1,upper.z),new THREE.Vector3(0,1,0)).intersectObject(wing,false)[0];
+      assert(front&&upper.z-front.point.z>.05&&upper.z-front.point.z<.15);
+      assert(bottom&&upper.y-bottom.point.y>.02&&upper.y-bottom.point.y<.04);
+      assert(strut.getWorldPosition(new THREE.Vector3()).distanceTo(lower.clone().lerp(upper,.5))<1e-6);
+    }
   }
 });
 
@@ -721,11 +723,26 @@ test('Cessna swept ailerons end at the rounded fixed red caps',()=>{
 test('Cessna rib markings follow both faces of the flaps, ailerons, and elevators',()=>{
   const green=makeAircraft({livery:'classic'});
   for(const control of [...green.flaps,...green.ailerons,...green.elevators]){
-    control.traverse(part=>assert(!part.name.endsWith('rib markings')));
+    control.traverse(part=>{
+      assert(!part.name.endsWith('rib markings'));
+      assert(!part.geometry?.attributes.controlRibPosition);
+    });
   }
   const aircraft=makeAircraft({livery:'silver-red'});
   aircraft.group.updateMatrixWorld(true);
-  for(const control of [...aircraft.flaps,...aircraft.ailerons,...aircraft.elevators]){
+  for(const control of [...aircraft.flaps,...aircraft.ailerons]){
+    const [skin]=control.children,ribCoordinates=skin.geometry.attributes.controlRibPosition;
+    assert(ribCoordinates&&ribCoordinates.count===skin.geometry.attributes.position.count);
+    assert(ribCoordinates.array.every(Number.isFinite));
+    assert.equal(skin.material.transparent,false);
+    assert.equal(skin.children.length,0,'lines share the wing panel depth');
+    const shader={uniforms:{},vertexShader:'#include <begin_vertex>',fragmentShader:'#include <opaque_fragment>'};
+    skin.material.onBeforeCompile(shader);
+    assert.match(shader.fragmentShader,/fwidth\(vControlRibPosition\.x\)/);
+    const {value:layout}=shader.uniforms.controlRibLayout;
+    assert(layout.z>1&&layout.w>0);
+  }
+  for(const control of aircraft.elevators){
     const skin=control.children[0],markings=skin.children.find(part=>part.name.endsWith('rib markings'));
     assert(markings,control.name+' has rib markings');
     const {position,normal}=markings.geometry.attributes;

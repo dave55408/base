@@ -1,6 +1,6 @@
 # Alpine Flight
 
-A local flight simulator in Cloudrest Valley, with a Cessna 150-inspired aerodynamic model. Fly between Cloudrest and Ridgeview (about 4.8 km northeast), land, taxi to parking, and take off again without resetting. Scenic gates are optional.
+A local flight simulator in Cloudrest Valley, with a Cessna 150-inspired aerodynamic model. Fly between Cloudrest and Ridgeview (about 5.2 km northeast), land, taxi to parking, and take off again without resetting. Scenic gates are optional.
 
 Open `index.html` directly, or run `npm start` and open http://127.0.0.1:8091. Three.js, the engine recording, and the crash sound are included locally.
 
@@ -16,19 +16,19 @@ The six external-view dials form one horizontal row at the bottom center, with a
 - **Down / Up:** pull/push the elevator. Both elevator halves visibly move together, including elevator trim.
 - **Left / Right:** ailerons; one rises while the other drops. Differential travel uses more up than down deflection. On the ground these keys also steer the nose wheel.
 - **E / R:** left/right rudder, with visible rudder motion. Also steers the nose wheel on the ground. Use rudder to coordinate turns and counter left-turning tendencies at high power.
-- `=` trims the nose down and `]` trims it up. RPM and trim are shown beneath the power slider.
+- `0` trims the nose down and `P` trims it up. RPM and trim are shown beneath the power slider.
 - **T / G:** raise/lower flaps through **0, -15, -30, -40 degrees**. The Flaps button cycles the same settings. Inboard flaps are separate from the outboard ailerons.
 - **B or Space:** wheel brakes. Use low power and follow yellow taxi lines to the apron. Wheel brakes do not add aerodynamic drag in flight.
 - **Mouse drag:** orbit above or underneath the aircraft in chase view; look around in pilot view. Scroll changes chase-camera distance. Double-click resets the view; terrain prevents the camera passing underground.
 - **C:** cycle chase, unobstructed pilot, and cockpit views. Cockpit view sits inside the existing aircraft, showing its windshield posts, cowling, wing, and struts through tinted glass. The existing fuselage skin forms solid interior walls, floor, and nose, with openings matching the windows. Drag to look around. Both seated views follow the aircraft through rolls and inverted flight.
 - **H:** guidance on/off. **N:** switch destination; the destination button beneath the chart does the same.
 - **Backslash:** toggle fullscreen scenery view. Press it again to restore the flight instruments and previous camera.
-- **P:** pause/resume. **Shift+R:** restart at Cloudrest.
+- **Esc:** pause/resume. **Shift+R:** restart at Cloudrest.
 - Touch controls include elevator, aileron/nose-wheel steering, separate rudder buttons, brakes, and the power slider.
 
 The cockpit dashboard takes its layout from the supplied Cessna panel reference: charcoal metal, a padded brow, round flight instruments, a central GPS/radio stack, switch rows, engine controls, and twin yokes. Airspeed, attitude, altitude (feet above sea level), heading, vertical speed, turn rate, RPM, power, and flap indicators follow the simulator state; both yokes follow aileron/elevator deflection. The GPS is a simplified local display, radio digits and switches are decorative, and the oil-pressure indication is illustrative. The panel is physical 3D geometry attached to the aircraft, visible in cockpit view; mouse look still works. The duplicate metric/map overlays give way to the dashboard while the throttle slider remains available.
 
-**Spring-centered** is the default in the Flight keys panel. Tap an arrow or E/R for a small correction, or hold it to build more deflection. On release, the control eases back to center while elevator trim stays in effect. The controls move the surfaces, so centering the ailerons leaves the airplane free to keep banking. Press **X** to center the stick and rudder without changing trim. Tap `=` or `]` for a 0.25-degree trim adjustment or hold either key to keep adjusting after a short delay. Throttle and flaps retain their settings and the brakes apply only while held.
+**Spring-centered** is the default in the Flight keys panel. Tap an arrow or E/R for a small correction, or hold it to build more deflection. On release, the control eases back to center while elevator trim stays in effect. The controls move the surfaces, so centering the ailerons leaves the airplane free to keep banking. Press **X** to center the stick and rudder without changing trim. Tap `0` or `P` for a 0.25-degree trim adjustment or hold either key to keep adjusting after a short delay. Throttle and flaps retain their settings and the brakes apply only while held.
 
 Select **Sticky** in the Flight keys panel to keep control positions after release. Use an opposing key to move the control back gradually, or press both opposing keys to center that axis. In this mode, **Up + Down** also clears pitch trim. The control mode applies to arrow keys, E/R, and on-screen flight buttons, and is remembered when local storage is available.
 

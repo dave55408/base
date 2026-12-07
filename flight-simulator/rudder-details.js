@@ -42,6 +42,7 @@ export function addRudderDetails(aircraft){
     }
     const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geometry.computeVertexNormals();
     const material=new THREE.MeshStandardMaterial({map:texture,roughness:aircraft.group.userData.livery==='classic'?.88:.45,metalness:aircraft.group.userData.livery==='classic'?0:.35,envMap:skin.material.envMap,envMapIntensity:.55,transparent:true,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+    material.userData.cessnaEnvironment=skin.material.userData.cessnaEnvironment;
     const decal=new THREE.Mesh(geometry,material);decal.name=(side<0?'Left':'Right')+' rudder ribs and ID';decal.userData.rudderMarking=true;decal.userData.registration=REGISTRATION;decal.userData.noShadow=true;decal.receiveShadow=true;rudder.add(decal);
   }
   aircraft.registration=REGISTRATION;
