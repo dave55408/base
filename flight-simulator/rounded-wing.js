@@ -120,17 +120,19 @@ export function verticalTailGeometry(outline,minHeight,maxHeight,isRudder=false)
     const spanScale=(1-.24*Math.max(0,(y-1.25)/.81))*Math.min(chord/.18,1);
     // The fixed fin crown widens smoothly to support the beacon lens.
     const crown=Math.min(1,Math.max(0,(y-1.67)/.39));
+    const crownBlend=crown*crown*(3-2*crown);
     // Keep the rounded crown nose ahead of the recessed beacon as the fixed fin chord changes.
     const noseEnd=isRudder?.16:.34+(Math.min(.34,.09/chord)-.34)*crown;
-    const fullHalf=.057+.036*crown*crown*(3-2*crown);
+    const fullHalf=(.057+.036*crownBlend)*spanScale;
+    const taperStart=.5-.25*crownBlend;
     const upper=[];
     for(let i=0;i<=24;i++){
       const t=(1-Math.cos(Math.PI*i/24))/2;
-      const taper=isRudder?Math.max(0,2*t-1):0;
-      // The rounded hinge nose rejoins the fin thickness before the aft half tapers.
+      const taper=isRudder?Math.max(0,(t-taperStart)/(1-taperStart)):0;
+      // The rudder tapers chordwise to the same trailing-edge thickness at every height.
       const half=t<noseEnd?fullHalf*Math.sqrt(1-(1-t/noseEnd)**2)
         :fullHalf+(.012-fullHalf)*taper*taper*(2-taper);
-      upper.push([y,half*spanScale,leading+chord*t]);
+      upper.push([y,half,leading+chord*t]);
     }
     return [...upper,...upper.slice().reverse().map(([y,x,z])=>[y,-x,z])];
   });

@@ -53,11 +53,12 @@ body:not(.ready):not(.cockpit-view) .flight-instruments{display:grid;grid-templa
 .flight-instruments>.instrument-strip{grid-column:1;grid-row:1;min-width:0}
 .flight-instruments>.baro-controls{grid-column:1;grid-row:2}
 body:not(.ready):not(.cockpit-view) .flight-controls .flight-instruments>.power-metric{grid-column:2;grid-row:1 / 3;display:grid;grid-template-rows:auto minmax(76px,1fr) auto;min-width:0;width:auto;padding:5px 0 3px 10px;border-left:1px solid #cad9cc33;justify-items:center}
-.flight-instruments>.power-metric label{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;font-size:7px;letter-spacing:.7px;margin:0 0 6px!important}
+.flight-instruments>.power-metric label{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;margin:0 0 6px!important}
+.flight-instruments>.power-metric label,#light-switch-label{font-size:7px;letter-spacing:.7px;color:#fff0d1b5}
 .flight-instruments>.power-metric output{font-size:11px;font-variant-numeric:tabular-nums}
 .flight-instruments>.power-metric input{writing-mode:vertical-lr;direction:rtl;width:28px;height:100%;min-height:76px;touch-action:none;background:linear-gradient(var(--flight-slider-track),var(--flight-slider-track)) center / 3px 100% no-repeat}
 body:not(.ready):not(.cockpit-view) .flight-controls .flight-instruments>.power-metric .power-note{margin:7px 0 0!important;font-size:6px!important;line-height:1.6;text-align:center;letter-spacing:.4px!important;opacity:.8}
-@media(max-width:700px){.instrument-stack{--power-column:68px;--instrument-gap:6px}.flight-instruments>.power-metric label{font-size:6px;letter-spacing:.3px}body:not(.ready):not(.cockpit-view) .flight-controls .flight-instruments>.power-metric{padding-left:6px}}
+@media(max-width:700px){.instrument-stack{--power-column:68px;--instrument-gap:6px}.flight-instruments>.power-metric label,#light-switch-label{font-size:6px;letter-spacing:.3px}body:not(.ready):not(.cockpit-view) .flight-controls .flight-instruments>.power-metric{padding-left:6px}}
 
 .dialog[data-kind="crashed"] .dialog-card{max-height:calc(100dvh - 24px);overflow:auto}
 #landing-coaching{margin:0 0 18px;color:inherit}
@@ -74,8 +75,13 @@ body:not(.ready):not(.cockpit-view) .flight-controls .flight-instruments>.power-
 
 
 .map-panel .map-heading,.map-panel #map{cursor:grab;touch-action:none;user-select:none}
+.map-panel .map-heading{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:3px}
+.map-heading #guide{justify-self:end;white-space:nowrap}
+.map-actions{display:flex;align-items:center;gap:4px}
+.map-actions button[id^="map-zoom-"]{min-width:19px;min-height:19px;padding:0 3px;border:1px solid currentColor;font:600 13px/1 system-ui,sans-serif;letter-spacing:0}
+.map-actions button:disabled{opacity:.4;cursor:default}
 .map-panel.map-dragging{user-select:none}
-.map-panel.map-dragging .map-heading,.map-panel.map-dragging #map{cursor:grabbing}
+.map-panel.map-dragging .map-heading,.map-panel #map.map-panning{cursor:grabbing}
 
 .header-controls{grid-area:controls;justify-self:end;display:flex;flex-direction:column;align-items:flex-end;gap:10px;pointer-events:auto}
 .scenery-picker{display:flex;gap:6px;max-width:100%}
@@ -118,6 +124,7 @@ body.ready > :is(header,.flight-reticle,.flight-controls,.hud,.instrument-stack,
 
 .baro-controls{flex-wrap:wrap}
 .aircraft-light-switches{display:flex;align-items:center;justify-content:center;min-width:0;max-width:100%;gap:inherit;margin-inline-start:var(--lights-inset)}
+.light-switch-group{display:flex;align-items:center;min-width:0;gap:inherit}
 .light-switch-buttons{display:flex;flex-wrap:wrap;justify-content:center;min-width:0;gap:inherit}
 .baro-controls .light-switch-buttons button{width:auto;height:27px;padding:0 9px;font-size:9px;letter-spacing:.5px;white-space:nowrap}
 .handling-controls{display:grid;flex:0 0 140px;min-width:0;margin-inline-start:var(--lights-inset);padding-inline-start:calc(var(--baro-gap) + var(--lights-inset));border-inline-start:1px solid #d6e4dc33;color:#e0e8dc;text-align:center;font-size:9px}
@@ -166,7 +173,7 @@ body.night-ui .primary:hover{background:#60432b}
 body.night-ui .dialog[data-kind="paused"] .overline{color:#d0a77b}
 body.night-ui .dialog[data-kind="paused"] p,body.night-ui .dialog[data-kind="paused"] .secondary{color:#b7a28d}
 body.night-ui .metric strong,body.night-ui .power-metric output,body.night-ui .baro-controls output{color:#dcaa73}
-body.night-ui .baro-controls,body.night-ui .power-metric label,body.night-ui .power-note,body.night-ui .map-heading,body.night-ui .map-footer,body.night-ui .volume-control{color:#ae9276}
+body.night-ui .baro-controls,body.night-ui .power-metric label,body.night-ui #light-switch-label,body.night-ui .power-note,body.night-ui .map-heading,body.night-ui .map-footer,body.night-ui .volume-control{color:#ae9276}
 body.night-ui input[type="range"]{accent-color:#b77e47}
 body.night-ui .brand,body.night-ui .brand small,body.night-ui .brand-icon,body.night-ui .navigation,body.night-ui .flight-tip-group,body.night-ui .bottom-hint{color:#b99b7a;text-shadow:0 1px 6px #0009}
 body.night-ui .overline{color:#d5a06a}
@@ -239,6 +246,9 @@ header{z-index:1}
   --schematic-panel:#10272a;
   --schematic-ink:#fff1d8;
   --schematic-line:#91b5aa80;
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
   display:grid;
   grid-template-areas:"resolution tips selection" ". . ." "map instruments keys" "hints hints hints";
   grid-template-rows:auto minmax(15px,1fr) auto auto;
@@ -253,6 +263,15 @@ header{z-index:1}
   color:var(--schematic-ink);
   font:400 10px/1.15 system-ui,sans-serif;
   text-align:center;
+}
+.flight-help-schematic::before{
+  content:"";
+  position:absolute;
+  inset:0;
+  z-index:-1;
+  background:url("assets/overview-red-cessna.webp") center/cover no-repeat;
+  filter:blur(1.3px);
+  pointer-events:none;
 }
 .schematic-panel,.schematic-hints{display:grid;gap:4px;padding:4px;border:1px solid var(--schematic-line);border-radius:4px;background:var(--schematic-panel)}
 .schematic-resolution{grid-area:resolution}

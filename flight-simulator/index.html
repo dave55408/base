@@ -28,7 +28,19 @@
     <button class="primary" id="start" type="button">Free Flight</button>
     <button class="delivery-action welcome-games" id="games" type="button">Games</button>
   </section>
-  <section class="map-panel"><div class="map-heading"><span>VALLEY CHART</span><button id="guide" aria-pressed="true" title="Toggle destination guidance (H)">GUIDE ↗</button></div><canvas id="map" width="240" height="240" aria-label="North-up valley map with your aircraft, Cloudrest, Ridgeview, and Southdell Strip"></canvas><button id="destination" title="Switch airport destination (N)">TO: RIDGEVIEW / N</button><div class="map-footer"><span id="map-coordinates">CLOUDREST</span></div></section>
+  <section class="map-panel">
+    <div class="map-heading">
+      <span>VALLEY CHART</span>
+      <div class="map-actions">
+        <button id="map-zoom-out" type="button" aria-label="Zoom map out" title="Zoom map out" disabled>−</button>
+        <button id="map-zoom-in" type="button" aria-label="Zoom map in" title="Zoom map in">+</button>
+      </div>
+      <button id="guide" aria-pressed="true" title="Toggle destination guidance (H)">GUIDE ↗</button>
+    </div>
+    <canvas id="map" width="240" height="240" aria-label="North-up valley map with your aircraft, Cloudrest, Ridgeview, and Southdell Strip"></canvas>
+    <button id="destination" title="Switch airport destination (N)">TO: RIDGEVIEW / N</button>
+    <div class="map-footer"><span id="map-coordinates">CLOUDREST</span></div>
+  </section>
   <div class="hud"><div class="metric"><span>AIRSPEED IAS</span><strong id="speed">0<small>KTS</small></strong><div class="bar"><i id="speed-bar"></i></div></div><div class="metric"><span>ALTITUDE <small>AGL</small></span><strong id="altitude">0<small>FT</small></strong><div class="bar"><i id="altitude-bar"></i></div></div><div class="metric heading-metric"><span>HEADING</span><strong id="heading">000<small>°</small></strong><div id="aeroReadout" class="heading-ticks">N &nbsp; · &nbsp; E &nbsp; · &nbsp; S &nbsp; · &nbsp; W</div></div><div class="metric power-metric"><label for="power">ENGINE POWER <output id="power-label">0%</output></label><input id="power" type="range" min="0" max="100" value="0" aria-label="Engine power"><span class="power-note">W / S TO ADJUST</span></div></div>
   <div class="instrument-stack">
     <div id="jet-instrument-readouts" hidden>
@@ -42,11 +54,14 @@
       <div class="instrument-strip"><canvas id="six-pack" role="img" aria-label="Live flight instruments"></canvas></div>
       <div class="baro-controls"><span>ALT SET</span><button id="baro-down" aria-label="Decrease altimeter pressure">−</button><button id="baro-knob" title="Scroll to adjust pressure; click to reset to 29.92 inHg" aria-label="Adjust altimeter pressure"><i></i></button><output id="baro-value">29.92 inHg</output><button id="baro-up" aria-label="Increase altimeter pressure">+</button>
         <div class="aircraft-light-switches">
-          <div class="light-switch-buttons">
-            <button id="runway-lights-switch" aria-pressed="false" title="Light the landing lamps without projecting beams">RUNWAY LIGHTS <span>OFF</span></button>
-            <button id="landing-lights-switch" aria-pressed="false">LANDING LIGHTS <span>OFF</span></button>
-            <button id="strobe-lights-switch" aria-pressed="false">STROBES <span>OFF</span></button>
-            <button id="navigation-lights-switch" aria-pressed="true">NAV LIGHTS <span>ON</span></button>
+          <div class="light-switch-group" role="group" aria-labelledby="light-switch-label">
+            <span id="light-switch-label">LIGHTS</span>
+            <div class="light-switch-buttons">
+              <button id="runway-lights-switch" aria-pressed="false" title="Light the landing lamps without projecting beams">RUNWAY LIGHTS <span>OFF</span></button>
+              <button id="landing-lights-switch" aria-pressed="false">LANDING LIGHTS <span>OFF</span></button>
+              <button id="strobe-lights-switch" aria-pressed="false">STROBES <span>OFF</span></button>
+              <button id="navigation-lights-switch" aria-pressed="true">NAV LIGHTS <span>ON</span></button>
+            </div>
           </div>
           <div class="handling-controls" id="handling-controls" hidden>
             <label for="jet-handling" title="Changes how the jet accelerates, responds to controls, takes off, and stalls. Cessna uses Cessna-style handling at twice the Cessna airspeeds. 50/50 blends the two models. Jet uses the full jet flight model.">Jet Flight Dynamics</label>
@@ -117,7 +132,7 @@
       <span class="schematic-hints">Camera shortcuts / flight hints</span>
     </div>
     <ul>
-      <li>The valley map starts in the lower-left.</li>
+      <li>Scroll over the valley map or use + and − to zoom. Drag the chart to pan.</li>
       <li>Realistic flight instrument dials are at the bottom.</li>
       <li>The flight keys are on the lower-right.</li>
       <li>You can set resolution in the upper-left.</li>

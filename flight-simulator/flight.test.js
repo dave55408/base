@@ -620,6 +620,28 @@ test('elevators move without pitching the parked or taxiing aircraft',()=>{
   }
 });
 
+test('navigation lenses reveal a dark interior when switched off',()=>{
+  const luminance=({r,g,b})=>.2126*r+.7152*g+.0722*b;
+  for(const livery of ['classic','silver-red','jet']){
+    const aircraft=makeAircraft({livery});
+    const {navigation,steady}=aircraft.lights;
+    aircraft.setNavigationLights(false);
+    for(const {lens,interior,light,glow} of [...navigation,...steady]){
+      assert(lens.material.transparent&&lens.material.opacity<.5);
+      assert(interior.visible&&interior.parent===lens&&interior.scale.x<1);
+      assert(luminance(interior.material.color)<luminance(lens.material.color)*.3);
+      assert(!light.visible&&!glow.visible);
+    }
+    assert(navigation[0].interior.material.color.r>navigation[0].interior.material.color.g);
+    assert(navigation[1].interior.material.color.g>navigation[1].interior.material.color.r);
+    aircraft.setNavigationLights(true);
+    for(const {lens,interior,light,glow,onColor} of [...navigation,...steady]){
+      assert.equal(lens.material.color.getHex(),onColor);
+      assert(!lens.material.transparent&&!interior.visible&&light.visible&&glow.visible);
+    }
+  }
+});
+
 test('wing navigation and white tail lights stay steady while the red beacon flashes',()=>{
   const a=makeAircraft({livery:'silver-red'}),{steady,navigation,beacon}=a.lights;
   assert.equal(steady.length,1);assert.equal(navigation.length,2);
@@ -818,6 +840,21 @@ test('Cessna fin thickness carries across the front half of the rudder before ta
     assert(Math.abs(thickness(rudder,hinge+chord*fraction)-fixed)<.001);
   }
   assert(thickness(rudder,hinge+chord*.92)<fixed*.45);
+});
+
+test('Cessna rudder trailing-edge thickness is constant through the painted tip',()=>{
+  const aircraft=makeAircraft({livery:'silver-red'});
+  aircraft.group.updateMatrixWorld(true);
+  const skins=['Plain rudder skin','Red rudder tip'].map(name=>aircraft.rudder.getObjectByName(name));
+  for(const height of [0,.5,1,1.25,1.5,1.75,1.8]){
+    const y=aircraft.reference.finPoint([0,height,0])[1];
+    const rear=new THREE.Raycaster(new THREE.Vector3(0,y,6),new THREE.Vector3(0,0,-1))
+      .intersectObjects(skins,false)[0];
+    assert(rear,`trailing edge at height ${height}`);
+    const hit=new THREE.Raycaster(new THREE.Vector3(2,y,rear.point.z-.00001),new THREE.Vector3(-1,0,0))
+      .intersectObjects(skins,false)[0];
+    assert(hit&&Math.abs(2*hit.point.x-.0216)<.00002,`trailing-edge thickness at height ${height}`);
+  }
 });
 
 test('Cessna crown rivet rows stay straight from the nose through the tailcone',()=>{

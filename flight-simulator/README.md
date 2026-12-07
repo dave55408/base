@@ -22,6 +22,7 @@ The six external-view dials form one horizontal row at the bottom center, with a
 - **Mouse drag:** orbit above or underneath the aircraft in chase view; look around in pilot view. Scroll changes chase-camera distance. Double-click resets the view; terrain prevents the camera passing underground.
 - **C:** cycle chase, unobstructed pilot, and cockpit views. Cockpit view sits inside the existing aircraft, showing its windshield posts, cowling, wing, and struts through tinted glass. The existing fuselage skin forms solid interior walls, floor, and nose, with openings matching the windows. Drag to look around. Both seated views follow the aircraft through rolls and inverted flight.
 - **H:** guidance on/off. **N:** switch destination; the destination button beneath the chart does the same.
+- **Valley chart:** scroll to zoom or use the + and − buttons. Drag the chart to pan, or drag its heading to move the panel.
 - **Backslash:** toggle fullscreen scenery view. Press it again to restore the flight instruments and previous camera.
 - **Esc:** pause/resume. **Shift+R:** restart at Cloudrest.
 - Touch controls include elevator, aileron/nose-wheel steering, separate rudder buttons, brakes, and the power slider.

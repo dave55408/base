@@ -2,7 +2,7 @@ import {C150,engineRPMTarget,trimForSpeed} from './aerodynamics.js';
 import {JET,JET_CESSNA_SPEED_FACTOR,KNOTS} from './jet-flight.js';
 import {SIDE_WINDOW_SHADER,WINDSHIELD_SHADER,WINDSHIELD_SILL_GLSL} from './rear-window-shape.js';
 import {createAircraftPicker} from './aircraft-picker.js';
-import {makeMapDraggable} from './draggable-map.js';
+import {makeMapDraggable,createMapViewport} from './draggable-map.js';
 import {createSceneryController,createSceneryPicker} from './scenery.js';
 import * as THREE from './vendor/three.module.js';
 import {FlightModel,AIRPORT,LANDING_SITES,SOUTH_SETTLEMENT,VALLEY_BOUNDS,GROUND_CLEARANCE,airportSurfaceAt,onRunway,collidesWithObstacle,terrainHeight,riverX,riverWidth,clamp,wrap} from './flight.js';
@@ -673,11 +673,16 @@ function updateScene(dt){
 }
 
 const mapCanvas=$('map'),mapContext=mapCanvas.getContext('2d'),mapBase=document.createElement('canvas');mapBase.width=240;mapBase.height=240;
+const mapView=createMapViewport(mapCanvas,drawMap);
 let nightInterface=false;
 const cabinFloorColor={value:new THREE.Color()};
 const chart=VALLEY_BOUNDS,chartWidth=chart.maxX-chart.minX,chartLength=chart.maxZ-chart.minZ;
 const airportLabel=airport=>airport.name.replace(/ (?:Airfield|Strip)$/,'').toUpperCase();
 const mapPoint=(x,z)=>({x:(x-chart.minX)/chartWidth*240,y:(z-chart.minZ)/chartLength*240});
+function mapScreenPoint(x,z){
+  const point=mapPoint(x,z);
+  return {x:(point.x-mapView.x)*mapView.zoom,y:(point.y-mapView.y)*mapView.zoom};
+}
 function buildMap(){
   const ctx=mapBase.getContext('2d');for(let y=0;y<240;y+=2)for(let x=0;x<240;x+=2){const wx=chart.minX+x/240*chartWidth,wz=chart.minZ+y/240*chartLength,h=terrainHeight(wx,wz);ctx.fillStyle=nightInterface?(Math.abs(wx-riverX(wz))<riverWidth(wz)?'#173948':h>1450?'#33414c':h>800?'#26343c':h>250?'#1a2c31':h>95?'#192830':'#111f25'):(Math.abs(wx-riverX(wz))<riverWidth(wz)?'#67bfc1':h>1450?'#c6d7c0':h>800?'#698a75':h>250?'#4f8069':h>95?'#638367':'#73936e');ctx.fillRect(x,y,2,2);}
   ctx.strokeStyle=nightInterface?'#7f8b9829':'#dbe0b72b';ctx.lineWidth=.7;for(let n=0;n<=240;n+=40){ctx.beginPath();ctx.moveTo(n,0);ctx.lineTo(n,240);ctx.moveTo(0,n);ctx.lineTo(240,n);ctx.stroke();}
@@ -695,8 +700,8 @@ function buildMap(){
     const west=mapPoint(bridge.x-bridge.length/2,bridge.z),east=mapPoint(bridge.x+bridge.length/2,bridge.z);
     ctx.beginPath();ctx.moveTo(west.x,west.y);ctx.lineTo(east.x,east.y);ctx.stroke();
   }
-
-  // A fixed north arrow keeps the north-up chart oriented at a glance.
+}
+function drawMapNorthArrow(ctx){
   ctx.save();ctx.translate(217,25);
   ctx.fillStyle=nightInterface?'#121b27e8':'#1c3b3bdb';
   ctx.beginPath();ctx.arc(0,0,14,0,Math.PI*2);ctx.fill();
@@ -714,15 +719,19 @@ function applyInterfaceScenery(preset){
   instruments.update(model.state);dashboard.update(model.state,cameraMode==='interior');
 }
 function drawMap(){
-  const ctx=mapContext,s=model.state;ctx.clearRect(0,0,240,240);ctx.drawImage(mapBase,0,0);
-  if(trail.length>1){ctx.strokeStyle=nightInterface?'#b8865077':'#ffe2a0a6';ctx.lineWidth=1;ctx.beginPath();trail.forEach((p,i)=>{const q=mapPoint(p.x,p.z);if(i===0)ctx.moveTo(q.x,q.y);else ctx.lineTo(q.x,q.y);});ctx.stroke();}
-  if(guide)world.gates.forEach((g,i)=>{const p=mapPoint(g.position.x,g.position.z);ctx.strokeStyle=visited.has(i)?(nightInterface?'#63886b':'#bfeec1'):(nightInterface?'#a58a63':'#fae0a2');ctx.lineWidth=1.4;ctx.beginPath();ctx.arc(p.x,p.y,3.5,0,Math.PI*2);ctx.stroke();});
+  const ctx=mapContext,s=model.state;ctx.clearRect(0,0,240,240);
+  ctx.drawImage(mapBase,mapView.x,mapView.y,240/mapView.zoom,240/mapView.zoom,0,0,240,240);
+  if(trail.length>1){ctx.strokeStyle=nightInterface?'#b8865077':'#ffe2a0a6';ctx.lineWidth=1;ctx.beginPath();trail.forEach((p,i)=>{const q=mapScreenPoint(p.x,p.z);if(i===0)ctx.moveTo(q.x,q.y);else ctx.lineTo(q.x,q.y);});ctx.stroke();}
+  if(guide)world.gates.forEach((g,i)=>{const p=mapScreenPoint(g.position.x,g.position.z);ctx.strokeStyle=visited.has(i)?(nightInterface?'#63886b':'#bfeec1'):(nightInterface?'#a58a63':'#fae0a2');ctx.lineWidth=1.4;ctx.beginPath();ctx.arc(p.x,p.y,3.5,0,Math.PI*2);ctx.stroke();});
   const destination=LANDING_SITES[destinationIndex],goal=deliveryRun?.landed?deliveryRun.mission.bay:destination;
-  const target=mapPoint(goal.x,goal.z),plane=mapPoint(s.x,s.z);
+  const target=mapScreenPoint(goal.x,goal.z),plane=mapScreenPoint(s.x,s.z);
   if(guide){ctx.strokeStyle=nightInterface?'#b8865055':'#ffe2a088';ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(plane.x,plane.y);ctx.lineTo(target.x,target.y);ctx.stroke();ctx.setLineDash([]);}
-  LANDING_SITES.forEach((a,i)=>{const p=mapPoint(a.x,a.z);ctx.fillStyle=i===destinationIndex?(nightInterface?'#dfad73':'#fff3bd'):(nightInterface?'#a58c6b':'#e0dcc5');ctx.font='bold 8px Arial';ctx.textAlign='center';ctx.fillText(airportLabel(a),p.x,p.y-21);ctx.beginPath();ctx.arc(p.x,p.y,4,0,Math.PI*2);ctx.strokeStyle=ctx.fillStyle;ctx.stroke();});
+  LANDING_SITES.forEach((a,i)=>{const p=mapScreenPoint(a.x,a.z);ctx.fillStyle=i===destinationIndex?(nightInterface?'#dfad73':'#fff3bd'):(nightInterface?'#a58c6b':'#e0dcc5');ctx.font='bold 8px Arial';ctx.textAlign='center';ctx.fillText(airportLabel(a),p.x,p.y-21);ctx.beginPath();ctx.arc(p.x,p.y,4,0,Math.PI*2);ctx.strokeStyle=ctx.fillStyle;ctx.stroke();});
   if(deliveryRun?.landed){ctx.fillStyle='#ffd87a';ctx.save();ctx.translate(target.x,target.y);ctx.rotate(Math.PI/4);ctx.fillRect(-2.5,-2.5,5,5);ctx.restore();}
-  const p=mapPoint(s.x,s.z);ctx.save();ctx.translate(clamp(p.x,7,233),clamp(p.y,7,233));ctx.rotate(Math.atan2(Math.sin(s.heading)/chartWidth,Math.cos(s.heading)/chartLength));ctx.fillStyle=nightInterface?'#e8b16c':'#fff7df';ctx.shadowColor='#193a3c';ctx.shadowBlur=3;ctx.beginPath();ctx.moveTo(0,-7);ctx.lineTo(-5,5);ctx.lineTo(0,2);ctx.lineTo(5,5);ctx.closePath();ctx.fill();ctx.restore();
+  if(mapView.zoom===1||plane.x>=0&&plane.x<=240&&plane.y>=0&&plane.y<=240){
+    ctx.save();ctx.translate(clamp(plane.x,7,233),clamp(plane.y,7,233));ctx.rotate(Math.atan2(Math.sin(s.heading)/chartWidth,Math.cos(s.heading)/chartLength));ctx.fillStyle=nightInterface?'#e8b16c':'#fff7df';ctx.shadowColor='#193a3c';ctx.shadowBlur=3;ctx.beginPath();ctx.moveTo(0,-7);ctx.lineTo(-5,5);ctx.lineTo(0,2);ctx.lineTo(5,5);ctx.closePath();ctx.fill();ctx.restore();
+  }
+  drawMapNorthArrow(ctx);
 }
 function updateJetReadout(s){
   const jet=s.airframe==='jet';

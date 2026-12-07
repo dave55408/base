@@ -71,12 +71,29 @@ export function addAircraftLights(aircraft,{tailLights=true,rearStrobeZ}={}){
     collar.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),beaconNormal);group.add(collar);
     beacon.light.distance=.6;beacon.glow.material.blending=THREE.NormalBlending;
   }
+  const navigationLamps=[...navigation,...steady];
+  for(const lamp of navigationLamps){
+    const tint=new THREE.Color(lamp.onColor);
+    lamp.litMaterial=lamp.lens.material;
+    lamp.unlitMaterial=new THREE.MeshStandardMaterial({
+      color:tint.clone().multiplyScalar(.57),roughness:.28,transparent:true,opacity:.38,depthWrite:false
+    });
+    const interiorMaterial=new THREE.MeshBasicMaterial({
+      color:new THREE.Color(0x212527).lerp(tint,.02),toneMapped:false
+    });
+    lamp.interior=new THREE.Mesh(lamp.lens.geometry,interiorMaterial);
+    lamp.interior.name=lamp.lens.name+' interior';
+    lamp.interior.scale.setScalar(.86);
+    lamp.interior.visible=false;
+    lamp.lens.add(lamp.interior);
+  }
   let elapsed=0;
   aircraft.lights={steady,navigation,beacon};
   aircraft.setNavigationLights=enabled=>{
-    for(const lamp of [...navigation,...steady]){
+    for(const lamp of navigationLamps){
       lamp.glow.visible=lamp.light.visible=enabled;
-      lamp.lens.material.color.setHex(lamp.onColor).multiplyScalar(enabled?1:.13);
+      lamp.lens.material=enabled?lamp.litMaterial:lamp.unlitMaterial;
+      lamp.interior.visible=!enabled;
     }
   };
   aircraft.updateLights=dt=>{

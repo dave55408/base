@@ -1,6 +1,9 @@
 import * as THREE from './vendor/three.module.js';
 import {glowTexture} from './aircraft-lights.js';
 
+const unlitLensColor=0x171b20;
+const flashColor=0xffffff;
+
 // Two 30 ms flashes with a 100 ms dark gap, then a 1.35 second pause.
 export function strobeFlashOn(time){const phase=((time%1.51)+1.51)%1.51;return phase<.03||(phase>=.13&&phase<.16);}
 // Advance at most one phase per rendered update, so a slow frame cannot skip a burst.
@@ -29,13 +32,13 @@ export function addStrobeLights(aircraft,rearStrobeZ){
   if(!underside)throw new Error('Tail strobe does not meet the fuselage underside');
   const mounts=[...wingMounts,aircraft.group.worldToLocal(underside.point).toArray()];
   for(const [i,point] of mounts.entries()){
-    const material=new THREE.MeshBasicMaterial({color:0x56616b,toneMapped:false});
+    const material=new THREE.MeshBasicMaterial({color:unlitLensColor,toneMapped:false});
     const lens=new THREE.Mesh(new THREE.SphereGeometry(.045,12,8),material);lens.name=i<2?'Wingtip white strobe':'Rear fuselage white strobe';lens.position.fromArray(point);aircraft.group.add(lens);
-    const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,color:0xffffff,transparent:true,opacity:1,blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false,fog:false}));glow.name=lens.name+' flash';glow.scale.setScalar(.95);lens.add(glow);lamps.push({lens,glow});
+    const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,color:flashColor,transparent:true,opacity:1,blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false,fog:false}));glow.name=lens.name+' flash';glow.scale.setScalar(.95);lens.add(glow);lamps.push({lens,glow});
   }
   const pulse=createStrobePulse();
   const previousUpdate=aircraft.updateLights;
-  function show(){const on=pulse.on;for(const {lens,glow}of lamps){lens.material.color.setHex(on?0xffffff:0x56616b);glow.visible=on;}}
+  function show(){const on=pulse.on;for(const {lens,glow}of lamps){lens.material.color.setHex(on?flashColor:unlitLensColor);glow.visible=on;}}
   aircraft.strobes=lamps;aircraft.setStrobes=on=>{pulse.setEnabled(!!on);show();};
   aircraft.updateLights=dt=>{previousUpdate(dt);pulse.update(dt);show();};show();return aircraft;
 }

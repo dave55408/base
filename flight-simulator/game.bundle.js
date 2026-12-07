@@ -31490,10 +31490,10 @@ float windshieldSillZ(vec3 p){
     const layout = new ResizeObserver(alignInitially);
     layout.observe(panel);
     layout.observe(gauges);
-    panel.querySelector(".map-heading").title = "Drag to move the map";
-    panel.querySelector("canvas").title = "Drag to move the map";
-    panel.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0 || event.target.closest("button,input,a")) return;
+    const heading = panel.querySelector(".map-heading");
+    heading.title = "Drag to move the map panel";
+    heading.addEventListener("pointerdown", (event) => {
+      if (drag || event.button !== 0 || event.target.closest("button,input,a")) return;
       const rect = panel.getBoundingClientRect();
       drag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: rect.left, top: rect.top };
       event.preventDefault();
@@ -31517,6 +31517,64 @@ float windshieldSillZ(vec3 p){
       if (position && panel.offsetWidth) place(position.x, position.y);
       else alignInitially();
     });
+  }
+  function createMapViewport(canvas, redraw) {
+    const view = { x: 0, y: 0, zoom: 1 };
+    const panel = canvas.closest(".map-panel"), zoomIn = panel.querySelector("#map-zoom-in"), zoomOut = panel.querySelector("#map-zoom-out");
+    const center = { x: canvas.width / 2, y: canvas.height / 2 }, maxZoom = 6, zoomStep = 1.5;
+    let drag = null;
+    const point = (event) => {
+      const rect = canvas.getBoundingClientRect();
+      return { x: (event.clientX - rect.left) * canvas.width / rect.width, y: (event.clientY - rect.top) * canvas.height / rect.height };
+    };
+    function setView(x, y, zoom) {
+      const left = Math.max(0, Math.min(x, canvas.width * (1 - 1 / zoom)));
+      const top2 = Math.max(0, Math.min(y, canvas.height * (1 - 1 / zoom)));
+      if (left === view.x && top2 === view.y && zoom === view.zoom) return;
+      view.x = left;
+      view.y = top2;
+      view.zoom = zoom;
+      zoomIn.disabled = zoom === maxZoom;
+      zoomOut.disabled = zoom === 1;
+      redraw();
+    }
+    function zoomBy(factor, anchor = center) {
+      const zoom = Math.max(1, Math.min(maxZoom, view.zoom * factor));
+      if (zoom === view.zoom) return;
+      const offset = 1 / view.zoom - 1 / zoom;
+      setView(view.x + anchor.x * offset, view.y + anchor.y * offset, zoom);
+    }
+    zoomIn.addEventListener("click", () => zoomBy(zoomStep));
+    zoomOut.addEventListener("click", () => zoomBy(1 / zoomStep));
+    canvas.title = "Scroll up to zoom in, then drag to pan. Scroll down for the full valley.";
+    panel.addEventListener("wheel", (event) => {
+      const mode = event.deltaMode, delta = event.deltaY;
+      if (!delta) return;
+      event.preventDefault();
+      const units = mode === 1 ? 16 : mode === 2 ? canvas.clientHeight : 1;
+      zoomBy(Math.exp(-delta * units * 2e-3), event.target === canvas ? point(event) : center);
+    }, { passive: false });
+    canvas.addEventListener("pointerdown", (event) => {
+      if (drag || event.button !== 0) return;
+      event.preventDefault();
+      drag = { id: event.pointerId, point: point(event) };
+      canvas.setPointerCapture(event.pointerId);
+      canvas.classList.add("map-panning");
+    });
+    canvas.addEventListener("pointermove", (event) => {
+      if (drag?.id !== event.pointerId) return;
+      const next = point(event), previous = drag.point;
+      drag.point = next;
+      setView(view.x + (previous.x - next.x) / view.zoom, view.y + (previous.y - next.y) / view.zoom, view.zoom);
+    });
+    const finish = (event) => {
+      if (drag?.id !== event.pointerId) return;
+      drag = null;
+      canvas.classList.remove("map-panning");
+      if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    };
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) canvas.addEventListener(type, finish);
+    return view;
   }
 
   // scenery-thumbnails.js
@@ -32176,14 +32234,16 @@ float windshieldSillZ(vec3 p){
       const chord = trailing - leading;
       const spanScale = (1 - 0.24 * Math.max(0, (y - 1.25) / 0.81)) * Math.min(chord / 0.18, 1);
       const crown = Math.min(1, Math.max(0, (y - 1.67) / 0.39));
+      const crownBlend = crown * crown * (3 - 2 * crown);
       const noseEnd = isRudder ? 0.16 : 0.34 + (Math.min(0.34, 0.09 / chord) - 0.34) * crown;
-      const fullHalf = 0.057 + 0.036 * crown * crown * (3 - 2 * crown);
+      const fullHalf = (0.057 + 0.036 * crownBlend) * spanScale;
+      const taperStart = 0.5 - 0.25 * crownBlend;
       const upper2 = [];
       for (let i = 0; i <= 24; i++) {
         const t = (1 - Math.cos(Math.PI * i / 24)) / 2;
-        const taper = isRudder ? Math.max(0, 2 * t - 1) : 0;
+        const taper = isRudder ? Math.max(0, (t - taperStart) / (1 - taperStart)) : 0;
         const half = t < noseEnd ? fullHalf * Math.sqrt(1 - (1 - t / noseEnd) ** 2) : fullHalf + (0.012 - fullHalf) * taper * taper * (2 - taper);
-        upper2.push([y, half * spanScale, leading + chord * t]);
+        upper2.push([y, half, leading + chord * t]);
       }
       return [...upper2, ...upper2.slice().reverse().map(([y2, x, z]) => [y2, -x, z])];
     });
@@ -32833,6 +32893,8 @@ void main(){
   }
 
   // strobe-lights.js
+  var unlitLensColor = 1514272;
+  var flashColor = 16777215;
   function createStrobePulse() {
     const durations = [0.03, 0.1, 0.03, 1.35];
     let enabled = false, phase = 0, elapsed = 0, fresh = false;
@@ -32882,12 +32944,12 @@ void main(){
     if (!underside) throw new Error("Tail strobe does not meet the fuselage underside");
     const mounts = [...wingMounts, aircraft2.group.worldToLocal(underside.point).toArray()];
     for (const [i, point] of mounts.entries()) {
-      const material2 = new MeshBasicMaterial({ color: 5661035, toneMapped: false });
+      const material2 = new MeshBasicMaterial({ color: unlitLensColor, toneMapped: false });
       const lens = new Mesh(new SphereGeometry(0.045, 12, 8), material2);
       lens.name = i < 2 ? "Wingtip white strobe" : "Rear fuselage white strobe";
       lens.position.fromArray(point);
       aircraft2.group.add(lens);
-      const glow = new Sprite(new SpriteMaterial({ map: texture, color: 16777215, transparent: true, opacity: 1, blending: AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }));
+      const glow = new Sprite(new SpriteMaterial({ map: texture, color: flashColor, transparent: true, opacity: 1, blending: AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }));
       glow.name = lens.name + " flash";
       glow.scale.setScalar(0.95);
       lens.add(glow);
@@ -32898,7 +32960,7 @@ void main(){
     function show() {
       const on = pulse.on;
       for (const { lens, glow } of lamps) {
-        lens.material.color.setHex(on ? 16777215 : 5661035);
+        lens.material.color.setHex(on ? flashColor : unlitLensColor);
         glow.visible = on;
       }
     }
@@ -33022,12 +33084,34 @@ void main(){
       beacon.light.distance = 0.6;
       beacon.glow.material.blending = NormalBlending;
     }
+    const navigationLamps = [...navigation, ...steady];
+    for (const lamp of navigationLamps) {
+      const tint = new Color(lamp.onColor);
+      lamp.litMaterial = lamp.lens.material;
+      lamp.unlitMaterial = new MeshStandardMaterial({
+        color: tint.clone().multiplyScalar(0.57),
+        roughness: 0.28,
+        transparent: true,
+        opacity: 0.38,
+        depthWrite: false
+      });
+      const interiorMaterial = new MeshBasicMaterial({
+        color: new Color(2172199).lerp(tint, 0.02),
+        toneMapped: false
+      });
+      lamp.interior = new Mesh(lamp.lens.geometry, interiorMaterial);
+      lamp.interior.name = lamp.lens.name + " interior";
+      lamp.interior.scale.setScalar(0.86);
+      lamp.interior.visible = false;
+      lamp.lens.add(lamp.interior);
+    }
     let elapsed = 0;
     aircraft2.lights = { steady, navigation, beacon };
     aircraft2.setNavigationLights = (enabled) => {
-      for (const lamp of [...navigation, ...steady]) {
+      for (const lamp of navigationLamps) {
         lamp.glow.visible = lamp.light.visible = enabled;
-        lamp.lens.material.color.setHex(lamp.onColor).multiplyScalar(enabled ? 1 : 0.13);
+        lamp.lens.material = enabled ? lamp.litMaterial : lamp.unlitMaterial;
+        lamp.interior.visible = !enabled;
       }
     };
     aircraft2.updateLights = (dt) => {
@@ -36969,8 +37053,8 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       muted = night ? "#8e7964" : "#9ca8a7";
       gold = night ? "#df9a51" : "#efc781";
     }
-    function text(s, x, y, size = 17, color = white) {
-      c.font = `${size}px Arial`;
+    function text(s, x, y, size = 17, color = white, weight = 400) {
+      c.font = `${weight} ${size}px Arial`;
       c.fillStyle = color;
       c.textAlign = "center";
       c.textBaseline = "middle";
@@ -37000,7 +37084,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     function bezel(x, y, title) {
       circle(x, y, 133, night ? "#060b10" : "#0a1012", night ? "#303034" : "#4c595b");
       circle(x, y, 125, night ? "#090f16" : "#121b1f", night ? "#24262b" : "#26373b");
-      text(title, x, y + 153, 17, night ? "#a38c72" : "#d4ddd8");
+      text(title, x, y + 155, 24, night ? "#deb78c" : "#f1f4ed", 700);
     }
     function radial(x, y, r, angle, length = 15, color = white, width = 2) {
       const a = angle * D2;
@@ -38720,6 +38804,7 @@ ${SIDE_WINDOW_SHADER}  return false;
   var mapBase = document.createElement("canvas");
   mapBase.width = 240;
   mapBase.height = 240;
+  var mapView = createMapViewport(mapCanvas, drawMap);
   var nightInterface = false;
   var cabinFloorColor = { value: new Color() };
   var chart = VALLEY_BOUNDS;
@@ -38727,6 +38812,10 @@ ${SIDE_WINDOW_SHADER}  return false;
   var chartLength = chart.maxZ - chart.minZ;
   var airportLabel = (airport) => airport.name.replace(/ (?:Airfield|Strip)$/, "").toUpperCase();
   var mapPoint = (x, z) => ({ x: (x - chart.minX) / chartWidth * 240, y: (z - chart.minZ) / chartLength * 240 });
+  function mapScreenPoint(x, z) {
+    const point = mapPoint(x, z);
+    return { x: (point.x - mapView.x) * mapView.zoom, y: (point.y - mapView.y) * mapView.zoom };
+  }
   function buildMap() {
     const ctx = mapBase.getContext("2d");
     for (let y = 0; y < 240; y += 2) for (let x = 0; x < 240; x += 2) {
@@ -38767,6 +38856,8 @@ ${SIDE_WINDOW_SHADER}  return false;
       ctx.lineTo(east.x, east.y);
       ctx.stroke();
     }
+  }
+  function drawMapNorthArrow(ctx) {
     ctx.save();
     ctx.translate(217, 25);
     ctx.fillStyle = nightInterface ? "#121b27e8" : "#1c3b3bdb";
@@ -38804,28 +38895,28 @@ ${SIDE_WINDOW_SHADER}  return false;
   function drawMap() {
     const ctx = mapContext, s = model.state;
     ctx.clearRect(0, 0, 240, 240);
-    ctx.drawImage(mapBase, 0, 0);
+    ctx.drawImage(mapBase, mapView.x, mapView.y, 240 / mapView.zoom, 240 / mapView.zoom, 0, 0, 240, 240);
     if (trail.length > 1) {
       ctx.strokeStyle = nightInterface ? "#b8865077" : "#ffe2a0a6";
       ctx.lineWidth = 1;
       ctx.beginPath();
-      trail.forEach((p2, i) => {
-        const q = mapPoint(p2.x, p2.z);
+      trail.forEach((p, i) => {
+        const q = mapScreenPoint(p.x, p.z);
         if (i === 0) ctx.moveTo(q.x, q.y);
         else ctx.lineTo(q.x, q.y);
       });
       ctx.stroke();
     }
     if (guide) world.gates.forEach((g, i) => {
-      const p2 = mapPoint(g.position.x, g.position.z);
+      const p = mapScreenPoint(g.position.x, g.position.z);
       ctx.strokeStyle = visited.has(i) ? nightInterface ? "#63886b" : "#bfeec1" : nightInterface ? "#a58a63" : "#fae0a2";
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.arc(p2.x, p2.y, 3.5, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
       ctx.stroke();
     });
     const destination = LANDING_SITES[destinationIndex], goal = deliveryRun?.landed ? deliveryRun.mission.bay : destination;
-    const target = mapPoint(goal.x, goal.z), plane = mapPoint(s.x, s.z);
+    const target = mapScreenPoint(goal.x, goal.z), plane = mapScreenPoint(s.x, s.z);
     if (guide) {
       ctx.strokeStyle = nightInterface ? "#b8865055" : "#ffe2a088";
       ctx.setLineDash([3, 4]);
@@ -38836,13 +38927,13 @@ ${SIDE_WINDOW_SHADER}  return false;
       ctx.setLineDash([]);
     }
     LANDING_SITES.forEach((a, i) => {
-      const p2 = mapPoint(a.x, a.z);
+      const p = mapScreenPoint(a.x, a.z);
       ctx.fillStyle = i === destinationIndex ? nightInterface ? "#dfad73" : "#fff3bd" : nightInterface ? "#a58c6b" : "#e0dcc5";
       ctx.font = "bold 8px Arial";
       ctx.textAlign = "center";
-      ctx.fillText(airportLabel(a), p2.x, p2.y - 21);
+      ctx.fillText(airportLabel(a), p.x, p.y - 21);
       ctx.beginPath();
-      ctx.arc(p2.x, p2.y, 4, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
       ctx.strokeStyle = ctx.fillStyle;
       ctx.stroke();
     });
@@ -38854,21 +38945,23 @@ ${SIDE_WINDOW_SHADER}  return false;
       ctx.fillRect(-2.5, -2.5, 5, 5);
       ctx.restore();
     }
-    const p = mapPoint(s.x, s.z);
-    ctx.save();
-    ctx.translate(clamp4(p.x, 7, 233), clamp4(p.y, 7, 233));
-    ctx.rotate(Math.atan2(Math.sin(s.heading) / chartWidth, Math.cos(s.heading) / chartLength));
-    ctx.fillStyle = nightInterface ? "#e8b16c" : "#fff7df";
-    ctx.shadowColor = "#193a3c";
-    ctx.shadowBlur = 3;
-    ctx.beginPath();
-    ctx.moveTo(0, -7);
-    ctx.lineTo(-5, 5);
-    ctx.lineTo(0, 2);
-    ctx.lineTo(5, 5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
+    if (mapView.zoom === 1 || plane.x >= 0 && plane.x <= 240 && plane.y >= 0 && plane.y <= 240) {
+      ctx.save();
+      ctx.translate(clamp4(plane.x, 7, 233), clamp4(plane.y, 7, 233));
+      ctx.rotate(Math.atan2(Math.sin(s.heading) / chartWidth, Math.cos(s.heading) / chartLength));
+      ctx.fillStyle = nightInterface ? "#e8b16c" : "#fff7df";
+      ctx.shadowColor = "#193a3c";
+      ctx.shadowBlur = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, -7);
+      ctx.lineTo(-5, 5);
+      ctx.lineTo(0, 2);
+      ctx.lineTo(5, 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    drawMapNorthArrow(ctx);
   }
   function updateJetReadout(s) {
     const jet = s.airframe === "jet";

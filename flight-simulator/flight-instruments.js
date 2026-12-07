@@ -32,10 +32,10 @@ export function createFlightInstruments(canvas){
   canvas.width=1920;canvas.height=318;const c=canvas.getContext('2d');let baro=29.92,readings;
   let night=false,white='#e4e6de',muted='#9ca8a7',gold='#efc781';
   function setNightMode(enabled){night=!!enabled;white=night?'#c99868':'#e4e6de';muted=night?'#8e7964':'#9ca8a7';gold=night?'#df9a51':'#efc781';}
-  function text(s,x,y,size=17,color=white){c.font=`${size}px Arial`;c.fillStyle=color;c.textAlign='center';c.textBaseline='middle';c.fillText(s,x,y);}
+  function text(s,x,y,size=17,color=white,weight=400){c.font=`${weight} ${size}px Arial`;c.fillStyle=color;c.textAlign='center';c.textBaseline='middle';c.fillText(s,x,y);}
   function line(x1,y1,x2,y2,color=white,width=2){c.strokeStyle=color;c.lineWidth=width;c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();}
   function circle(x,y,r,fill,stroke){c.beginPath();c.arc(x,y,r,0,Math.PI*2);if(fill){c.fillStyle=fill;c.fill();}if(stroke){c.strokeStyle=stroke;c.lineWidth=3;c.stroke();}}
-  function bezel(x,y,title){circle(x,y,133,night?'#060b10':'#0a1012',night?'#303034':'#4c595b');circle(x,y,125,night?'#090f16':'#121b1f',night?'#24262b':'#26373b');text(title,x,y+153,17,night?'#a38c72':'#d4ddd8');}
+  function bezel(x,y,title){circle(x,y,133,night?'#060b10':'#0a1012',night?'#303034':'#4c595b');circle(x,y,125,night?'#090f16':'#121b1f',night?'#24262b':'#26373b');text(title,x,y+155,24,night?'#deb78c':'#f1f4ed',700);}
   function radial(x,y,r,angle,length=15,color=white,width=2){const a=angle*D;line(x+Math.sin(a)*(r-length),y-Math.cos(a)*(r-length),x+Math.sin(a)*r,y-Math.cos(a)*r,color,width);}
   function pointer(x,y,angle,r=98,color=white,width=5){const a=angle*D;line(x-Math.sin(a)*18,y+Math.cos(a)*18,x+Math.sin(a)*r,y-Math.cos(a)*r,color,width);circle(x,y,7,'#c9cebf');}
   function arc(x,y,r,start,end,color,width=8){c.beginPath();c.arc(x,y,r,(start-90)*D,(end-90)*D);c.strokeStyle=color;c.lineWidth=width;c.stroke();}

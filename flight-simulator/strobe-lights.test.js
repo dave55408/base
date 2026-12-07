@@ -19,8 +19,20 @@ test('each aircraft has synchronized wingtip strobes and a half-recessed rear fu
     }
     const hull=a.group.getObjectByName('Tapered fuselage')||a.group.getObjectByName('Jet fuselage');a.group.updateMatrixWorld(true);const hit=new THREE.Raycaster(new THREE.Vector3(0,-5,tail.position.z),new THREE.Vector3(0,1,0)).intersectObject(hull,false)[0];assert(Math.abs(hit.point.y-tail.position.y)<1e-6,'sphere center on underside gives 50% recession');
     assert(a.strobes[0].lens.position.x<0&&a.strobes[1].lens.position.x>0);for(let i=0;i<2;i++){const nav=a.lights.navigation[i].lens.position,strobe=a.strobes[i].lens.position;assert(strobe.y<nav.y);assert.equal(strobe.z,nav.z);assert(Math.abs(Math.abs(strobe.x)-(livery==='jet'?4.7:6.24))<1e-5);}
-    a.setStrobes(true);a.updateLights(.01);assert(a.strobes.every(s=>s.glow.visible));a.updateLights(.04);assert(a.strobes.every(s=>!s.glow.visible));a.updateLights(.11);assert(a.strobes.every(s=>s.glow.visible));a.updateLights(.03);assert(a.strobes.every(s=>!s.glow.visible));
-    a.setStrobes(false);a.updateLights(1);assert(a.strobes.every(s=>!s.glow.visible));assert(a.lights.navigation.every(n=>n.light.intensity===.08));
+    const assertStrobeAppearance=flashing=>{
+      for(const {lens,glow} of a.strobes){
+        assert.equal(lens.material.color.getHex(),flashing?0xffffff:0x171b20);
+        assert.equal(glow.visible,flashing);
+      }
+    };
+    assertStrobeAppearance(false);
+    a.setStrobes(true);a.updateLights(.01);assertStrobeAppearance(true);
+    a.updateLights(.04);assertStrobeAppearance(false);
+    a.updateLights(.11);assertStrobeAppearance(true);
+    a.updateLights(.03);assertStrobeAppearance(false);
+    a.updateLights(1.35);assertStrobeAppearance(true);
+    a.setStrobes(false);assertStrobeAppearance(false);
+    a.updateLights(1);assertStrobeAppearance(false);assert(a.lights.navigation.every(n=>n.light.intensity===.08));
   }
 });
 
