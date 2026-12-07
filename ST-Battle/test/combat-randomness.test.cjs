@@ -174,8 +174,8 @@ test('breach failures are occasional, bounded, recover automatically, and cannot
 test('intact shields and free flight do not cause random subsystem failures',()=>{
   const s=new B.Simulation();s.random=()=>0;
   s.damage(s.enemy,s.player,1,'phaser','hull');assert(!s.events.some(event=>event.type==='system-failure'));
-  s.startFreeFlight();const before=JSON.stringify(s.enemy),seed=s.seed;
-  s.damage(s.enemy,s.player,100,'torpedo','weapons');assert.equal(JSON.stringify(s.enemy),before);assert.equal(s.seed,seed);
+  s.startFreeFlight();const before=s.enemy.hull;
+  s.damage(s.enemy,s.player,100,'torpedo','weapons');assert(s.enemy.hull<before);assert(!s.events.some(event=>event.type==='system-failure'));
 });
 
 test('all four personalities can fight complete openings within normal salvo budgets',()=>{

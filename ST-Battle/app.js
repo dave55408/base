@@ -335,10 +335,15 @@
       sim.running=true;sim.captainEnabled=bestGuessEnabled;if(sim.captainEnabled)sim.playerMind.nextThink=0;keysClear();ui();return true;
     }
     const previous=sim.running,previousCaptain=sim.captainEnabled,fromFreeFlight=sim.freeFlight,previousTurnBased=sim.turnBased;
+    const freeFlightDamage=fromFreeFlight&&(sim.enemy.lastHit>=0||sim.station.damage.length>0);
     if(fromFreeFlight){sim.freeFlight=false;sim.turnBased=true;}
     sim.running=true;sim.captainEnabled=captain===true||bestGuessEnabled;
-    if(!sim.commitOrders()){sim.running=previous;sim.captainEnabled=previousCaptain;sim.freeFlight=fromFreeFlight;sim.turnBased=previousTurnBased;toast('Configure three weapon orders before committing.');return false;}
-    if(fromFreeFlight){cancelFiringVoice();sim.projectiles=[];scene.clearTransientEffects?.();}
+    if(!sim.commitOrders({fromFreeFlight})){sim.running=previous;sim.captainEnabled=previousCaptain;sim.freeFlight=fromFreeFlight;sim.turnBased=previousTurnBased;toast('Configure three weapon orders before committing.');return false;}
+    if(fromFreeFlight){
+      cancelFiringVoice();
+      if(freeFlightDamage){const mode=scene.mode;scene.reset();camera(mode);}
+      else scene.clearTransientEffects?.();
+    }
     playIntroCue();
     if(sim.captainEnabled)sim.playerMind.nextThink=0;
     $('start').hidden=true;keysClear();ui();return true;
@@ -383,7 +388,7 @@
     if(!scene)return;
     captainNarration?.fadeWelcome();if(planner.dialog.open)planner.cancel();reset({preserveWelcome:true});sim.startFreeFlight();scene.spatialEnabled=false;scene.cinemaTacticalGridEnabled=false;syncGridButton();keysClear();ui();
     const flight=sim.player;
-    toast('Free Flight: arrows steer, W/S adjust speed. Space stops Enterprise.\nDrag the mouse to adjust the camera; scroll to zoom.\nHit the escape key to hide/show the engineering panels.\nYorktown is cruising near K7.',false,7000,()=>{if(sim.freeFlight&&sim.player===flight)window.BattlePanelDocks?.setVisible(false);});
+    toast('Free Flight: arrows steer, W/S adjust speed. Space stops Enterprise.\nDrag the mouse to adjust the camera; scroll to zoom.\nHit the escape key to hide/show the engineering panels.\nAim at K-7 or Yorktown. R fires phasers, T launches torpedoes.',false,7000,()=>{if(sim.freeFlight&&sim.player===flight)window.BattlePanelDocks?.setVisible(false);});
   }
   $('random-turn').onclick=()=>{
     if($('random-turn').disabled)return;
@@ -646,7 +651,7 @@
     const enemyPending=t.enemyOrders?.some(order=>order.status==='pending');
     const enemyFiring=t.enemyOrders?.some(order=>order.weapon==='phaser'&&order.firedAt!==undefined&&sim.time<order.firedAt+B.PHASER_DURATION)||sim.projectiles.some(projectile=>projectile.from===e.name);
     const enemyEnded=!!sim.result||sim.turnBased&&(t.phase==='review'||t.phase==='disengage'||!planning&&(!enemyPending&&!enemyFiring||sim.enemyRetreating));
-    const enemyPlanState=!detail?'UNKNOWN':sim.freeFlight?'ORBITING K7':enemyEnded?'END TURN':planning&&sim.turnBased?'PLANNING':'EXECUTING PLAN';
+    const enemyPlanState=!detail?'UNKNOWN':sim.freeFlight?(e.hull>0?'ORBITING K7':'DESTROYED'):enemyEnded?'END TURN':planning&&sim.turnBased?'PLANNING':'EXECUTING PLAN';
     text('yorktown-plan-state',enemyPlanState);$('yorktown-plan-state').setAttribute('data-status',!detail?'unknown':enemyEnded?'ended':enemyPlanState==='EXECUTING PLAN'?'executing':'standby');
 
     const enemyPlan=t.enemyOrders||[],enemyNext=enemyPlan.findIndex(order=>order.status==='pending');
@@ -661,7 +666,7 @@
     text('toggle-yorktown-strategy',yorktownStrategyVisible?'Hide Yorktown Strategy':'Show Yorktown Strategy');
     if(yorktownStrategyVisible){
       const mind=sim.enemyMind,returning=mind.reengageUntil>sim.time;
-      const tactic=sim.result?'Engagement complete':sim.freeFlight?'Orbiting K7':planning&&sim.turnBased?'Planning next attack':returning?'Re-engaging / '+(B.maneuvers[mind.returnManeuver]?.name||'Turning back'):sim.enemyRetreating?'Retreating and repairing':sim.turnBased&&!enemyPending?'Holding engagement range':mind.evadeUntil>sim.time?'Evasive maneuver':e.tactic||'Pursuing Enterprise';
+      const tactic=sim.result?'Engagement complete':sim.freeFlight?(e.hull>0?'Orbiting K7':'Destroyed'):planning&&sim.turnBased?'Planning next attack':returning?'Re-engaging / '+(B.maneuvers[mind.returnManeuver]?.name||'Turning back'):sim.enemyRetreating?'Retreating and repairing':sim.turnBased&&!enemyPending?'Holding engagement range':mind.evadeUntil>sim.time?'Evasive maneuver':e.tactic||'Pursuing Enterprise';
       text('yorktown-strategy-tactic',tactic);
       const orders=$('yorktown-strategy-orders');
       const strategyKey=JSON.stringify([sim.freeFlight,sim.turnBased,sim.enemyPersonality,enemyNext,enemyEnded,enemyPlan.map(order=>[order.weapon,order.target,order.range,order.status,order.attackArc])]);

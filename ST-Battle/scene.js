@@ -2569,7 +2569,7 @@ window.BattleScene=class{
   }
   weaponEndpoints(fromName,toName,hit,missed=false){
     const T=this.T,from=this.ships[fromName],to=toName==='K7'?this.station:this.ships[toName];
-    if(this.sim.freeFlight||missed){
+    if(missed||this.sim.freeFlight&&!hit){
       from.updateMatrixWorld(true);
       const state=fromName==='Enterprise'?this.sim.player:this.sim.enemy,target=toName==='Enterprise'?this.sim.player:this.sim.enemy;
       const aft=!this.sim.freeFlight&&(fromName==='Yorktown'||this.sim.turn?.maneuver==='close')&&Battle.angle(state,target)>90;

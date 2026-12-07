@@ -29,7 +29,7 @@ test('K7 destruction is recorded, leaves combat active and redirects surviving Y
   const movie=new Replay.Player(record.record,s);movie.sample(0);assert.equal(movie.state.station.hull,100);movie.sample(1);assert(movie.state.station.destroyed);
   assert.equal(movie.state.result,null);assert.equal(s.station.hull,0);
 });
-test('ordinary Yorktown AI may elect to attack K7 and free flight never damages it',()=>{
+test('ordinary Yorktown AI may elect to attack K7 and cannot damage it in Free Flight',()=>{
   const s=new B.Simulation(97);s.enemyPersonality='aggressive';s.random=()=>0;assert(s.planEnemy().every(o=>o.station));
   s.freeFlight=true;s.damageStation(s.enemy,1000,'phaser');assert.equal(s.station.hull,100);assert.equal(s.enemyCombatTarget(),s.player);
 });

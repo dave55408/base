@@ -26,10 +26,14 @@ test('practice phaser beam follows the player bow instead of tracking Yorktown',
   scene.ships={Enterprise:ship};
   for(const heading of [0,90,217]){
     scene.sim.player.heading=heading;scene.sim.player.pitch=25;
-    const {start,end}=scene.weaponEndpoints('Enterprise','Yorktown'),beam=end.sub(start).normalize(),forward=B.direction(scene.sim.player);
+    const {start,end}=scene.weaponEndpoints('Enterprise','Yorktown',null,true),beam=end.sub(start).normalize(),forward=B.direction(scene.sim.player);
     const emitter=model.worldToLocal(start.clone());assert.equal(emitter.x,0);assert.equal(emitter.y,.265);assert.equal(emitter.z,-1.65);
     assert(Math.abs(beam.x-forward.x)<1e-8);assert(Math.abs(beam.y-forward.y)<1e-8);assert(Math.abs(beam.z-forward.z)<1e-8);
   }
+  const target=new T.Group(),targetModel=new T.Group();target.add(targetModel);target.userData.model=targetModel;target.position.set(250,200,-300);scene.station=target;
+  const point={x:0,y:18,z:0};
+  const {end}=scene.weaponEndpoints('Enterprise','K7',{emitter:{x:0,y:.265,z:-1.65},point});
+  assert.deepEqual([...end.toArray()],[250,218,-300]);
 });
 
 test('free flight permits manual movement while both ships remain safe and Yorktown stays near K7',()=>{
@@ -50,7 +54,7 @@ test('free flight permits manual movement while both ships remain safe and Yorkt
   s.reset();assert.equal(s.freeFlight,false);assert.equal(s.turnBased,true);assert.equal(s.running,false);
 });
 
-test('free-flight weapons fire without a target lock and remain harmless with unlimited practice ammunition',()=>{
+test('free-flight weapons fire straight ahead with unlimited ammunition when no target is in range',()=>{
   const s=new B.Simulation();s.startFreeFlight();
   Object.assign(s.player,{x:50000,y:50000,z:50000,heading:73,pitch:22,capacitor:0,heat:100,torpedoes:0});
   s.player.integrity.weapons=0;
@@ -64,7 +68,7 @@ test('free-flight weapons fire without a target lock and remain harmless with un
   const torpedo=s.projectiles[0],origin={...torpedo.pos},d=B.direction(s.player);
   assert.equal(torpedo.heading,73);assert.equal(torpedo.pitch,22);
   s.tick(.1);assert(Math.abs(torpedo.pos.x-origin.x-d.x*40)<1e-7);assert(Math.abs(torpedo.pos.y-origin.y-d.y*40)<1e-7);
-  // Even K7 intersections are ignored by a practice torpedo.
+  // An untargeted torpedo remains a practice shot.
   Object.assign(torpedo.pos,{x:s.station.x,y:s.station.y,z:s.station.z});
   for(let i=0;i<90;i++)s.tick(.1);
   assert.equal(s.projectiles.length,0);assert.equal(s.fire('phaser'),true);assert.equal(s.fire('torpedo'),true);
@@ -72,4 +76,44 @@ test('free-flight weapons fire without a target lock and remain harmless with un
   assert.equal(JSON.stringify({hull:s.enemy.hull,shields:s.enemy.shields,integrity:s.enemy.integrity}),enemy);
   assert.equal(s.result,null);assert(!s.events.some(event=>['impact','station-impact','destroyed'].includes(event.type)));
   s.running=false;assert.equal(s.fire('phaser'),false);assert.equal(s.status('torpedo'),'STANDING BY');
+});
+
+test('Free Flight phasers and torpedoes damage both targets without retaliation',()=>{
+  const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+  const drawing=new Proxy({}, {get:()=>()=>{}}),c={window:{},Battle:B,console,AbortController,document:{createElement:()=>({getContext:()=>drawing})}};
+  vm.createContext(c);
+  for(const file of ['vendor/three.js','geometry.js','scene.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),c);
+  const scene=Object.create(c.window.BattleScene.prototype);
+  scene.T=c.window.AlpineThree;scene.texture=()=>({});
+  scene.ships={Enterprise:scene.makeShip('Enterprise','NCC-1701',false),Yorktown:scene.makeShip('Yorktown','NCC-1717',true)};
+  for(const name of ['station','enemy'])for(const type of ['phaser','torpedo']){
+    const s=new B.Simulation(97);s.startFreeFlight();s.setEnemyPersonality('k7');s.stopEnterprise();
+    scene.sim=s;scene.station=scene.makeStation();
+    s.resolveWeaponHit=(...args)=>scene.resolveWeaponHit(...args);
+    const p=s.player,target=s[name];
+    Object.assign(p,{x:target.x,y:target.y,z:target.z+500,heading:0,pitch:0});
+    if(name==='enemy')Object.assign(target.shields,Object.fromEntries(B.arcs.map(arc=>[arc,0])));
+    assert(s.fire(type));assert(s.events.some(event=>['beam','launch'].includes(event.type)&&event.to===target.name&&!event.practice));
+    for(let i=0;i<120;i++)s.tick(.05);
+    assert(target.hull<100,type+' should damage '+target.name);
+    assert(!s.events.some(event=>['beam','launch'].includes(event.type)&&event.from!=='Enterprise'));
+    assert.equal(s.enemyRetreating,false);assert.equal(p.hull,100);assert.equal(p.torpedoes,24);assert.equal(s.battleStats.score,0);
+  }
+});
+
+test('destroying both targets leaves Free Flight active and a committed battle restores them',()=>{
+  const s=new B.Simulation(97);s.startFreeFlight();
+  s.enemy.hull=1;s.enemy.repair='hull';s.station.hull=1;
+  s.damageStation(s.player,100,'phaser');
+  s.damage(s.enemy,s.player,1000,'torpedo','hull');
+  const position={x:s.enemy.x,y:s.enemy.y,z:s.enemy.z};
+  for(let i=0;i<160;i++)s.tick(.05);
+  assert.equal(s.station.destroyed,true);assert.equal(s.enemy.hull,0);
+  assert.deepEqual({x:s.enemy.x,y:s.enemy.y,z:s.enemy.z},position);
+  assert.equal(s.result,null);assert.equal(s.running,true);
+  assert.equal(s.events.filter(event=>event.type==='destroyed').length,1);
+  s.freeFlight=false;s.turnBased=true;assert(s.applyPlanPreset('strong'));
+  assert(s.commitOrders({fromFreeFlight:true}));
+  assert.equal(s.station.hull,100);assert.equal(s.enemy.hull,100);
+  assert.deepEqual({x:s.enemy.x,y:s.enemy.y,z:s.enemy.z},position);
 });

@@ -88,7 +88,8 @@ function updateFlightInput(dt,input){
 }
 let renderer,scene,camera,world,aircraft,dashboard,scenery,cameraMode='chase',guide=true,dialogKind='',lastHUD=0;
 let destinationIndex=1,observedLandings=0;
-let deliveryRun=null,sceneryBeforeMission=null;
+const DELIVERY_RECEIPT_DELAY=2500;
+let deliveryRun=null,sceneryBeforeMission=null,deliveryReceiptTimer;
 const deliveryMenu=createDeliveryMenu({onStart:startDelivery,onHome:openStartScreen});
 const flightHelp=$('flight-help'),flightTipText=$('flight-tip-text'),flightTipEnding=$('flight-tip-ending');
 let displayedTip;
@@ -177,6 +178,8 @@ function positionPauseMessage(){
 function formatTime(seconds){return Math.floor(seconds/60)+':'+Math.floor(seconds%60).toString().padStart(2,'0');}
 function startFlight(){centerControls();model.start();if(!soundChosen&&(navigator.userActivation?.isActive??true))setSoundEnabled(true);$('welcome').hidden=true;document.body.classList.remove('ready');clearFlightKeys();snapCamera();$('start').blur();}
 function resetFlight(mission, playing=true){
+  clearTimeout(deliveryReceiptTimer);
+  deliveryReceiptTimer=undefined;
   if(crashSound){crashSound.pause();crashSound.currentTime=0;}
   deliveryRun=mission?createDeliveryRun(mission):null;
   const lastFlightHome=mission?.id==='home';
@@ -236,7 +239,7 @@ function openStartScreen(showGames){
 function updateDeliveryParking(){
   for(const [id,bay] of world.deliveryParking)bay.visible=deliveryRun?.mission.id===id&&deliveryRun.landed&&cleanViewFraming===null;
 }
-function pause(){if(model.state.mode!=='playing')return;model.state.paused=!model.state.paused;clearFlightKeys();if(model.state.paused)setDialog('paused');else{$('dialog').hidden=true;dialogKind='';}}
+function pause(){if(model.state.mode!=='playing'||deliveryReceiptTimer!==undefined)return;model.state.paused=!model.state.paused;clearFlightKeys();if(model.state.paused)setDialog('paused');else{$('dialog').hidden=true;dialogKind='';}}
 const cameraModes=['chase','cockpit','interior'];
 let cleanViewFraming=null;
 function setCameraMode(mode){if(mode===cameraMode)return;resetCameraView();cameraMode=mode;$('camera').textContent={chase:'CHASE CAM',cockpit:'PILOT CAM',interior:'COCKPIT CAM'}[cameraMode];updateAircraft();snapCamera();}
@@ -273,7 +276,7 @@ function toggleCleanView(){
 document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)restoreCleanView();});
 function toggleDestination(){if(deliveryRun)return;destinationIndex=(destinationIndex+1)%LANDING_SITES.length;updateHUD();}
 function toggleGuide(){guide=!guide;$('guide').setAttribute('aria-pressed',guide);}
-$('start').onclick=startFlight;$('games').onclick=deliveryMenu.showMenu;$('games-from-flight').onclick=deliveryMenu.showMenu;$('restart').onclick=restart;$('pause').onclick=pause;$('camera').onclick=toggleCamera;$('guide').onclick=toggleGuide;$('destination').onclick=toggleDestination;
+$('start').onclick=startFlight;$('games').onclick=deliveryMenu.showMenu;$('games-from-flight').onclick=()=>{if(deliveryReceiptTimer===undefined)deliveryMenu.showMenu();};$('restart').onclick=restart;$('pause').onclick=pause;$('camera').onclick=toggleCamera;$('guide').onclick=toggleGuide;$('destination').onclick=toggleDestination;
 $('flaps').onclick=()=>{const s=model.state;if(s.airframe==='jet'&&s.indicatedAirspeed*KNOTS>JET.flapLimit)model.adjustFlaps(-1);else if(s.flapSetting<=-40){for(let step=0;step<3;step++)model.adjustFlaps(-1);}else model.adjustFlaps(1);$('flaps').blur();};
 function heightAboveGround(s){return s.y-terrainHeight(s.x,s.z)-GROUND_CLEARANCE;}
 function gearConditions(s){return [s.onGround,heightAboveGround(s),s.verticalSpeed,s.airborneTime,s.indicatedAirspeed*KNOTS];}
@@ -327,6 +330,7 @@ window.addEventListener('keydown',event=>{
     event.preventDefault();event.stopImmediatePropagation();restoreCleanView();return;
   }
   if(model.state.mode==='playing'&&model.state.paused){
+    if(deliveryReceiptTimer!==undefined&&event.shiftKey&&flightKey(event)==='r')return;
     event.preventDefault();event.stopImmediatePropagation();
     if(!event.repeat){resumeKeys.add(code);pause();}
   }else if(resumeKeys.has(code)){event.preventDefault();event.stopImmediatePropagation();}
@@ -788,7 +792,7 @@ function updateHUD(){
     else if(!s.onGround&&range>=1800)tip=(deliveryRun.mission.hangar?'Passenger flight to ':'Delivery to ')+destination.name+'. Follow the destination marker on the valley chart.';
     if(deliveryRun.landed)$('home-distance').textContent=Math.round(Math.hypot(s.x-deliveryRun.mission.bay.x,s.z-deliveryRun.mission.bay.z))+(deliveryRun.mission.hangar?' M TO HANGAR 02':' M TO HANDOFF');
   }
-  const instruction=s.paused?'Flight paused. Press any key or click to continue.':tip;
+  const instruction=s.paused&&deliveryReceiptTimer===undefined?'Flight paused. Press any key or click to continue.':tip;
   if(instruction!==displayedTip){
     displayedTip=instruction;
     const end=instruction.lastIndexOf(' ')+1;
@@ -825,7 +829,11 @@ try{
     if(s.landings>observedLandings){observedLandings=s.landings;if(!deliveryRun)destinationIndex=s.landingAirport===AIRPORT.id?1:0;}
     if(deliveryResult){
       s.paused=true;clearFlightKeys();
-      deliveryMenu.showReceipt(deliveryRun.mission,deliveryResult);
+      const mission=deliveryRun.mission;
+      deliveryReceiptTimer=setTimeout(()=>{
+        deliveryReceiptTimer=undefined;
+        deliveryMenu.showReceipt(mission,deliveryResult);
+      },DELIVERY_RECEIPT_DELAY);
     }
     if(s.mode==='playing'&&!s.paused){
       if(!s.onGround)for(const b of world.obstacles){if(collidesWithObstacle(s,b)){model.crash(b.kind?'You clipped the '+b.kind+'. Fly below the deck and between the support pillars.':'Give buildings a little more clearance. Climb above the town before turning.');break;}}

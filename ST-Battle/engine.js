@@ -225,7 +225,7 @@
       this.freeFlightOrbit={radius:700,height:350,angle:Math.atan2(this.enemy.z-this.station.z,this.enemy.x-this.station.x)};
       this.enemy.speed=55;this.enemy.flightAcceleration=0;this.flyYorktownOrbit(0);
       this.projectiles=[];this.events=[];this.running=true;
-      this.message('CONN','Free flight. Manual helm. R fires practice phasers; T launches practice torpedoes. No damage. Yorktown is cruising near K7.');
+      this.message('CONN','Free flight. Manual helm. Aim at K-7 or Yorktown. R fires phasers; T launches torpedoes. Neither target returns fire.');
     }
     flyYorktownOrbit(dt){
       const e=this.enemy,k=this.station,o=this.freeFlightOrbit;o.angle+=e.speed/o.radius*dt;
@@ -732,9 +732,17 @@
       if(routeChanges.length){this.events.push({type:'maneuvers-revised',routes:[...routes]});this.message('HELM','Updated flight maneuvers applied.');if(this.replayRecording)this.replayRecording.record.maneuvers=[...routes];}
       t.revisions-=cost;return true;
     }
-    commitOrders(){
+    commitOrders({fromFreeFlight=false}={}){
       const t=this.turn;
       if(!this.turnBased||!this.running||this.result||!['planning','review'].includes(t.phase)||!this.planReady())return false;
+      if(fromFreeFlight){
+        if(this.enemy.lastHit>=0){
+          const {name,x,y,z,heading,pitch,bank,turnRate,speed,throttle}=this.enemy;
+          this.enemy=Object.assign(ship(name,x,y,z,heading),{pitch,bank,turnRate,speed,throttle});
+        }
+        if(this.station.damage.length)this.station=makeK7();
+        this.projectiles=[];
+      }
       this.player.fullStop=false;this.player.phaserCombo=null;this.enemy.phaserCombo=null;
       if(t.phase==='review')t.number++;
       t.weaponsReadyAt=this.time+(t.number>1?.5:0);
@@ -1395,7 +1403,8 @@
       this.events.push({type:'torpedo-missed',from:projectile.from,target:projectile.target,projectileId:projectile.id,reason});
     }
     resolveShipCollision(previousPositions){
-      const p=this.player,e=this.enemy,ships=[p,e],steps=ships.map(s=>{
+      const p=this.player,e=this.enemy;if(this.freeFlight&&e.hull<=0)return;
+      const ships=[p,e],steps=ships.map(s=>{
         const before=previousPositions?.[s.name]||s;
         return {x:s.x-before.x,y:s.y-before.y,z:s.z-before.z};
       });
@@ -1548,16 +1557,25 @@
       const times=roots.filter(time=>time>0&&time<=8),time=times.length?Math.min(...times):0;
       return {x:point.x+v.x*time,y:point.y+v.y*time,z:point.z+v.z*time};
     }
+    freeFlightTarget(type,shooter){
+      const range=type==='phaser'?1500:2000;
+      const station=this.station,enemy=this.enemy;
+      const stationAngle=!station.destroyed&&distance(shooter,station)<=range?angle(shooter,station):Infinity;
+      const enemyAngle=enemy.hull>0&&distance(shooter,enemy)<=range&&!this.stationTrace(shooter,enemy)?angle(shooter,enemy):Infinity;
+      if(Math.min(stationAngle,enemyAngle)>12)return null;
+      return stationAngle<=enemyAngle?station:enemy;
+    }
     fire(type,shooter=this.player,target=this.enemy,scheduled=true){
       const status=this.status(type,shooter,target,scheduled);if(status!=='READY')return false;
       if(shooter===this.player&&this.beforePlayerFire?.(type,scheduled)===false)return false;
-      if(this.freeFlight){
+      if(this.freeFlight)target=this.freeFlightTarget(type,shooter);
+      if(!target){
         shooter.cooldown[type]=type==='phaser'?1.65:5.5;this.shots++;
-        if(type==='phaser')this.events.push({type:'beam',from:shooter.name,to:target.name,duration:PHASER_DURATION,practice:true});
+        if(type==='phaser')this.events.push({type:'beam',from:shooter.name,to:this.enemy.name,duration:PHASER_DURATION,practice:true,missed:true});
         else{
           const d=direction(shooter),pos={x:shooter.x+d.x*30,y:shooter.y+d.y*30,z:shooter.z+d.z*30};
-          this.projectiles.push({id:this.time+'-'+shooter.name,from:shooter.name,target:target.name,pos,life:0,maxLife:8,heading:shooter.heading,pitch:shooter.pitch,practice:true});
-          this.events.push({type:'launch',from:shooter.name,to:target.name,practice:true});
+          this.projectiles.push({id:this.time+'-'+shooter.name,from:shooter.name,target:this.enemy.name,pos,life:0,maxLife:8,heading:shooter.heading,pitch:shooter.pitch,practice:true});
+          this.events.push({type:'launch',from:shooter.name,to:this.enemy.name,practice:true});
         }
         return true;
       }
@@ -1567,18 +1585,23 @@
       if(opportunity)this.events.push({type:'opportunity-attack',ship:shooter.name,weapon:type,target:order.target,stage:this.turn.stageIndex,...(positionOpportunity?{reason:'optimal-position'}:{}),assignedManeuvers:order.maneuvers?[...order.maneuvers]:null});
       if(order){order.status=type==='phaser'?'hit':'in-flight';order.firedAt=this.time;if(shooter===this.player)order.firedStage=this.turn.stageIndex;if(this.turn.phase==='approach')this.setPhase('attack');}
       if(this.turnBased)this.turn.spent[shooter===this.player?'player':'enemy'][type]++;
-      this.drawEnergy(shooter,weaponSpecs[type].reserve);
-      shooter.capacitor-=weaponSpecs[type].energy;shooter.cooldown[type]=type==='phaser'?1.65:5.5;
+      if(!this.freeFlight){
+        this.drawEnergy(shooter,weaponSpecs[type].reserve);
+        shooter.capacitor-=weaponSpecs[type].energy;
+      }
+      shooter.cooldown[type]=type==='phaser'?1.65:5.5;
       const optimal=weaponSpecs[type].optimal,inBand=distance(shooter,target)>=optimal[0]&&distance(shooter,target)<=optimal[1];
       const strength=clamp(this.output(shooter,'weapons')/25,.2,1.6)*(shooter===this.enemy?.9:1)*(order&&inBand?1.15:1);
       if(shooter===this.player)this.shots++;
       if(type==='phaser'){
         const aim=order?order.target:shooter===this.player?this.target:null,hit=this.resolveWeaponHit?.(shooter,target,aim,'phaser');
         const missed=!!this.resolveWeaponHit&&!hit;
-        shooter.heat+=23;this.events.push({type:'beam',from:shooter.name,to:target.name,duration:PHASER_DURATION,hit,missed});
+        if(!this.freeFlight)shooter.heat+=23;
+        this.events.push({type:'beam',from:shooter.name,to:target.name,duration:PHASER_DURATION,hit,missed});
         if(!missed)this.damage(target,shooter,17*strength,'phaser',aim,hit);
       }else{
-        shooter.torpedoes--;const r=distance(shooter,target)||1,d={x:(target.x-shooter.x)/r,y:(target.y-shooter.y)/r,z:(target.z-shooter.z)/r},pos={x:shooter.x+d.x*30,y:shooter.y+d.y*30,z:shooter.z+d.z*30};
+        if(!this.freeFlight)shooter.torpedoes--;
+        const r=distance(shooter,target)||1,d={x:(target.x-shooter.x)/r,y:(target.y-shooter.y)/r,z:(target.z-shooter.z)/r},pos={x:shooter.x+d.x*30,y:shooter.y+d.y*30,z:shooter.z+d.z*30};
         const targetSystem=order?order.target:shooter===this.player?this.target:null,contact=this.resolveWeaponHit?.(shooter,target,targetSystem,'torpedo');
         const aim=this.torpedoAim(pos,target,contact?.worldPoint||target);
         this.projectiles.push({id:this.time+'-'+shooter.name,from:shooter.name,target:target.name,pos,life:0,maxLife:8,strength,targetSystem,order,heading:bearing(pos,aim),pitch:elevation(pos,aim)});
@@ -1586,16 +1609,16 @@
       }return true;
     }
     damageStation(source,amount,weapon,hit=null,pos=null){
-      const station=this.station;if(this.freeFlight||this.result||station.destroyed)return;
+      const station=this.station;if(this.result||station.destroyed||this.freeFlight&&source!==this.player)return;
       const hullDamage=Math.min(station.hull,Math.max(0,amount)*.3);station.hull=clamp(station.hull-hullDamage);station.lastHit=this.time;
       pos=hit?.worldPoint||pos||this.stationTrace(source,station)?.pos||{x:station.x,y:station.y,z:station.z};
       station.damage.push({id:station.damage.length,weapon,hit,pos:{...pos},at:this.time});
       this.events.push({type:'station-impact',ship:'K7',from:source.name,weapon,hullDamage,hull:station.hull,hit,pos:{...pos}});
-      if(station.hull<=0){station.destroyed=true;this.events.push({type:'station-destroyed',ship:'K7',pos:{x:station.x,y:station.y,z:station.z}});this.message('TACTICAL','K7 has been destroyed. The battle continues.');this.enemyCombatTarget();}
+      if(station.hull<=0){station.destroyed=true;this.events.push({type:'station-destroyed',ship:'K7',pos:{x:station.x,y:station.y,z:station.z}});this.message('TACTICAL',this.freeFlight?'K-7 has been destroyed.':'K7 has been destroyed. The battle continues.');if(!this.freeFlight)this.enemyCombatTarget();}
     }
     damage(target,source,amount,weapon,aim,hit=null){
       if(target===this.station){this.damageStation(source,amount,weapon,hit);return;}
-      if(this.freeFlight||this.result)return;
+      if(this.result||this.freeFlight&&(source!==this.player||target!==this.enemy||target.hull<=0))return;
       const damageRoll=amount>0&&Object.hasOwn(weaponSpecs,weapon)?1+(this.random()*2-1)*COMBAT_VARIATION.damage:1;
       amount*=damageRoll;
       if(source===this.enemy)amount*=this.difficultyProfile.enemyDamage;
@@ -1633,7 +1656,7 @@
         target.reactor=clamp(target.reactor-systemDamage*.12,12,100);
       }
       let failure=null;
-      if(hullDamage>0&&target.hull>0&&target.shields[arc]===0&&this.time>=(target.nextSystemFailure??0)&&this.random()<COMBAT_VARIATION.failureChance){
+      if(!this.freeFlight&&hullDamage>0&&target.hull>0&&target.shields[arc]===0&&this.time>=(target.nextSystemFailure??0)&&this.random()<COMBAT_VARIATION.failureChance){
         const candidates=systems.filter(key=>key!=='shields'&&target.integrity[key]>12&&this.output(target,key)>3.5);
         if(candidates.length){
           failure=candidates.includes(system)?system:candidates[Math.floor(this.random()*candidates.length)];
@@ -1644,7 +1667,7 @@
         }
       }
       let scorePoints=0;
-      if(source===this.player){this.hits++;scorePoints=this.scoreHit(shield-target.shields[arc],Math.min(hullDamage,hullBefore),weapon);}
+      if(source===this.player&&!this.freeFlight){this.hits++;scorePoints=this.scoreHit(shield-target.shields[arc],Math.min(hullDamage,hullBefore),weapon);}
       else if(target===this.player){this.battleStats.chain=0;this.battleStats.lastScoredAt=-Infinity;}
       this.events.push({type:'impact',ship:target.name,arc,hullDamage,amount,weapon,system,hit,damageRoll,failure,scorePoints,chain:this.activeChain,combo,shieldBroken:shield>0&&target.shields[arc]===0,shieldDepleted:target.shields[arc]===0});
       if(hullDamage>0&&['port','starboard'].includes(hit?.pylonSide)&&!target.detachedNacelles?.[hit.pylonSide]){
@@ -1668,7 +1691,11 @@
       }
       if(disrupted&&target.hull>0)this.events.push({type:'shield-disrupted',ship:target.name,from:source.name,arc,until:target.phaserCombo.until,duration:COMBO.window});
       if(target===this.player||hullDamage>0||target.shields[arc]===0)this.message(target===this.player?'DAMAGE':'TACTICAL',`${target.name}: ${arc} shield ${Math.round(target.shields[arc])}%${hullDamage>0?`; hull hit${system?' / '+system+' damaged':''}`:'.'}`);
-      if(target.hull<=0&&!this.result){this.result=target===this.enemy?'victory':'defeat';this.running=false;this.completeBattleScore();this.events.push({type:'destroyed',ship:target.name});this.message('COMMAND',target===this.enemy?'Yorktown neutralized. Stand down from red alert.':'Enterprise lost. Command signal terminated.');this.captureReplay(true);}
+      if(this.freeFlight&&target.hull<=0){
+        this.events.push({type:'destroyed',ship:target.name});
+        this.message('TACTICAL','Yorktown has been destroyed.');
+      }
+      if(!this.freeFlight&&target.hull<=0&&!this.result){this.result=target===this.enemy?'victory':'defeat';this.running=false;this.completeBattleScore();this.events.push({type:'destroyed',ship:target.name});this.message('COMMAND',target===this.enemy?'Yorktown neutralized. Stand down from red alert.':'Enterprise lost. Command signal terminated.');this.captureReplay(true);}
     }
     scan(){if(!this.running||!this.maneuvering||this.result||this.player.cooldown.scan>0||this.output(this.player,'sensors')<3.5||this.player.capacitor<12||this.player.energyReserve<2)return false;this.drawEnergy(this.player,2);this.player.capacitor-=12;this.player.cooldown.scan=14;this.scanUntil=this.time+8;this.message('SCIENCE','Active sweep. Target subsystem telemetry resolved for eight seconds.');this.events.push({type:'scan'});return true;}
     get warpUsed(){return this.warpCharges<=0;}
@@ -1821,9 +1848,10 @@
       if((this.turnBased||attackingK7)&&!coasting){
         const mode=attackingK7&&!this.enemyRetreating?'station':enemyBreakout?'breakaway':enemyReacquiring?'attack':enemyReturning?'position':this.enemyRetreating?'escape':repairPursuit&&!enemyPositioning&&!enemyAvoiding?'pursuit':this.turn.phase==='disengage'||!enemyOrder?'pursuit':enemyPositioning||enemyAvoiding?'position':'attack';
         this.adjustFlightSpeed(e,enemyTarget,aim,{mode,order:enemyOrder,avoiding:enemyAvoiding,turnRate:rate},dt);
-      }else if(!this.turnBased)this.easeFlightSpeed(e,this.freeFlight?Math.max(MIN_IMPULSE_SPEED,55*this.nacelleSpeedFactor(e)):Math.max(MIN_IMPULSE_SPEED,(this.enemyRetreating?110:range>700?70:range<240?20:43)*this.flightMobility(e,.1,1.5)*IMPULSE_SPEED_MULTIPLIER),dt);
+      }else if(!this.turnBased&&e.hull>0)this.easeFlightSpeed(e,this.freeFlight?Math.max(MIN_IMPULSE_SPEED,55*this.nacelleSpeedFactor(e)):Math.max(MIN_IMPULSE_SPEED,(this.enemyRetreating?110:range>700?70:range<240?20:43)*this.flightMobility(e,.1,1.5)*IMPULSE_SPEED_MULTIPLIER),dt);
       if(p.fullStop){p.speed=0;p.throttle=0;p.flightAcceleration=0;}
       for(const s of [p,e]){
+        if(this.freeFlight&&s.hull<=0)continue;
         const previous={x:s.x,y:s.y,z:s.z};
         if(this.freeFlight&&s===e)this.flyYorktownOrbit(dt);
         else{const v=this.moveFlightVelocity(s,dt);s.x+=v.x*dt;s.y+=(v.y+(s===p&&this.turnBased&&!this.freeFlight&&!p.fullStop&&!p.coastingTurn?p.verticalThrust||0:0))*dt;s.z+=v.z*dt;this.moveAroundStation(s,previous);this.moveAroundPlanet(s,previous);}
@@ -1839,8 +1867,8 @@
       // Yorktown tracks through a low-visibility region, but needs a closer fire solution.
       this.aiShot-=dt;this.aiTorp-=dt;
       const enemyFiringRange=distance(e,enemyTarget);
-      if(!this.turnBased&&this.aiShot<=0&&enemyFiringRange<(this.environment==='nebula'&&!attackingK7?1250:1500)&&this.fire('phaser',e,enemyTarget))this.aiShot=4.2;
-      if(!this.turnBased&&this.aiTorp<=0&&enemyFiringRange<1800&&this.fire('torpedo',e,enemyTarget))this.aiTorp=11;
+      if(!this.freeFlight&&!this.turnBased&&this.aiShot<=0&&enemyFiringRange<(this.environment==='nebula'&&!attackingK7?1250:1500)&&this.fire('phaser',e,enemyTarget))this.aiShot=4.2;
+      if(!this.freeFlight&&!this.turnBased&&this.aiTorp<=0&&enemyFiringRange<1800&&this.fire('torpedo',e,enemyTarget))this.aiTorp=11;
       for(const t of [...this.projectiles]){
         t.life+=dt;const target=t.target==='K7'?this.station:t.target===p.name?p:e;
         const d=direction(t),step=400*dt;

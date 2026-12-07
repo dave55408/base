@@ -37840,8 +37840,10 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   var lastHUD = 0;
   var destinationIndex = 1;
   var observedLandings = 0;
+  var DELIVERY_RECEIPT_DELAY = 2500;
   var deliveryRun = null;
   var sceneryBeforeMission = null;
+  var deliveryReceiptTimer;
   var deliveryMenu = createDeliveryMenu({ onStart: startDelivery, onHome: openStartScreen });
   var flightHelp = $("flight-help");
   var flightTipText = $("flight-tip-text");
@@ -37976,6 +37978,8 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     $("start").blur();
   }
   function resetFlight(mission, playing = true) {
+    clearTimeout(deliveryReceiptTimer);
+    deliveryReceiptTimer = void 0;
     if (crashSound) {
       crashSound.pause();
       crashSound.currentTime = 0;
@@ -38052,7 +38056,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     for (const [id, bay] of world.deliveryParking) bay.visible = deliveryRun?.mission.id === id && deliveryRun.landed && cleanViewFraming === null;
   }
   function pause() {
-    if (model.state.mode !== "playing") return;
+    if (model.state.mode !== "playing" || deliveryReceiptTimer !== void 0) return;
     model.state.paused = !model.state.paused;
     clearFlightKeys();
     if (model.state.paused) setDialog("paused");
@@ -38116,7 +38120,9 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   }
   $("start").onclick = startFlight;
   $("games").onclick = deliveryMenu.showMenu;
-  $("games-from-flight").onclick = deliveryMenu.showMenu;
+  $("games-from-flight").onclick = () => {
+    if (deliveryReceiptTimer === void 0) deliveryMenu.showMenu();
+  };
   $("restart").onclick = restart;
   $("pause").onclick = pause;
   $("camera").onclick = toggleCamera;
@@ -38192,6 +38198,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       return;
     }
     if (model.state.mode === "playing" && model.state.paused) {
+      if (deliveryReceiptTimer !== void 0 && event.shiftKey && flightKey(event) === "r") return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (!event.repeat) {
@@ -38926,7 +38933,7 @@ ${SIDE_WINDOW_SHADER}  return false;
       else if (!s.onGround && range >= 1800) tip = (deliveryRun.mission.hangar ? "Passenger flight to " : "Delivery to ") + destination.name + ". Follow the destination marker on the valley chart.";
       if (deliveryRun.landed) $("home-distance").textContent = Math.round(Math.hypot(s.x - deliveryRun.mission.bay.x, s.z - deliveryRun.mission.bay.z)) + (deliveryRun.mission.hangar ? " M TO HANGAR 02" : " M TO HANDOFF");
     }
-    const instruction = s.paused ? "Flight paused. Press any key or click to continue." : tip;
+    const instruction = s.paused && deliveryReceiptTimer === void 0 ? "Flight paused. Press any key or click to continue." : tip;
     if (instruction !== displayedTip) {
       displayedTip = instruction;
       const end = instruction.lastIndexOf(" ") + 1;
@@ -38957,7 +38964,11 @@ ${SIDE_WINDOW_SHADER}  return false;
       if (deliveryResult) {
         s.paused = true;
         clearFlightKeys();
-        deliveryMenu.showReceipt(deliveryRun.mission, deliveryResult);
+        const mission = deliveryRun.mission;
+        deliveryReceiptTimer = setTimeout(() => {
+          deliveryReceiptTimer = void 0;
+          deliveryMenu.showReceipt(mission, deliveryResult);
+        }, DELIVERY_RECEIPT_DELAY);
       }
       if (s.mode === "playing" && !s.paused) {
         if (!s.onGround) for (const b of world.obstacles) {
