@@ -105,7 +105,7 @@ test('badly damaged Yorktown breaks off, flees in 3D, and respects engine damage
   s.reset();assert.equal(s.enemyRetreating,false);assert.equal(s.enemy.power.engines,24);
 });
 
-test('emergency warp has five 30 km charges per engagement and reset restores them',()=>{
+test('emergency warp has seven 30 km charges per engagement and reset restores them',()=>{
   for(const [heading,pitch] of [[0,0],[90,30],[350,-45]]){
     const s=new B.Simulation(97,{turnBased:false});assert.equal(s.warp(),false);assert.equal(s.warpUsed,false);
     s.running=true;Object.assign(s.player,{heading,pitch,throttle:40,speed:35});
@@ -114,14 +114,14 @@ test('emergency warp has five 30 km charges per engagement and reset restores th
     for(const axis of ['x','y','z'])assert.ok(Math.abs(s.player[axis]-from[axis]-d[axis]*3000)<1e-8);
     assert.equal(s.player.heading,heading);assert.equal(s.player.pitch,pitch);assert.equal(s.player.speed,35);assert.equal(s.player.throttle,40);
     assert.deepEqual({x:s.enemy.x,y:s.enemy.y,z:s.enemy.z},enemy);
-    assert.equal(s.warpCharges,4);assert.equal(s.warpUsed,false);
-    for(let remaining=3;remaining>=0;remaining--){
+    assert.equal(s.warpCharges,6);assert.equal(s.warpUsed,false);
+    for(let remaining=5;remaining>=0;remaining--){
       const previous={...s.player};assert.equal(s.warp(),true);assert.equal(s.warpCharges,remaining);
       assert.ok(Math.abs(B.distance(previous,s.player)-3000)<1e-8);
     }
-    assert.equal(s.warpUsed,true);assert.equal(s.events.filter(event=>event.type==='warp').length,5);
+    assert.equal(s.warpUsed,true);assert.equal(s.events.filter(event=>event.type==='warp').length,7);
     const destination={x:s.player.x,y:s.player.y,z:s.player.z};assert.equal(s.warp(),false);assert.deepEqual({x:s.player.x,y:s.player.y,z:s.player.z},destination);
-    s.reset();assert.equal(s.warpUsed,false);assert.equal(s.warpCharges,5);s.running=true;s.result='victory';assert.equal(s.warp(),false);assert.equal(s.warpCharges,5);
+    s.reset();assert.equal(s.warpUsed,false);assert.equal(s.warpCharges,7);s.running=true;s.result='victory';assert.equal(s.warp(),false);assert.equal(s.warpCharges,7);
   }
 });
 

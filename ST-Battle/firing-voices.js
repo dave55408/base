@@ -25,7 +25,8 @@ window.BattleFiringVoices=class{
     const audio=new window.Audio(clip);
     pending={type,order,context,audio,ready:false};
     if(waitForVoice)this.pending=pending;else this.counts[type]++;
-    audio.volume=.85*(window.BattleCrewVoiceGain??1);
+    const level=.85*(window.BattleCrewVoiceGain??1);
+    if(window.BattleAudioMix)window.BattleAudioMix.setMediaVolume(audio,level);else audio.volume=level;
     const start=done=>{
       if(waitForVoice&&this.pending!==pending){done();return;}
       if(execute){
@@ -36,7 +37,8 @@ window.BattleFiringVoices=class{
         this.counts[type]++;
       }
       this.active=audio;
-      audio.volume=.85*(window.BattleCrewVoiceGain??1);
+      const level=.85*(window.BattleCrewVoiceGain??1);
+      if(window.BattleAudioMix)window.BattleAudioMix.setMediaVolume(audio,level);else audio.volume=level;
       let finished=false;
       const complete=()=>{if(finished)return;finished=true;pending.ready=true;if(this.active===audio)this.active=null;audio.onended=audio.onerror=null;done();};
       audio.onended=audio.onerror=complete;

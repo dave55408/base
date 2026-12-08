@@ -58,8 +58,7 @@ test('number keys activate the lower-left toolbar in displayed order and respect
   h.elements['spatial-guides'].onclick=()=>grid++;
   h.elements['replay-last-pass'].onclick=()=>replay++;
   h.handlers.keydown(h.key('5'));h.handlers.keydown(h.key('6'));assert.equal(panels,1);assert.equal(grid,1);
-  h.elements['replay-last-pass'].disabled=true;h.handlers.keydown(h.key('7'));assert.equal(replay,0);
-  h.elements['replay-last-pass'].disabled=false;h.handlers.keydown(h.key('7'));assert.equal(replay,1);
+  h.elements['replay-last-pass'].disabled=false;h.handlers.keydown(h.key('7'));assert.equal(replay,0);
   for(const event of [{...h.key('1'),target:{tagName:'INPUT'}},{...h.key('1'),ctrlKey:true},{...h.key('1'),repeat:true}]){h.handlers.keydown(event);assert.equal(h.scene.mode,'cinematic');}
 });
 
@@ -82,6 +81,23 @@ function renderedHarness(players,options={}){
   class Audio{constructor(url){this.url=url;}load(){}play(){this.url??=this.src;if(!this.started){this.started=true;if(this.url==='assets/IntroMusic.mp3')options.introMusicPlayers?.push(this);else players.push(this);}return Promise.resolve();}pause(){this.paused=true;}}
   return interfaceHarness({...options,voiceClips:manifest.window.BattleVoiceClips,window:{...options.window,Audio,speechSynthesis:{speak(){assert.fail('must not synthesize');}}}});
 }
+
+test('master volume updates playing narration and music and remembers the slider setting',()=>{
+  const players=[],introMusicPlayers=[],settings=new Map([['st-battle-audio-volume','0.5']]);
+  const localStorage={getItem:key=>settings.get(key),setItem:(key,value)=>settings.set(key,value)};
+  const {elements}=renderedHarness(players,{narration:true,introMusicPlayers,window:{localStorage}});
+  const slider=elements['audio-volume'];
+  assert.equal(slider.value,'50');
+  assert.equal(players[0].volume,.85*.5);
+  assert.equal(introMusicPlayers[0].volume,.60*.5);
+  slider.value='25';
+  slider.handlers.input();
+  assert.equal(players[0].volume,.85*.25);
+  assert.equal(introMusicPlayers[0].volume,.60*.25);
+  assert.equal(slider.getAttribute('aria-valuetext'),'25%');
+  assert.equal(settings.get('st-battle-audio-volume'),'0.25');
+  assert.equal(elements.audio.getAttribute('aria-pressed'),'true');
+});
 
 test('Yorktown personality dropdown shows the rolled personality and allows manual selection',()=>{
   const h=interfaceHarness({turnBased:true}),e=h.elements,s=h.sim;
@@ -815,25 +831,43 @@ test('the game randomizes both starting locations again for a new engagement',()
   assert.equal(e['plan-wizard'].open,true);assert(sim.range>3900);
 });
 
-test('director keys select Camera A and Enterprise chase and numpad zoom takes precedence over toolbar shortcuts',()=>{
-  const h=interfaceHarness(),takes=[],zooms=[];h.scene.mode='cinematic';h.scene.takeCinemaCamera=index=>takes.push(index);h.scene.adjustCinemaZoom=direction=>zooms.push(direction);
+test('director keys select the live feeds while numpad shortcuts still zoom',()=>{
+  const h=interfaceHarness(),takes=[],zooms=[];h.scene.mode='cinematic';h.scene.takeCinemaCamera=(index,{bridge})=>takes.push([index,bridge]);h.scene.adjustCinemaZoom=direction=>zooms.push(direction);
   let replay=0;h.elements['replay-last-pass'].disabled=false;h.elements['replay-last-pass'].onclick=()=>replay++;
-  for(const key of ['9','0','-','='])h.handlers.keydown(h.key(key));assert.deepEqual(takes,[0,4,1,2]);
+  const expected=[[0,false],[1,false],[2,false],[6,false],[1,true]];
+  for(const key of ['8','9','0','-','=','7'])h.handlers.keydown(h.key(key));assert.deepEqual(takes,expected);
   h.handlers.keydown({...h.key('7'),code:'Numpad7',location:3});h.handlers.keydown({...h.key('8'),code:'Numpad8',location:3});
   h.handlers.keydown({...h.key('Home'),code:'Numpad7',location:3});assert.deepEqual(zooms,[-1,1,-1],'physical numpad keys work with Num Lock off too');assert.equal(replay,0);
   for(const event of [{...h.key('0'),repeat:true},{...h.key('-'),ctrlKey:true},{...h.key('='),target:{tagName:'INPUT',type:'text'}},{...h.key('7'),code:'Numpad7',target:{tagName:'DIV',isContentEditable:true}}])h.handlers.keydown(event);
-  assert.deepEqual(takes,[0,4,1,2]);assert.deepEqual(zooms,[-1,1,-1]);
+  assert.deepEqual(takes,expected);assert.deepEqual(zooms,[-1,1,-1]);
   h.elements['plan-wizard'].open=true;h.handlers.keydown({...h.key('8'),code:'Numpad8'});h.elements['plan-wizard'].open=false;
-  h.scene.mode='chase';h.handlers.keydown(h.key('0'));assert.deepEqual(takes,[0,4,1,2]);assert.deepEqual(zooms,[-1,1,-1]);
+  h.scene.mode='chase';h.handlers.keydown(h.key('0'));assert.deepEqual(takes,expected);assert.deepEqual(zooms,[-1,1,-1]);
 });
 
 test('director shortcuts work while the show-camera-shuttles checkbox retains focus',()=>{
   const h=interfaceHarness(),takes=[],zooms=[];h.scene.mode='cinematic';h.scene.showCinemaCameraShuttles=true;
   h.scene.takeCinemaCamera=index=>takes.push(index);h.scene.adjustCinemaZoom=direction=>zooms.push(direction);
   const target={tagName:'INPUT',type:'checkbox',id:'show-camera-shuttles'};
-  for(const key of ['9','0','-','='])h.handlers.keydown({...h.key(key),target});
+  for(const key of ['8','9','0','-','='])h.handlers.keydown({...h.key(key),target});
   h.handlers.keydown({...h.key('7'),code:'Numpad7',target});h.handlers.keydown({...h.key('8'),code:'Numpad8',target});
-  assert.deepEqual(takes,[0,4,1,2]);assert.deepEqual(zooms,[-1,1]);assert.equal(h.scene.showCinemaCameraShuttles,true);
+  assert.deepEqual(takes,[0,1,2,6,1]);assert.deepEqual(zooms,[-1,1]);assert.equal(h.scene.showCinemaCameraShuttles,true);
+});
+
+test('Cinema Camera Operator can take Fly-by and shows when it is live',()=>{
+  const {scene,elements:e,step}=interfaceHarness({turnBased:true});
+  e['quick-battle'].onclick();
+  scene.setCamera('cinematic');
+  scene.cinemaDirector={active:0,manual:null};
+  scene.takeCinemaCamera=(index,{bridge})=>{scene.cinemaDirector={active:index,manual:index,bridge};};
+  step(120);
+  const flyBy=e['camera-operator-take-d'];
+  assert.equal(e['cinema-camera-controls'].hidden,false);
+  assert.equal(flyBy.getAttribute('aria-pressed'),'false');
+  flyBy.click();
+  step(240);
+  assert.equal(scene.cinemaDirector.active,6);
+  assert.equal(flyBy.getAttribute('aria-pressed'),'true');
+  assert.equal(e['cinema-take-d'].getAttribute('aria-pressed'),'true');
 });
 
 test('Cinema personality sliders select independent manual overrides and Auto resumes at the chosen value',()=>{
@@ -856,16 +890,25 @@ test('Cinema tactical inset appears after Quick Battle without closing the welco
   h.scene.setCamera('chase');h.step(360);assert.equal(e['cinema-tactical'].hidden,true);
 });
 
-test('Cinema exposes independent A B C capacities and speed readouts with the fixed starship ceiling',()=>{
+test('Cinema exposes independent shuttle capacities and speed readouts with the fixed starship ceiling',()=>{
   const h=interfaceHarness({turnBased:true}),e=h.elements,s=h.scene;
   e['quick-battle'].onclick();s.setCamera('cinematic');h.step(120);
   assert.equal(e['camera-shuttle-speed-b'].value,'75');assert.equal(e['camera-shuttle-speed-c'].value,'75');assert.equal(e['camera-personality-b-value'].textContent,'100%');assert.equal(e['camera-personality-c-value'].textContent,'100%');
   e['camera-shuttle-speed-b'].handlers.input({target:{value:'25'}});e['camera-shuttle-speed-c'].handlers.input({target:{value:'100'}});
-  assert.deepEqual(Array.from(s.cinemaSpeedPercents),[200,25,100]);
+  e['camera-shuttle-speed-d'].handlers.input({target:{value:'40'}});
+  assert.deepEqual(Array.from(s.cinemaSpeedPercents),[200,25,100,40]);
   s.cinemaTracking={velocity:{length:()=>10}};s.cinemaSecondTracking={velocity:{length:()=>50}};s.cinemaThirdTracking={velocity:{length:()=>120},reversing:true};h.step(240);
+  s.cinemaLiveFeeds={6:{velocity:{length:()=>90}}};
   assert.equal(e['camera-shuttle-speed-b-current'].textContent,'500 M/S');assert.equal(e['camera-shuttle-speed-c-current'].textContent,'1200 M/S ASTERN');
   h.sim.player.integrity.engines=h.sim.enemy.integrity.engines=0;h.step(300);
   assert.equal(e['camera-shuttle-speed-b-limit'].textContent,'25% / LIMIT 750 M/S');assert.equal(e['camera-shuttle-speed-c-limit'].textContent,'100% / LIMIT 3000 M/S');
+  assert.equal(e['camera-shuttle-speed-d-current'].textContent,'900 M/S');
+  assert.equal(e['camera-shuttle-speed-d-limit'].textContent,'40% / LIMIT 1200 M/S');
+  e['camera-personality-d'].handlers.input({target:{value:'20'}});
+  assert.equal(s.cinemaPersonalities[3].value,.2);
+  assert.equal(e['camera-personality-d-mode'].textContent,'MANUAL');
+  e['camera-personality-d-auto'].click();
+  assert.equal(e['camera-personality-d-mode'].textContent,'AUTO');
 });
 
 test('Cinema panel headers collapse independently and suppress fullscreen double-clicks',()=>{
@@ -1304,11 +1347,11 @@ test('Enterprise critical hull shows a red alert below 25 percent and clears for
 test('warp button spends its charge, reports out of range, and resets for a rematch',()=>{
   const h=interfaceHarness(),{sim,elements}=h;assert.equal(elements.warp.disabled,true);
   elements.start.onclick();assert.equal(elements.warp.disabled,false);
-  sim.player.heading=180;elements.warp.onclick();assert.equal(sim.warpCharges,4);assert.equal(elements.warp.disabled,false);assert.equal(elements.warp.textContent,'WARP 30 KM / 4 CHARGES');assert.equal(elements['attack-turn'].textContent,'YORKTOWN OUT OF RANGE');
-  for(let remaining=3;remaining>=0;remaining--){elements.warp.onclick();assert.equal(sim.warpCharges,remaining);if(remaining===1)assert.equal(elements.warp.textContent,'WARP 30 KM / 1 CHARGE');}
+  sim.player.heading=180;elements.warp.onclick();assert.equal(sim.warpCharges,6);assert.equal(elements.warp.disabled,false);assert.equal(elements.warp.textContent,'WARP 30 KM / 6 CHARGES');assert.equal(elements['attack-turn'].textContent,'YORKTOWN OUT OF RANGE');
+  for(let remaining=5;remaining>=0;remaining--){elements.warp.onclick();assert.equal(sim.warpCharges,remaining);if(remaining===1)assert.equal(elements.warp.textContent,'WARP 30 KM / 1 CHARGE');}
   assert.equal(elements.warp.disabled,true);assert.equal(elements.warp.textContent,'WARP CHARGES SPENT');
   const z=sim.player.z;elements.warp.onclick();assert.equal(sim.player.z,z);
-  elements.rematch.onclick();assert.equal(sim.warpUsed,false);assert.equal(sim.warpCharges,5);assert.equal(elements.warp.disabled,false);assert.equal(elements.warp.textContent,'WARP 30 KM / 5 CHARGES');
+  elements.rematch.onclick();assert.equal(sim.warpUsed,false);assert.equal(sim.warpCharges,7);assert.equal(elements.warp.disabled,false);assert.equal(elements.warp.textContent,'WARP 30 KM / 7 CHARGES');
 });
 
 test('range bar shrinks with separation and shares target colors',()=>{

@@ -1,5 +1,7 @@
 /* Declan's welcome narration and the recorded opening/closing alternatives. */
 (()=>{
+  const setVolume=(audio,level)=>window.BattleAudioMix?window.BattleAudioMix.setMediaVolume(audio,level):(audio.volume=level);
+  const getVolume=audio=>window.BattleAudioMix?.getMediaVolume(audio)??audio.volume;
   const welcome={text:"Captain Declan, commanding Enterprise. Yorktown's captain has gone rogue and is hunting us near K7. We must disable her. All hands—battle stations!",clip:'assets/Welcome introduction_short_Declan.mp3'};
   const openings=[
     {text:"Yorktown's closing. Shields up. Helm, take us in...",clip:"assets/Yorktown's closing. Shields up. Helm, take us in_Declan.mp3"}
@@ -29,7 +31,7 @@
       if(!musicEnabled||!visible&&!continueWhenHidden){this.stopWelcome();return;}
       if(this.welcomeFade){
         const gain=Math.max(0,1-(this.now()-this.welcomeFade.started)/600);
-        for(const {audio,volume} of this.welcomeFade.tracks)audio.volume=volume*gain;
+        for(const {audio,volume} of this.welcomeFade.tracks)setVolume(audio,volume*gain);
         if(gain===0)this.stopWelcome();
         return;
       }
@@ -42,7 +44,7 @@
       let audio;
       const failed=()=>{if(this.welcomeAudio===audio){this.welcomeAudio=null;audio.onended=audio.onerror=audio.ontimeupdate=null;audio.pause();this.stopIntroMusic();}};
       try{
-        audio=this.takeAudio(welcome.clip);this.welcomeAudio=audio;audio.volume=.85;
+        audio=this.takeAudio(welcome.clip);this.welcomeAudio=audio;setVolume(audio,.85);
         audio.ontimeupdate=()=>{this.syncIntroMusic();this.overlapColdOpen(audio);};
         audio.onended=()=>{if(this.welcomeAudio===audio){this.played=true;this.welcomeAudio=null;this.stopIntroMusic();this.startColdOpen();}};
         audio.onerror=failed;window.BattleReplayCapture?.trackMedia(audio);
@@ -54,7 +56,7 @@
     startIntroMusic(){
       if(!this.musicEnabled||this.introMusicAudio)return;
       const music=this.takeAudio('assets/IntroMusic.mp3');this.introMusicAudio=music;
-      music.preload='auto';music.volume=.60;music.loop=false;
+      music.preload='auto';setVolume(music,.60);music.loop=false;
       const finish=()=>{if(this.introMusicAudio===music){this.introMusicAudio=null;music.onended=music.onerror=null;music.pause();}};
       music.onended=music.onerror=finish;window.BattleReplayCapture?.trackMedia(music);
       // Start music and narration in the same interaction, without a timing offset.
@@ -67,7 +69,7 @@
       // Small clock differences are normal; repeated seeks interrupt streamed audio.
       if(!voice.paused&&!music.paused&&!voice.seeking&&!music.seeking&&Number.isFinite(voice.currentTime)&&Number.isFinite(music.currentTime)&&Math.abs(voice.currentTime-music.currentTime)>.5){try{music.currentTime=voice.currentTime;}catch{}}
       const remaining=voice.duration-voice.currentTime;
-      music.volume=.60*(Number.isFinite(remaining)?Math.min(1,Math.max(0,remaining)/1.25):1);
+      setVolume(music,.60*(Number.isFinite(remaining)?Math.min(1,Math.max(0,remaining)/1.25):1));
     }
     stopIntroMusic(){
       const music=this.introMusicAudio;this.introMusicAudio=null;
@@ -78,13 +80,13 @@
     }
     updateMusicFade(){
       if(this.welcomeFade)return;
-      if(this.musicAudio)this.musicAudio.volume=.70*Math.min(1,Math.max(0,this.musicAudio.currentTime||0)/2);
+      if(this.musicAudio)setVolume(this.musicAudio,.70*Math.min(1,Math.max(0,this.musicAudio.currentTime||0)/2));
     }
     startColdOpen(){
       if(this.welcomeFade||!this.welcomeVisible&&!this.continueWhenHidden||!this.musicEnabled||this.musicStarted||!window.Audio)return;
       this.musicStarted=true;
       const music=this.takeAudio('assets/ColdOpenHit.mp3');this.musicAudio=music;
-      music.volume=0;music.loop=false;music.ontimeupdate=()=>this.updateMusicFade();
+      setVolume(music,0);music.loop=false;music.ontimeupdate=()=>this.updateMusicFade();
       const finish=()=>{if(this.musicAudio===music){this.musicAudio=null;music.onended=music.onerror=music.ontimeupdate=null;music.pause();}};
       music.onended=music.onerror=finish;window.BattleReplayCapture?.trackMedia(music);
       try{Promise.resolve(music.play()).then(()=>{if(this.musicAudio!==music)music.pause();}).catch(finish);}catch{finish();}
@@ -92,7 +94,7 @@
     fadeWelcome(){
       if(this.welcomeFade)return;
       
-      const tracks=[this.welcomeAudio,this.introMusicAudio,this.musicAudio].filter(Boolean).map(audio=>({audio,volume:audio.volume}));
+      const tracks=[this.welcomeAudio,this.introMusicAudio,this.musicAudio].filter(Boolean).map(audio=>({audio,volume:getVolume(audio)}));
       if(tracks.length)this.welcomeFade={started:this.now(),tracks};
     }
     stopWelcome({music=true}={}){

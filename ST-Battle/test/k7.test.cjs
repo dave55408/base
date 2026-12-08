@@ -120,7 +120,26 @@ test('K7 procedural model has finite geometry, three pod towers and batched wind
     const parts=[windows,cap,tower];
     return {saucer,parts,relative:parts.map(part=>saucer.matrixWorld.clone().invert().multiply(part.matrixWorld)),intact:saucer.position.clone()};
   });
-  s.sim.station.destroyed=true;s.updateStationDamage();station.updateMatrixWorld(true);
+  const lights=[...station.userData.lights],color=originalMaterial.color.clone();
+  const windowLit=windowBatches[0].material,caps=assemblies.map(({parts})=>parts[1]);
+  const capColors=caps.map(cap=>cap.material.color.getHex());
+  assert.deepEqual(capColors,[0x326bb8,0xe9b94d,0xc8493f,0x3aab75]);
+  assert.equal(lights.length,5);assert(lights.every(light=>light.visible));
+  const update=time=>{s.sim.time=time;s.updateStationDamage();s.updateStationDetail();station.updateMatrixWorld(true);};
+  const [a,b]=assemblies.map(({saucer})=>saucer);
+  const separation=a.position.distanceTo(b.position),intactRotation=a.rotation.clone();
+  Object.assign(s.sim.station,{destroyed:true,lastHit:10});update(10);
+  assert(lights.every(light=>!light.visible));
+  assert(windowBatches.every(window=>window.visible&&window.material===station.userData.windowDark&&window.material.emissive.getHex()===0));
+  assert.deepEqual(caps.map(cap=>cap.material.color.getHex()),capColors,'the station keeps its cone colors after destruction');
+  assert.equal(a.position.distanceTo(b.position),separation,'the breakup starts from the intact pose');
+  update(12);const earlySeparation=a.position.distanceTo(b.position),earlyPosition=b.position.clone();
+  update(16);
+  assert(earlySeparation>separation&&a.position.distanceTo(b.position)>earlySeparation);
+  assert(!a.rotation.equals(intactRotation),'a fragment rotates as it drifts');
+  assert(originalMaterial.color.equals(color),'destroying the station preserves the hull color');
+  s.sim.replayShot=null;s.setCamera('chase');
+  assert(lights.every(light=>!light.visible),'camera cuts leave all lights off');
   for(const {saucer,parts,relative,intact} of assemblies){
     assert(saucer.position.distanceTo(intact)>0,'saucer moves with the breakup');
     for(const [i,part] of parts.entries()){
@@ -128,4 +147,24 @@ test('K7 procedural model has finite geometry, three pod towers and batched wind
       assert(wreckPose.elements.every((value,index)=>Math.abs(value-relative[i].elements[index])<1e-8),'windows, tower, and cap keep their poses relative to the saucer');
     }
   }
+  update(12);assert(b.position.equals(earlyPosition),'the same replay time reproduces the drift pose');
+  const wreckOrigin=s.sim.station.parts[0];
+  update(190);
+  assert(station.visible);assert.equal(body.material.opacity,1,'the wreck stays fully visible for three minutes');
+  update(192.5);
+  assert(station.visible);assert.equal(body.material.opacity,.5);assert(body.material.transparent);
+  assert(s.sim.stationTrace(wreckOrigin,wreckOrigin),'the wreck still blocks movement while fading');
+  s.setCamera('tactical');update(194);
+  const tacticalMaterial=body.material;
+  assert(Math.abs(tacticalMaterial.opacity-.2)<1e-8,'the tactical hull fades too');
+  update(195);
+  assert(!station.visible);assert.equal(s.sim.stationTrace(wreckOrigin,wreckOrigin),null);
+  update(191);
+  assert(station.visible);assert(Math.abs(tacticalMaterial.opacity-.8)<1e-8,'seeking back brings the wreck back');
+  s.setCamera('chase');
+  s.sim.station.destroyed=false;update(9);
+  assert(lights.every(light=>light.visible));assert.equal(a.position.distanceTo(b.position),separation);
+  assert(windowBatches.every(window=>window.visible&&window.material===windowLit),'rewinding restores the window lights');
+  assert.equal(body.material.opacity,1);assert.equal(body.material.transparent,false);assert(body.material.depthWrite);
+  assert.equal(tacticalMaterial.opacity,1);
 });

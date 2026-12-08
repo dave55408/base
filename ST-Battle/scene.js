@@ -1,13 +1,19 @@
 /* Lightweight Enterprise silhouette based on ST Command's third model.
    Shared proportions: .69 saucer radius, raised nacelles, swept pylons,
    tapered engineering hull. No ST Command runtime dependency. */
+const cinemaRigLabels=['8 / WIDE','9 / CHASE','0 / TARGET','- / FLY-BY'];
+const cinemaBridgeLabel='= / BRIDGE';
+const cinemaRigColors=[0xeab273,0x80dce8,0xe3a5ff,0xffa286];
+const cinemaRigFeeds=[0,1,2,6];
+
 window.BattleScene=class{
   constructor(host,sim){
     const T=this.T=window.AlpineThree;this.sim=sim;this.host=host;this.effects=[];this.projectiles=new Map();this.mode='chase';this.zoom=1;this.orbit={x:0,y:0};this.clock=0;this.shake=0;
     this.renderer=new T.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'});this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));this.renderer.outputColorSpace=T.SRGBColorSpace;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.3;host.append(this.renderer.domElement);
     this.scene=new T.Scene();this.scene.background=new T.Color(0x050914);this.camera=new T.PerspectiveCamera(46,1,.5,65000);
-    this.cinemaFlightMode='cautious';this.cinemaSpeedPercent=200;this.cinemaSpeedPercents=[200,75,75];this.cinemaAutoSpeed=false;
-    this.cinemaPersonalities=[0,1,1].map((value,index)=>({value,automatic:index!==0,phase:Math.acos(1-2*value),period:[280,340,310][index]}));
+    this.cinemaFlightMode='cautious';this.cinemaSpeedPercent=200;this.cinemaSpeedPercents=[200,75,75,75];this.cinemaAutoSpeed=false;
+    this.liveCinemaRig=true;
+    this.cinemaPersonalities=[0,1,1,1].map((value,index)=>({value,automatic:index!==0,phase:Math.acos(1-2*value),period:[280,340,310,330][index]}));
     this.scene.add(new T.HemisphereLight(0xa6cee8,0x1d1429,1.6));
     const sun=new T.DirectionalLight(0xe4f3ff,3.5);sun.position.set(-3000,4000,-800);this.scene.add(sun);
     const rim=new T.DirectionalLight(0x5597df,2.5);rim.position.set(1200,300,2000);this.scene.add(rim);
@@ -404,7 +410,10 @@ window.BattleScene=class{
     // Use Enterprise's painted plating; the station's separate grid lines stay untouched.
     const plating=this.texture(this.hullPanelCanvas(16,20));hull.map=dark.map=plating;
     const lit=new T.MeshBasicMaterial({color:0xb5efff});
-    const windowLit=new T.MeshBasicMaterial({color:0xb5efff,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+    const windowOffset={polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1};
+    const windowLit=new T.MeshBasicMaterial({color:0xb5efff,...windowOffset});
+    const windowDark=new T.MeshStandardMaterial({color:0x101b26,roughness:.58,metalness:.15,...windowOffset});
+    const lights=new Set(),windowBatches=new Set();
     const mesh=(geometry,material,x=0,y=0,z=0)=>{if(material.isMeshStandardMaterial&&!material.map)material.map=plating;const o=new T.Mesh(geometry,material);o.position.set(x,y,z);root.add(o);return o;};
     const cylinder=(x,y,z,r,h,material=hull)=>mesh(new T.CylinderGeometry(r,r,h,32),material,x,y,z);
     const link=(a,b,r=10)=>{const v=new T.Vector3(...b).sub(new T.Vector3(...a)),o=mesh(new T.CylinderGeometry(r,r,v.length(),20),hull,...a);o.position.addScaledVector(v,.5);o.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),v.normalize());return o;};
@@ -442,23 +451,24 @@ window.BattleScene=class{
       }
       windows.instanceMatrix.needsUpdate=true;
       const cap=mesh(new T.ConeGeometry(r*.23,h*.15,24),new T.MeshStandardMaterial({color,roughness:.4,metalness:.3}),0,h*.555,0);
-      o.add(windows,cap);
+      o.add(windows,cap);windowBatches.add(windows);
     };
     cylinder(0,0,0,38,42);cylinder(0,45,0,16,44);
     const centralSaucer=saucer(0,76,0,110);
     centralSaucer.add(cylinder(0,18,0,34,5));tower(centralSaucer,21,32,70,0x326bb8,10);
     link([0,171,0],[0,213,0],1.1);
     const beacon=mesh(new T.SphereGeometry(2.2,10,8),new T.MeshBasicMaterial({color:0xffe2a2}),0,214,0);
-    beacon.name='K7 navigation beacon';
+    beacon.name='K7 navigation beacon';lights.add(beacon);
     cylinder(0,-31,0,17,20);cylinder(0,-59,0,8,38);
-    lathe([[0,-24],[35,-24],[46,-17],[46,17],[35,24],[0,24]],0,-100,0);
+    const hangar=lathe([[0,-24],[35,-24],[46,-17],[46,17],[35,24],[0,24]],0,-100,0);
     // Wrap the hangar door, lintel and dividers around the lower drum.
     const hangarPanel=(width,height,radius,y,material,angle=0)=>{
       const arc=width/radius,o=mesh(new T.CylinderGeometry(radius,radius,height,Math.max(2,Math.ceil(arc*64)),1,true,angle-arc/2,arc),material,0,y,0);
-      o.name='K7 curved hangar '+(material===dark?'door':material===lit?'lintel':'divider');return o;
+      o.name='K7 curved hangar '+(material===dark?'door':material===lit?'lintel':'divider');
+      o.position.sub(hangar.position);hangar.add(o);return o;
     };
     hangarPanel(43,15,46.25,-101,dark);
-    hangarPanel(45,1.2,46.5,-93,lit);
+    lights.add(hangarPanel(45,1.2,46.5,-93,lit));
     for(const x of [-20,-10,0,10,20])hangarPanel(.7,13,46.5,-101,hull,x/46.25);
     // Small rear cargo pod, separate from the three radial habitats.
     const cargo=state.cargo;
@@ -488,10 +498,18 @@ window.BattleScene=class{
       const recessedOffset=.5*(lens.position.y*localRadial.y-2*Math.hypot(localRadial.x,localRadial.z)),inset=innerOffset-recessedOffset;
       lamp.scale.setScalar(.5);lamp.position.addScaledVector(radial,inset);lamp.position.y+=.32*inset;
       this.recessStationLight(podSaucer,lamp,lens);
-      root.add(lamp);runningLights.push(lens);
+      root.add(lamp);lights.add(lamp);runningLights.push(lens);
     });
     const model=new T.Group();model.add(...root.children);root.add(model);
     root.userData.model=model;root.userData.scars=[];root.userData.breakupParts=[...model.children];root.userData.damageCount=0;
+    root.userData.breakupMotion=root.userData.breakupParts.map((part,i)=>{
+      const position=part.position.clone(),rotation=part.rotation.clone(),velocity=position.clone();
+      if(velocity.lengthSq()<100)velocity.set(Math.sin(i*2.4),Math.cos(i),Math.cos(i*2.4));
+      velocity.setLength(5+(i%5)*1.25);
+      const spin=i%3===0?0:(i%2===0?-.025:.035);
+      return {part,position,rotation,velocity,spin};
+    });
+    root.userData.lights=lights;root.userData.windowBatches=windowBatches;root.userData.windowDark=windowDark;
     root.userData.beacon=beacon;root.userData.runningLights=runningLights;return root;
   }
   recessStationLight(saucer,lamp,lens){
@@ -536,21 +554,33 @@ window.BattleScene=class{
   }
   makePlanet(){
     const T=this.T,body=this.sim?.planet||Battle.PLANET,planet=new T.Group();planet.position.set(body.x,body.y,body.z);
-    const vertexShader='varying vec2 surfaceUv;varying vec3 worldNormal;varying vec3 viewNormal;varying vec3 viewDirection;void main(){surfaceUv=uv;worldNormal=normalize(mat3(modelMatrix)*normal);vec4 p=modelViewMatrix*vec4(position,1.);viewNormal=normalize(normalMatrix*normal);viewDirection=normalize(-p.xyz);gl_Position=projectionMatrix*p;}';
+    const hangar=Battle.PLANET_HANGAR;
+    const vertexShader='varying vec2 surfaceUv;varying vec3 worldNormal;varying vec3 worldOffset;void main(){surfaceUv=uv;worldNormal=normalize(mat3(modelMatrix)*normal);worldOffset=mat3(modelMatrix)*position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
     // Full longitude/latitude map: distinct terrain on every side, with no
     // black photo background or baked globe shading in the surface texture.
-    const surface=new T.ShaderMaterial({uniforms:{marsMap:{value:this.planetMap||null}},vertexShader,fragmentShader:`
-      uniform sampler2D marsMap;varying vec2 surfaceUv;varying vec3 worldNormal;varying vec3 viewNormal;varying vec3 viewDirection;
+    const surface=new T.ShaderMaterial({side:T.DoubleSide,uniforms:{marsMap:{value:this.planetMap||null},hangarOpening:{value:new T.Vector3(hangar.width/2,hangar.height/2,hangar.centerY)}},vertexShader,fragmentShader:`
+      uniform sampler2D marsMap;uniform vec3 hangarOpening;
+      varying vec2 surfaceUv;varying vec3 worldNormal;varying vec3 worldOffset;
       void main(){
+        vec2 portal=abs(vec2(worldOffset.x,worldOffset.y-hangarOpening.z))-hangarOpening.xy;
+        float frameEdge=max(portal.x,portal.y);
+        if(worldOffset.z<0.&&frameEdge<0.)discard;
         vec3 n=normalize(worldNormal);
         vec2 photoUv=vec2(fract(surfaceUv.x+.34),surfaceUv.y);
         vec3 color=texture2D(marsMap,photoUv).rgb;
         color=clamp((color-vec3(.18))*1.08+vec3(.18),vec3(.025),vec3(1.));
-        float daylight=.65+.35*smoothstep(-.12,.85,dot(n,normalize(vec3(-.3,.5,.81))));
+        float sunward=smoothstep(-.12,.85,dot(n,normalize(vec3(-.3,.5,.81))));
+        float daylight=gl_FrontFacing ? .65+.35*sunward : .085+.09*sunward;
+        if(worldOffset.z<0.&&frameEdge<8.){
+          color=vec3(.25,.29,.33);
+          if(portal.x>2.&&portal.x<5.&&portal.y<-5.)color=vec3(1.,.56,.19);
+          if(worldOffset.y>hangarOpening.z&&portal.y>2.&&portal.y<5.&&abs(worldOffset.x)<14.)color=vec3(.79,.90,1.);
+        }
         gl_FragColor=vec4(color*daylight*.98,1.);
         #include <colorspace_fragment>
       }`});
-    planet.add(new T.Mesh(new T.SphereGeometry(body.radius,96,64),surface));
+    this.planetSurface=new T.Mesh(new T.SphereGeometry(body.radius,96,64),surface);
+    planet.add(this.planetSurface);
     const atmosphereRadius=body.radius+Math.max(body.atmosphere,body.radius*.15);
     // Soft exterior-only glow: fragments over the planet surface are discarded.
     // The outer extent remains 15% of the planet radius.
@@ -571,7 +601,122 @@ window.BattleScene=class{
         gl_FragColor=vec4(color,overlap*fade);
         #include <colorspace_fragment>
       }`}));
-    planet.add(atmosphere);return planet;
+    planet.add(atmosphere);
+    const rings=this.planetRings=new T.Group();
+    rings.add(this.makePlanetRingDisk(body.radius));
+    rings.visible=false;
+    // Rotate the disk from the XY plane onto the planet's XZ equator.
+    rings.rotation.x=Math.PI/2;planet.add(rings);
+    planet.add(this.makePlanetHangar(body));
+    return planet;
+  }
+  makePlanetHangar(body){
+    const T=this.T,h=Battle.PLANET_HANGAR,hangar=this.planetHangar=new T.Group();
+    hangar.name='Mars hangar';hangar.position.set(0,h.centerY,-body.radius);
+    const steel=new T.MeshStandardMaterial({color:0x313f4c,roughness:.72,emissive:0x121b25,side:T.DoubleSide});
+    const deck=new T.MeshStandardMaterial({color:0x45535a,roughness:.8,emissive:0x152028,side:T.DoubleSide});
+    const amber=new T.MeshBasicMaterial({color:0xffb95a}),white=new T.MeshBasicMaterial({color:0xd1edff});
+    const box=(material,w,height,depth,x,y,z)=>{
+      const mesh=new T.Mesh(new T.BoxGeometry(w,height,depth),material);
+      mesh.position.set(x,y,z);hangar.add(mesh);
+    };
+    const w=h.width/2,height=h.height/2,corners=[[-w,-height],[w,-height],[w,height],[-w,height]];
+    const quad=(material,a,b,c,d)=>{
+      const geometry=new T.BufferGeometry();
+      geometry.setAttribute('position',new T.Float32BufferAttribute([...a,...b,...c,...a,...c,...d],3));
+      geometry.computeVertexNormals();hangar.add(new T.Mesh(geometry,material));
+    };
+    const front=corners.map(([x,y])=>[x,y,body.radius-Math.sqrt(body.radius**2-x**2-(y+h.centerY)**2)]);
+    const back=corners.map(([x,y])=>[x,y,h.depth]);
+    for(let edge=0;edge<4;edge++){
+      const next=(edge+1)%4;
+      quad(edge===0?deck:steel,front[edge],front[next],back[next],back[edge]);
+    }
+    for(const side of [-1,1]){
+      for(const z of [20,52,77]){
+        box(white,3,.8,18,side*(w-5),-height+.4,z);
+        box(white,10,1,22,side*(w-15),height-.5,z);
+      }
+      box(amber,1,h.height-26,3,side*(w-.5),0,h.depth-3);
+    }
+    return hangar;
+  }
+  makePlanetRingDisk(planetRadius){
+    const T=this.T,profileExtent=.60,opacity=.5;
+    const innerRadius=planetRadius*1.43,outerRadius=innerRadius+planetRadius*1.56*profileExtent;
+    const vertices=[],segments=256;
+    const point=(segment,radius)=>{
+      const angle=2*Math.PI*segment/segments;
+      return [Math.cos(angle)*radius,Math.sin(angle)*radius,0];
+    };
+    for(let i=0;i<segments;i++){
+      const a=point(i,innerRadius),b=point(i,outerRadius),c=point(i+1,outerRadius),d=point(i+1,innerRadius);
+      vertices.push(...a,...b,...c,...a,...c,...d);
+    }
+    const geometry=new T.BufferGeometry();
+    geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+
+    // The radial profile combines bright ice bands, dark divisions and finer strands.
+    const width=1024,profile=new Uint8Array(width*4);
+    const bandSpread=.035;
+    const bands=[[.035,1],[.139,.87],[.249,1],[.339,.40],[.418,.32],[.510,.33]];
+    const outerAccents=[[.380,.008,.78],[.465,.010,.83]];
+    const darkInnerBands=[.086,.192,.292];
+    for(let i=0;i<width;i++){
+      const radius=profileExtent*i/(width-1);
+      let density=bands.reduce((sum,[center,strength])=>{
+        const offset=(radius-center)/bandSpread;
+        return sum+strength*Math.exp(-offset*offset);
+      },0);
+      for(const [center,spread,strength] of outerAccents){
+        const offset=(radius-center)/spread;
+        density+=strength*Math.exp(-offset*offset);
+      }
+      const strands=.72+.12*Math.sin(radius*370)+.09*Math.sin(radius*887+1)+.07*Math.sin(radius*1997+2);
+      const fade=Math.min(1,radius/.012,(profileExtent-radius)/.035);
+      let dark=0;
+      for(const center of darkInnerBands){
+        const offset=(radius-center)/.014;
+        dark=Math.max(dark,Math.exp(-offset*offset));
+      }
+      profile[i*4]=Math.round(255*Math.min(1,density*strands*1.65)*fade);
+      profile[i*4+1]=Math.round(255*Math.min(1,density)*fade);
+      // Keep the dark bands independently opaque enough to show against the globe.
+      profile[i*4+2]=Math.round(255*dark*fade);
+      profile[i*4+3]=255;
+    }
+    // Mipmaps retain the luminous bands when the individual strands become subpixel.
+    const texture=new T.DataTexture(profile,width,1);
+    texture.minFilter=T.LinearMipmapLinearFilter;texture.magFilter=T.LinearFilter;
+    texture.generateMipmaps=true;texture.needsUpdate=true;
+    const material=new T.ShaderMaterial({transparent:true,opacity,depthWrite:false,side:T.DoubleSide,
+      uniforms:{profile:{value:texture},inner:{value:innerRadius/outerRadius},radius:{value:outerRadius},opacity:{value:opacity}},
+      vertexShader:`
+        uniform float radius;varying vec2 disk;varying vec2 viewOffset;
+        void main(){
+          disk=position.xy/radius;
+          viewOffset=(mat3(modelViewMatrix)*position).xy/radius;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        }`,
+      fragmentShader:`
+        uniform sampler2D profile;uniform float inner;uniform float opacity;
+        varying vec2 disk;varying vec2 viewOffset;
+        void main(){
+          float radial=(length(disk)-inner)/(1.-inner);
+          vec3 ice=texture2D(profile,vec2(radial,.5)).rgb;
+          float light=mix(.76,1.,smoothstep(-.65,.65,dot(viewOffset,vec2(.78,-.62))));
+          // Echo the planet's aqua in the inner bands and one thin outer band.
+          float outerAqua=(radial-.6333)/.025;
+          float aqua=max(1.-smoothstep(.24,.53,radial),.55*exp(-outerAqua*outerAqua));
+          vec3 blue=mix(vec3(.010,.095,.52),vec3(.075,.46,1.),ice.g);
+          blue=mix(blue,vec3(.045,.72,.65),.75*aqua*smoothstep(.22,.85,ice.g));
+          vec3 glint=mix(vec3(.50,.83,1.),vec3(.36,1.,.86),aqua);
+          vec3 color=mix(blue,glint,smoothstep(.78,1.,ice.g)*ice.r*light);
+          color=mix(color,vec3(.004,.025,.16),ice.b);
+          gl_FragColor=vec4(color,opacity*max(ice.r*light,ice.b*.80));
+          #include <colorspace_fragment>
+        }`});
+    return new T.Mesh(geometry,material);
   }
   makeSpace(){
     const T=this.T;let seed=811;const rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
@@ -786,6 +931,7 @@ window.BattleScene=class{
   updateStationDetail(){
     if(!this.station)return;
     const simplified=this.mode==='tactical'&&!this.sim?.replayShot;
+    const destroyed=!!this.sim?.station?.destroyed;
     if(this.stationDetail?.station!==this.station){
       const T=this.T,materials=new Map(),records=[];
       const plain=material=>{
@@ -793,21 +939,27 @@ window.BattleScene=class{
         return materials.get(material);
       };
       this.station.traverse(part=>{
-        const hide=part.isInstancedMesh||part.isLineSegments||/K7 curved hangar|underside running light|K7 navigation beacon/.test(part.name);
-        if(hide)records.push({part,hide:true,visible:part.visible});
+        const light=this.station.userData.lights.has(part);
+        const hide=light||part.isInstancedMesh||part.isLineSegments||part.name.startsWith('K7 curved hangar');
+        if(this.station.userData.windowBatches.has(part))records.push({part,window:true,material:part.material,visible:part.visible});
+        else if(hide)records.push({part,hide:true,light,visible:part.visible});
         else if(part.isMesh&&part.material)records.push({part,material:part.material,plain:Array.isArray(part.material)?part.material.map(plain):plain(part.material)});
       });
-      this.stationDetail={station:this.station,records,simplified:null};
+      this.stationDetail={station:this.station,records,simplified:null,destroyed:null};
     }
-    if(this.stationDetail.simplified===simplified)return;
+    if(this.stationDetail.simplified===simplified&&this.stationDetail.destroyed===destroyed)return;
     for(const record of this.stationDetail.records){
-      if(record.hide)record.part.visible=!simplified&&record.visible;
+      if(record.window){
+        record.part.visible=!simplified&&record.visible;
+        record.part.material=destroyed?this.station.userData.windowDark:record.material;
+      }else if(record.hide)record.part.visible=!simplified&&record.visible&&!(destroyed&&record.light);
       else record.part.material=simplified?record.plain:record.material;
     }
     this.stationDetail.simplified=simplified;
+    this.stationDetail.destroyed=destroyed;
   }
   trackFreeFlightCamera(position,target){
-    if(!this.sim.freeFlight||this.sim.replayShot||this.sim.result||this.mode==='cinematic'){this.freeFlightCamera=null;return false;}
+    if(!this.sim.freeFlight||this.sim.replayShot||this.sim.result||this.mode==='cinematic'||this.liveCinemaRig&&this.mode==='tactical'){this.freeFlightCamera=null;return false;}
     const p=this.sim.player,anchor=new this.T.Vector3(p.x,p.y,p.z);
     if(this.mode==='chase'||this.mode==='cinematic'){
       const T=this.T,yaw=-(p.heading||0)*Math.PI/180,pitch=(p.pitch||0)*Math.PI/180,up=new T.Vector3(0,1,0),right=new T.Vector3(1,0,0);
@@ -835,9 +987,9 @@ window.BattleScene=class{
   }
   frameEnterpriseLow(dt=0,snap=false){
     // Extra wheel zoom uses the lens once the camera reaches safe hull clearance.
-    if(this.sim.replayShot?.cinema||this.mode==='cinematic'&&!this.sim.replayShot&&!this.sim.result){
+    if(this.sim.replayShot?.cinema||this.mode==='cinematic'&&!this.sim.replayShot&&(!this.sim.result||this.liveVictoryCinema())){
       this.camera.zoom=this.sim.replayShot?.cinemaCloseup?1:(this.cinemaActiveTracking||this.cinemaTracking)?.lensZoom??1;this.camera.updateProjectionMatrix();
-      if(this.cinemaDirector?.active>=4&&!this.sim.replayShot?.cinemaCloseup){
+      if([4,5].includes(this.cinemaDirector?.active)&&!this.sim.replayShot?.cinemaCloseup){
         const anchor=this.ships.Enterprise.position.clone().project(this.camera);
         if(anchor.z>=-1&&anchor.z<=1){this.camera.projectionMatrix.elements[8]+=anchor.x;this.camera.projectionMatrix.elements[9]+=anchor.y+.32;this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();}
       }
@@ -1065,23 +1217,33 @@ window.BattleScene=class{
     const autoClear=this.renderer.autoClear;this.renderer.autoClear=false;
     try{this.renderer.render(this.cinemaFade.scene,this.cinemaFade.camera);}finally{this.renderer.autoClear=autoClear;}
   }
-  takeCinemaCamera(index=null,{override=false}={}){
-    if(this.mode!=='cinematic'||this.sim.replayShot||this.sim.result||index!==null&&![0,1,2,4].includes(index)&&!(override&&Number.isInteger(index)&&index>=0&&index<=5))return false;
+  cinemaRigLabel(){
+    if(this.liveCinemaRig&&!this.sim.replayShot){
+      if(this.cinemaDirector?.bridge&&this.mode==='cinematic')return cinemaBridgeLabel;
+      return cinemaRigLabels[cinemaRigFeeds.indexOf(this.cinemaDirector?.active??0)];
+    }
+  }
+  takeCinemaCamera(index=null,{override=false,bridge=false}={}){
+    if(this.liveCinemaRig&&index===4)index=1;
+    const allowed=this.liveCinemaRig?cinemaRigFeeds:override?[0,1,2,3,4,5]:[0,1,2,4];
+    if(this.mode!=='cinematic'||this.sim.replayShot||this.sim.result||index!==null&&!allowed.includes(index))return false;
     if(!this.cinemaDirector||!this.cinemaShuttlePoses?.[2])return false;
     const director=this.cinemaDirector;director.manual=index;director.manualOverride=index!==null&&override;director.held=0;
+    director.bridgeManual=index===1&&bridge;director.bridgeUntil=0;
     if(index===null){this.cinemaManualLenses=null;this.cinemaZoomFactors=null;this.cinemaDirectorPans=null;this.cinemaMarqueeFrames=null;}
     if(index!==null&&director.active!==index){director.active=index;director.cuts++;}
     return true;
   }
   adjustCinemaZoom(direction){
     if(this.mode!=='cinematic'||this.sim.replayShot||this.sim.result||!Number.isFinite(direction)||!direction)return false;
-    const index=this.cinemaDirector?.active,state=[this.cinemaTracking,this.cinemaSecondTracking,this.cinemaThirdTracking,this.cinemaPOV,this.cinemaChaseViews?.[4],this.cinemaChaseViews?.[5]][index];
-    if(!state)return false;this.cinemaZoomFactors??=Array(6).fill(1);
-    const previous=this.cinemaZoomFactors[index];let factor=Battle.clamp(previous*Math.exp(Battle.clamp(direction,-40,40)*.12),.25,Math.max(.25,previous*this.cinemaMaxZoom/Math.max(.01,state.lensZoom)));
+    const index=this.cinemaDirector?.active,state=this.cinemaLiveFeeds?.[index]??
+      [this.cinemaTracking,this.cinemaSecondTracking,this.cinemaThirdTracking,this.cinemaPOV,this.cinemaChaseViews?.[4],this.cinemaChaseViews?.[5]][index];
+    if(!state)return false;this.cinemaZoomFactors??=Array(7).fill(1);
+    const previous=this.cinemaZoomFactors[index]??1;let factor=Battle.clamp(previous*Math.exp(Battle.clamp(direction,-40,40)*.12),.25,Math.max(.25,previous*this.cinemaMaxZoom/Math.max(.01,state.lensZoom)));
     if(index===0&&state.safeLensZoom&&!this.cinemaMarqueeFrames?.[0])factor=Math.min(factor,Math.max(.25,previous*state.safeLensZoom/state.lensZoom));
     this.cinemaZoomFactors[index]=factor;state.lensZoom=Battle.clamp(state.lensZoom*factor/previous,.01,this.cinemaMaxZoom);state.lensVelocity=0;
     this.cinemaManualLenses??=[];this.cinemaManualLenses[index]=state.lensZoom;
-    this.cinemaDirector.manual=index;this.cinemaDirector.manualOverride=true;this.cinemaDirector.held=0;return true;
+    this.cinemaDirector.manual=index;this.cinemaDirector.manualOverride=true;this.cinemaDirector.bridgeManual=!!this.cinemaDirector.bridge;this.cinemaDirector.held=0;return true;
   }
   zoomCinemaAt(direction,x=0,y=0){
     if(this.mode!=='cinematic'||this.sim.replayShot||this.sim.result||!Number.isFinite(direction)||!direction)return false;
@@ -1111,7 +1273,7 @@ window.BattleScene=class{
     const zoom=this.camera.zoom,previous=this.cinemaDirectorPans?.[index];
     this.cinemaDirectorPans??=[];this.cinemaDirectorPans[index]={x:(previous?previous.x*zoom/previous.zoom:0)-2*dx,y:(previous?previous.y*zoom/previous.zoom:0)+2*dy,zoom};
     this.cinemaManualLenses??=[];this.cinemaManualLenses[index]??=zoom;this.cinemaMarqueeFrames??=[];this.cinemaMarqueeFrames[index]=true;
-    this.cinemaDirector.manual=index;this.cinemaDirector.manualOverride=true;this.cinemaDirector.held=0;return true;
+    this.cinemaDirector.manual=index;this.cinemaDirector.manualOverride=true;this.cinemaDirector.bridgeManual=!!this.cinemaDirector.bridge;this.cinemaDirector.held=0;return true;
   }
   resetCinemaZoom(){
     const index=this.cinemaDirector?.active;
@@ -1352,10 +1514,237 @@ window.BattleScene=class{
       positions[index].copy(state.position);targets[index].copy(state.position).addScaledVector(optical,distance);
     }
   }
+  cueLiveCinema(feed,kind,duration,priority,flight=null){
+    this.sequenceLiveCinema(kind,priority,[[feed,duration]],flight);
+  }
+  liveVictoryCinema(){
+    const cue=this.cinemaLiveCue;
+    return this.liveCinemaRig&&this.mode==='cinematic'&&!this.sim.replayShot&&this.sim.result==='victory'&&
+      cue?.kind==='critical-torpedo'&&this.sim.time+(this.victoryCoast?.elapsed??0)<cue.until;
+  }
+  sequenceLiveCinema(kind,priority,shots,flight=null){
+    const now=this.sim.time;
+    const current=this.cinemaLiveCue;
+    if(current?.until>now&&current.priority>priority)return false;
+    let ends=now;
+    const stages=shots.map(([feed,duration])=>{
+      const start=ends;ends+=duration;
+      return {feed,start,end:ends};
+    });
+    this.cinemaLiveCue={kind,priority,flight,stages,until:ends};
+    return true;
+  }
+  cinemaMasterShot(a,b,side,step,overview,warp){
+    const T=this.T,director=this.cinemaDirector,mid=a.clone().lerp(b,.5),up=new T.Vector3(0,1,0);
+    const tilt=.06+Math.abs(this.orbit.y)*.22;
+    const direction=overview?new T.Vector3(Math.sin(this.orbit.x)*tilt,1,Math.cos(this.orbit.x)*tilt).normalize():
+      side.clone().setY(.9).normalize();
+    const right=new T.Vector3().crossVectors(up,direction).normalize(),vertical=new T.Vector3().crossVectors(direction,right);
+    const planet=this.sim.planet;
+    const planetPoint=!overview&&planet?new T.Vector3(planet.x,planet.y,planet.z):null;
+    const lens=overview?1.4:.72,tan=Math.tan(this.framingFov*Math.PI/360)/lens;
+    const halfWidth=tan*this.framingAspect;
+    const minimum=overview?1250/Math.min(tan,halfWidth):2350;
+    const anchor=director.masterAnchor??=mid.clone();
+    const capacity=(this.cinemaSpeedPercents?.[0]??200)/200;
+    const targetSpeed=(this.cinemaSpeedPercents?.[2]??75)/100;
+    const speedLimit=Battle.MAX_STARSHIP_SPEED*targetSpeed*.5*capacity;
+    if(overview||warp&&director.masterWarp!==warp)anchor.copy(mid);
+    else if(step>0){
+      const travel=mid.clone().sub(anchor).multiplyScalar(1-Math.exp(-step/1.3));
+      const limit=speedLimit*step;
+      if(travel.length()>limit)travel.setLength(limit);
+      anchor.add(travel);
+    }
+    director.masterWarp=warp;
+    const sweep=1-Battle.clamp(director.held/3.8,0,1);
+    if(planetPoint)director.masterMatteSide??=planetPoint.clone().sub(mid).dot(right)<0?-1:1;
+    const backdropSide=director.masterMatteSide??1;
+    const lateral=overview?0:(.13+.035*sweep)*backdropSide,verticalBias=overview?0:.12;
+    const horizontalSafe=overview?.84:.49,verticalSafe=overview?.83:.70;
+    let distance=minimum*(overview?this.zoom:1);
+    for(const point of [a,b]){
+      const offset=point.clone().sub(anchor),depth=offset.dot(direction)+145;
+      const wideFit=((Math.abs(offset.dot(right))+145)/halfWidth+depth*horizontalSafe)/(horizontalSafe-Math.abs(lateral));
+      const tallFit=((Math.abs(offset.dot(vertical))+145)/tan+depth*verticalSafe)/(verticalSafe-verticalBias);
+      distance=Math.max(distance,wideFit,tallFit);
+    }
+    const eye=anchor.clone().addScaledVector(right,lateral*halfWidth*distance)
+      .addScaledVector(vertical,verticalBias*tan*distance).addScaledVector(direction,distance);
+    // Treat the planet as a matte plate in the master, behind the battlespace.
+    const depth=Math.max(distance+7500,planet?planet.radius*7.2:0);
+    director.masterBackdrop=planetPoint?eye.clone().addScaledVector(direction,-depth)
+      .addScaledVector(right,(.34+.045*sweep)*backdropSide*halfWidth*depth)
+      .addScaledVector(vertical,.24*tan*depth):null;
+    return {eye,gaze:direction.negate(),lens,speedLimit};
+  }
+  liveCinemaCamera(position,target,step,states,a,b,velocity){
+    const T=this.T,sim=this.sim,director=this.cinemaDirector,ship=this.ships.Enterprise;
+    const feeds=this.cinemaLiveFeeds??={};
+    const updateFeed=(index,eye,direction,zoom,focus,slew=1)=>{
+      const state=feeds[index]??={position:eye.clone(),gaze:direction.clone(),velocity:new T.Vector3(),fadeOpacity:0,focus};
+      if(step>0)state.velocity.copy(eye).sub(state.position).divideScalar(step);
+      state.position.copy(eye);state.gaze.lerp(direction,slew).normalize();state.focus=focus;
+      state.lensZoom=Battle.clamp(this.cinemaManualLenses?.[index]??zoom*(this.cinemaZoomFactors?.[index]??1),.18,this.cinemaMaxZoom);
+      return state;
+    };
+    const now=sim.time+(this.victoryCoast?.elapsed??0),overview=this.mode==='tactical';
+    const advancing=step>0&&(sim.running||this.liveVictoryCinema());
+    if(advancing){
+      if(sim.running&&sim.maneuvering&&!this.cinemaOpened){
+        this.cinemaOpened=true;
+        if(!this.cinemaLiveCue||this.cinemaLiveCue.until<=now)this.sequenceLiveCinema('opening',3,[[0,3.8],[2,3.4],[1,1]]);
+      }
+      const sequence=this.cinemaLiveCue?.until>now?this.cinemaLiveCue:null;
+      const locked=!!sim.lock&&sim.maneuvering;
+      if(locked&&!director.locked&&!sequence)this.cueLiveCinema(2,'target-lock',3.4,1);
+      director.locked=locked;
+      const moving=subject=>Math.abs(subject.speed)>35;
+      const hardTurn=(subject,index)=>moving(subject)&&(Math.abs(subject.turnRate)>12||
+        Math.abs((subject.pitch-(director.previousPitch?.[index]??subject.pitch))/step)>9);
+      const playerTurning=hardTurn(sim.player,0),enemyTurning=hardTurn(sim.enemy,1);
+      director.previousPitch=[sim.player.pitch,sim.enemy.pitch];
+      const evading=!!(sim.playerMind?.evadeUntil>now||sim.enemyMind?.evadeUntil>now||sim.turn?.navigation?.flyPast||playerTurning||enemyTurning);
+      const maneuverShip=sim.enemyMind?.evadeUntil>now||!playerTurning&&enemyTurning?1:0;
+      const underFire=this.effects?.some(fx=>fx.kind==='beam'&&fx.to==='Enterprise')||
+        sim.projectiles?.some(shot=>shot.from==='Yorktown'&&shot.target==='Enterprise');
+      const evadingUnderFire=playerTurning&&underFire;
+      if(evadingUnderFire&&!director.evadingUnderFire){
+        this.sequenceLiveCinema('evasive-broadside',4,[[1,1.15],[6,3.25],[0,3.4]],{subject:0});
+      }else if(evading&&!director.evading)this.cueLiveCinema(6,'evasion',4,1,{subject:maneuverShip});
+      director.evading=evading;director.evadingUnderFire=evadingUnderFire;
+    }
+    const cue=this.cinemaLiveCue?.until>now?this.cinemaLiveCue:null;
+    const stage=cue?.stages.find(shot=>now<shot.end);
+    const mid=a.clone().lerp(b,.5),up=new T.Vector3(0,1,0);
+    const q=this.levelChaseRotation(),right=new T.Vector3(1,0,0).applyQuaternion(q);
+    const chaseOffset=director.chaseOffset??=new T.Vector3(0,112,340);
+    const arm=new T.Vector3(0,125-28*this.cinemaPersonality(1),340);
+    const armTravel=arm.sub(chaseOffset);
+    const armSpeed=Battle.MAX_STARSHIP_SPEED*(this.cinemaSpeedPercents?.[1]??75)/100;
+    const travelLimit=armSpeed*step;
+    if(armTravel.length()>travelLimit)armTravel.setLength(travelLimit);
+    chaseOffset.add(armTravel);
+    const chaseEye=chaseOffset.clone().applyQuaternion(q).add(ship.position);
+    const forward=a.clone().sub(chaseEye).normalize(),enemyDirection=b.clone().sub(chaseEye).normalize();
+    const turn=forward.angleTo(enemyDirection);
+    // Favor the enemy within the wide lens while keeping Enterprise low in frame.
+    const aim=forward.clone().lerp(enemyDirection,Math.min(.56,.42/Math.max(.42,turn))).normalize();
+    aim.addScaledVector(up,.13).addScaledVector(right,.045).normalize();
+    const master=this.cinemaMasterShot(a,b,states[0].actionSide,step,overview,cue?.kind==='sector-arrival'?cue:null);
+    const masterFeed=updateFeed(0,master.eye,master.gaze,master.lens,'pair');
+    masterFeed.maxSpeed=master.speedLimit;
+
+    const tracker=states[2],targetDirection=b.clone().sub(tracker.position),distance=targetDirection.length();
+    const targetZoom=Battle.clamp(distance/490,.46,4.6);
+    director.targetLens??=targetZoom;
+    director.targetLens+=(targetZoom-director.targetLens)*(1-Math.exp(-step*4));
+    const trackerFeed=updateFeed(2,tracker.position,targetDirection.normalize(),director.targetLens,'Yorktown');
+    trackerFeed.maxSpeed=tracker.maxSpeed;trackerFeed.reversing=tracker.reversing;trackerFeed.fadeOpacity=tracker.fadeOpacity;
+
+    // Reposition before the Fly-by cut and hold the shuttle still throughout the shot.
+    const flyByCue=cue?.stages.some(shot=>shot.feed===6&&now<shot.end)?cue:null;
+    const flyBySubject=flyByCue?.flight?.subject??0;
+    const subject=[a,b][flyBySubject],motion=velocity[flyBySubject];
+    const focus=subject.clone();
+    const flyByOperator=this.cinemaPersonalities?.[3],flyByRisk=flyByOperator?.value??1;
+    const manualRiskChanged=flyByOperator?.automatic===false&&director.flyByRisk!==flyByRisk;
+    if(!feeds[6]||director.active!==6&&(!flyByCue||director.flyByCue!==flyByCue||manualRiskChanged)){
+      const pass=motion.clone();
+      if(pass.lengthSq()<1)pass.copy(b).sub(a);
+      if(pass.lengthSq()<1)pass.set(0,0,-1);
+      const side=new T.Vector3().crossVectors(pass,up).normalize();
+      if(side.lengthSq()<.1)side.copy(right);
+      const chaseSide=chaseEye.clone().sub(mid);
+      if(flyByCue?.kind==='evasive-broadside'){
+        const screenRight=new T.Vector3().crossVectors(aim,up).normalize();
+        const screenTravel=velocity[0].dot(screenRight);
+        const actionSide=b.clone().sub(a).cross(up).normalize();
+        // Pick the side that preserves travel across the screen when the
+        // chase angle and action line permit it.
+        const travelSide=Math.abs(screenTravel)>18?Math.sign(screenTravel):Math.sign(side.dot(chaseSide));
+        const crossesLine=side.dot(actionSide)*travelSide*chaseSide.dot(actionSide)<0;
+        if(crossesLine?side.dot(chaseSide)<0:travelSide<0)side.negate();
+      }else if(side.dot(states[0].actionSide)<0)side.negate();
+      const crossing=mid.clone().lerp(subject.clone().addScaledVector(motion,.75),.38);
+      const cautiousOffset=1-flyByRisk;
+      const standOff=Math.max(205,Math.min(560,a.distanceTo(b)*.26))+150*cautiousOffset;
+      director.flyByDestination=crossing.addScaledVector(side,standOff).addScaledVector(up,-95+50*cautiousOffset);
+      director.flyByCue=flyByCue;
+      director.flyByRisk=flyByRisk;
+    }
+    const flyBySpeed=Battle.MAX_STARSHIP_SPEED*(this.cinemaSpeedPercents?.[3]??75)/100;
+    const flyByEye=feeds[6]?.position.clone()??director.flyByDestination.clone();
+    if(advancing&&director.active!==6){
+      const travel=director.flyByDestination.clone().sub(flyByEye);
+      flyByEye.add(travel.clampLength(0,flyBySpeed*step));
+    }
+    const flyByAim=focus.lerp(mid,flyByCue?.kind==='critical-torpedo'?.72:.35).sub(flyByEye).normalize();
+    const flyBy=updateFeed(6,flyByEye,flyByAim,.62,flyBySubject?'Yorktown':'Enterprise',
+      !flyByCue||director.active!==6?1:1-Math.exp(-step*5));
+    flyBy.maxSpeed=flyBySpeed;
+
+    const bow=ship.position.clone().add(new T.Vector3(0,18,-120).applyQuaternion(ship.quaternion));
+    const bowGaze=new T.Vector3(0,0,-1).applyQuaternion(ship.quaternion);
+    const clear=(eye,point)=>!sim.stationTrace?.(eye,point,12)&&(sim.planetClearance?.(eye)??Infinity)>30;
+    const flyByReady=flyByEye.distanceTo(a)>115&&flyByEye.distanceTo(b)>115&&clear(flyByEye,subject);
+    const targetReady=(sim.enemy.hull>0||this.liveVictoryCinema())&&distance>135&&!trackerFeed.fadeOpacity&&clear(trackerFeed.position,b);
+    const chaseReady=clear(chaseEye,a);
+    const opening=director.active===0&&!director.liveEstablished&&director.held<4;
+    if(!opening&&advancing)director.liveEstablished=true;
+    const cruise=opening||!chaseReady?0:1;
+    let desired=cruise;
+    const outgoingTorpedo=sim.projectiles?.some(shot=>shot.from==='Enterprise'&&shot.target==='Yorktown');
+    if(stage?.feed===6&&flyByReady)desired=6;
+    else if(stage?.feed===2&&targetReady)desired=2;
+    else if(stage?.feed===1&&chaseReady)desired=1;
+    else if(stage?.feed===0)desired=0;
+    else if(outgoingTorpedo&&targetReady)desired=2;
+    else if(!cue&&cruise===1&&director.active===0&&director.held<1)desired=0;
+    if(desired!==director.active&&director.active!==0&&desired!==0){
+      const axis=b.clone().sub(a).cross(up).normalize();
+      const eye=index=>index===1?chaseEye:feeds[index].position;
+      const sideOf=index=>eye(index).clone().sub(mid).dot(axis);
+      // Bridge a reverse angle through the master rather than jump the line.
+      const fromSide=sideOf(director.active),toSide=sideOf(desired);
+      const chaseTravel=velocity[0].dot(new T.Vector3().crossVectors(aim,up).normalize());
+      const flyByTravel=velocity[0].dot(new T.Vector3().crossVectors(flyByAim,up).normalize());
+      const reverseMotion=director.active===1&&desired===6&&chaseTravel*flyByTravel<0&&Math.min(Math.abs(chaseTravel),Math.abs(flyByTravel))>18;
+      if(reverseMotion||fromSide*toSide<0&&Math.min(Math.abs(fromSide),Math.abs(toSide))>95){
+        director.lineBridgeUntil=now+.7;
+        desired=0;
+      }
+    }
+    if(director.lineBridgeUntil>now&&director.active===0)desired=0;
+    const selected=overview?0:director.manual??(advancing?desired:director.active);
+    if(selected!==director.active){director.active=selected;director.held=0;director.cuts++;}
+    const forwardClear=b.clone().sub(bow).normalize().dot(bowGaze)>.97&&clear(bow,b);
+    if(advancing&&selected===1&&director.manual==null&&!cue&&director.held>=10&&forwardClear){
+      director.bridgeUntil=now+3;director.held=0;
+    }
+    if(selected!==1)director.bridgeUntil=0;
+    director.bridge=selected===1&&(director.bridgeManual||director.bridgeUntil>now);
+    const chase=updateFeed(1,director.bridge?bow:chaseEye,director.bridge?bowGaze:aim,director.bridge?1:.86,'Enterprise');
+    chase.maxSpeed=armSpeed;
+    director.lastCutReason=director.manual==null?(selected===stage?.feed?cue.kind:'cruise'):'manual';
+    director.impactJolt=director.manual==null&&cue?.kind==='heavy-damage'&&stage?.feed===1&&selected===1?
+      Math.max(0,1-(now-stage.start)/.8):0;
+    director.shotType=director.bridge?'bridge':selected===6?'fly-by':selected===0?'wide':'tracking';
+    this.cinemaActiveTracking=feeds[selected];
+    position.copy(this.cinemaActiveTracking.position);
+    target.copy(position).addScaledVector(this.cinemaActiveTracking.gaze,1000);
+    const tan=Math.tan(this.framingFov*Math.PI/360);
+    this.cinemaShuttlePoses=cinemaRigFeeds.map((index,slot)=>{
+      const state=feeds[index],gaze=state.gaze;
+      return {position:state.position,gaze,velocity:state.velocity,active:index===selected,label:index===1&&director.bridge?cinemaBridgeLabel:cinemaRigLabels[slot],
+        horizontalFov:2*Math.atan(tan*this.framingAspect/state.lensZoom),verticalFov:2*Math.atan(tan/state.lensZoom)};
+    });
+    this.cinemaShuttlePose=this.cinemaShuttlePoses[0];
+  }
   cinemaCamera(position,target,dt=0,snap=false){
     // Both operators keep flying while the director selects an optical feed.
     const T=this.T;this.updateCinemaPersonalities(dt);
-    if(!this.cinemaTracking){this.cinemaSecondTracking=null;this.cinemaThirdTracking=null;this.cinemaPair=null;this.cinemaPOV=null;this.cinemaChaseViews=null;this.cinemaDirector={active:0,held:0,cuts:0};}
+    if(!this.cinemaTracking){this.cinemaSecondTracking=null;this.cinemaThirdTracking=null;this.cinemaPair=null;this.cinemaPOV=null;this.cinemaChaseViews=null;this.cinemaLiveFeeds=null;this.cinemaDirector={active:0,held:0,cuts:0};}
     this.cinemaDirector??={active:0,held:0,cuts:0};
     const positions=Array.from({length:3},()=>new T.Vector3()),targets=Array.from({length:3},()=>new T.Vector3());
     this.cinemaCoverage='wide';
@@ -1387,6 +1776,10 @@ window.BattleScene=class{
     const velocity=[a,b].map((point,index)=>director.previousSubjects&&step>0?point.clone().sub(director.previousSubjects[index]).multiplyScalar(1/step):director.subjectVelocity?.[index]?.clone()||new T.Vector3());
     if(step>0){director.previousSubjects=[a.clone(),b.clone()];director.subjectVelocity=velocity.map(value=>value.clone());}
     this.synchronizeCinemaTrackers(states,poses,positions,targets,velocity,step);
+    if(this.liveCinemaRig&&!this.sim.replayShot){
+      this.liveCinemaCamera(position,target,step,states,a,b,velocity);
+      return;
+    }
     const pov=this.cinemaEnterprisePOV(step);
     states[3]=pov;positions[3]=pov.position;targets[3]=pov.position.clone().addScaledVector(pov.gaze,1000);
     for(const index of [4,5]){const chase=this.cinemaChaseView(index,step);states[index]=chase;positions[index]=chase.position;targets[index]=chase.target;}
@@ -1586,6 +1979,16 @@ window.BattleScene=class{
       if(sideAwareTracker)side.multiplyScalar(this.cinemaSubjectHullSide(state,state.focus,step));
       else if(side.dot(state.actionSide)<0)side.negate();
       const quarter=aft.multiplyScalar(sideAwareTracker?.65+.25*risk:.94).addScaledVector(side,sideAwareTracker?.85-.4*risk:.28).addScaledVector(worldUp,.2).normalize();
+      if(cameraIndex===1&&this.cinemaPersonalities&&paired&&separation<1350&&this.mode==='cinematic'&&!this.sim.replayShot){
+        const passWeight=Battle.clamp((1350-separation)/850,0,1);
+        const along=new T.Vector3().crossVectors(worldUp,state.actionSide);
+        const behind=-Battle.clamp(b.clone().sub(a).dot(along)/150,-1,1);
+        const bowAlong=new T.Vector3(0,0,-1).applyQuaternion(ship.quaternion).dot(along);
+        const phase=this.cinemaDirector?.active===1?Battle.clamp(this.cinemaDirector.held/1.5,0,1):0;
+        const flyby=state.actionSide.clone().addScaledVector(worldUp,.72)
+          .addScaledVector(along,bowAlong*.65+.27-.54*phase+behind*passWeight*1.5).normalize();
+        quarter.lerp(flyby,passWeight).normalize();
+      }
       const basis=new T.Vector3(0,0,1),goal=ship.quaternion.clone().identity().setFromUnitVectors(basis,quarter);
       if(!state.rearOrbit){
         const offset=state.position.clone().sub(center);if(offset.lengthSq()<1)offset.copy(quarter);
@@ -1847,13 +2250,16 @@ window.BattleScene=class{
         scene.add(group);models.push({name,group,pairs});
       }
       const station=new T.Group(),stationPairs=[],stationMaterial=new T.MeshStandardMaterial({color:0x899ba5,roughness:.8});
-      const coneMaterial=new T.MeshStandardMaterial({color:0x326bb8,roughness:.6});
       // Use K7's actual hull, arms and conical towers at the same scale as the ships.
       // Omit tiny lights, windows and surface fittings from this small overview.
+      const fadingMaterials=this.station.userData.fadingMaterials;
       this.station.traverse(source=>{
-        if(!source.isMesh||source.isInstancedMesh||!source.geometry||[].concat(source.material).every(m=>m.transparent||m.isMeshBasicMaterial))return;
-        source.geometry.computeBoundingSphere();if(source.geometry.boundingSphere.radius<5)return;
-        const cone=source.geometry.type==='ConeGeometry',mesh=new T.Mesh(source.geometry,cone?coneMaterial:stationMaterial);
+        if(!source.isMesh||source.isInstancedMesh||!source.geometry)return;
+        if([].concat(source.material).every(m=>m.isMeshBasicMaterial||(fadingMaterials?.get(m)?.transparent??m.transparent)))return;
+        const cone=source.geometry.type==='ConeGeometry';
+        source.geometry.computeBoundingSphere();if(!cone&&source.geometry.boundingSphere.radius<5)return;
+        const material=cone?new T.MeshStandardMaterial({color:source.material.color.clone(),roughness:.6}):stationMaterial;
+        const mesh=new T.Mesh(source.geometry,material);
         mesh.name=cone?'K7 cone':source.name;mesh.matrixAutoUpdate=false;station.add(mesh);stationPairs.push({source,mesh});
       });
       scene.add(station);
@@ -1866,9 +2272,9 @@ window.BattleScene=class{
       }
       const windshield=new T.BufferGeometry();windshield.setAttribute('position',new T.Float32BufferAttribute(glassVertices,3));windshield.computeVertexNormals();
       const nacelleGeometry=new T.BoxGeometry(10,12,70),bodyOutline=this.cinemaShuttleOutlineGeometry(shuttleBody),nacelleOutline=this.cinemaShuttleOutlineGeometry(nacelleGeometry);
-      for(let index=0;index<3;index++){
-        const group=new T.Group(),material=new T.MeshStandardMaterial({color:[0xeab273,0x80dce8,0xe3a5ff][index],roughness:.5,emissive:0x000000});
-        const solid=new T.Group(),outline=new T.Group(),lineMaterial=new T.LineBasicMaterial({color:[0xeab273,0x80dce8,0xe3a5ff][index]});
+      for(let index=0;index<cinemaRigFeeds.length;index++){
+        const group=new T.Group(),material=new T.MeshStandardMaterial({color:cinemaRigColors[index],roughness:.5,emissive:0x000000});
+        const solid=new T.Group(),outline=new T.Group(),lineMaterial=new T.LineBasicMaterial({color:cinemaRigColors[index]});
         const body=new T.Mesh(shuttleBody,material);body.name='Class F slanted cabin';solid.add(body,new T.Mesh(windshield,glass));outline.add(new T.LineSegments(bodyOutline,lineMaterial));
         for(const x of [-27,27]){
           const nacelle=new T.Mesh(nacelleGeometry,material),edge=new T.LineSegments(nacelleOutline,lineMaterial);
@@ -1884,7 +2290,8 @@ window.BattleScene=class{
     }
     const inset=this.cinemaTactical3D,{renderer,scene,camera,models,station,stationPairs,shuttles,guides}=inset;
     const poses=this.cinemaShuttlePoses||[this.cinemaShuttlePose].filter(Boolean),p=this.sim.player,e=this.sim.enemy,k=this.sim.station;
-    const points=[p,e,k,...poses.map(pose=>pose.position)];
+    const wreckOpacity=Battle.stationWreckOpacity(k,this.sim.time),points=[p,e,...poses.map(pose=>pose.position)];
+    if(wreckOpacity>0)points.push(k);
     // The fighting ships drive the overview. Distant K7 and support cameras
     // may leave the frame instead of shrinking the action to tiny markers.
     const center=new T.Vector3((p.x+e.x)/2,(p.y+e.y)/2,(p.z+e.z)/2);
@@ -1907,6 +2314,7 @@ window.BattleScene=class{
     this.station.updateWorldMatrix(true,true);station.position.copy(this.station.position);station.scale.setScalar(modelScale);
     const stationInverse=camera.matrixWorld.clone().makeTranslation(-this.station.position.x,-this.station.position.y,-this.station.position.z);
     for(const {source,mesh} of stationPairs)mesh.matrix.multiplyMatrices(stationInverse,source.matrixWorld);
+    this.fadeStation(station,wreckOpacity);
     const lines=[],grid=500*Math.max(1,Math.ceil(half/1500)),floor=p.y-grid,extent=2*grid;
     const gx=Math.round(center.x/grid)*grid,gz=Math.round(center.z/grid)*grid;
     // Three sparse decks give altitude context without covering the models.
@@ -1921,10 +2329,10 @@ window.BattleScene=class{
       const pose=poses[index];shuttle.group.visible=shuttle.arc.visible=shuttle.volume.visible=!!pose;if(!pose)continue;
       shuttle.solid.visible=!!pose.active;shuttle.outline.visible=!pose.active;
       shuttle.group.position.copy(pose.position);shuttle.group.quaternion.setFromUnitVectors(new T.Vector3(0,0,-1),pose.gaze);shuttle.group.scale.setScalar(Math.max(1,12/(scale*70)));
-      shuttle.material.color.setHex(pose.active?0x39ff68:[0xeab273,0x80dce8,0xe3a5ff][index]);shuttle.material.emissive.setHex(pose.active?0x16bd37:0x000000);
-      const subjects=index===0?[p,e]:[index===1?p:e];
+      shuttle.material.color.setHex(pose.active?0x39ff68:cinemaRigColors[index]);shuttle.material.emissive.setHex(pose.active?0x16bd37:0x000000);
+      const subjects=index===0||index===3?[p,e]:[index===1?p:e];
       const depth=Math.max(250,...subjects.map(subject=>new T.Vector3(subject.x,subject.y,subject.z).sub(pose.position).dot(pose.gaze)+180));
-      const coverage=this.cinemaCameraCoverage(pose,depth),color=pose.active?0x39ff68:[0xeab273,0x80dce8,0xe3a5ff][index];
+      const coverage=this.cinemaCameraCoverage(pose,depth),color=pose.active?0x39ff68:cinemaRigColors[index];
       shuttle.arc.material.color.setHex(color);shuttle.arc.material.opacity=pose.active?.55:.3;
       shuttle.volume.material.color.setHex(color);shuttle.volume.material.opacity=pose.active?.045:.018;
       shuttle.arc.geometry.dispose();shuttle.arc.geometry=new T.BufferGeometry();shuttle.arc.geometry.setAttribute('position',new T.Float32BufferAttribute(coverage.lines,3));
@@ -1934,8 +2342,9 @@ window.BattleScene=class{
     renderer.render(scene,camera);
     const context=canvas.getContext('2d'),dpr=canvas.width/width;context.setTransform(dpr,0,0,dpr,0,0);context.clearRect(0,0,width,height);context.drawImage(renderer.domElement,0,0,width,height);
     const label=(point,text,color,offset=0)=>{const v=new T.Vector3(point.x,point.y||0,point.z).project(camera);if(Math.abs(v.x)>1.05||Math.abs(v.y)>1.05||v.z<-1||v.z>1)return;context.fillStyle=color;context.font='8px Consolas';context.fillText(text,Battle.clamp((v.x+1)*width/2+8,3,width-context.measureText(text).width-3),Battle.clamp((1-v.y)*height/2+offset,10,height-8));};
-    label(p,'ENT','#7eb4ff',-10);label(e,'YT','#ed9889',-10);label(k,'K7','#9fb1bc',-12);
-    poses.forEach((pose,index)=>label(pose.position,(pose.active?'ON AIR ':'')+['A','B','C'][index],pose.active?'#39ff68':['#eab273','#80dce8','#e3a5ff'][index],index?-10:15));
+    label(p,'ENT','#7eb4ff',-10);label(e,'YT','#ed9889',-10);
+    if(wreckOpacity>0){context.globalAlpha=wreckOpacity;label(k,'K7','#9fb1bc',-12);context.globalAlpha=1;}
+    poses.forEach((pose,index)=>label(pose.position,(pose.active?'ON AIR ':'')+(pose.label||cinemaRigLabels[index]),pose.active?'#39ff68':'#'+cinemaRigColors[index].toString(16),index?-10:15));
     return {w:width,h:height,scale,right,up};
   }
   updateTacticalShuttle(dt=0,snap=false){
@@ -1955,12 +2364,13 @@ window.BattleScene=class{
     if(!visible){for(const shuttle of this.cinemaCameraModels||[])shuttle.visible=false;return;}
     const T=this.T;
     this.cinemaCameraModels??=[];
+    for(const model of this.cinemaCameraModels)model.visible=false;
     for(const [index,pose] of (this.cinemaShuttlePoses||[]).entries()){
       let shuttle=this.cinemaCameraModels[index];
       if(!shuttle){
-        shuttle=new T.Group();shuttle.name='Cinema camera '+['A','B','C'][index]+' shuttle';
-        const hull=new T.MeshStandardMaterial({color:[0xeab273,0x80dce8,0xe3a5ff][index],roughness:.6,metalness:.3});
-        const trim=new T.MeshStandardMaterial({color:[0xeab273,0x80dce8,0xe3a5ff][index],roughness:.55});
+        shuttle=new T.Group();shuttle.name='Cinema camera '+cinemaRigLabels[index][0]+' shuttle';
+        const hull=new T.MeshStandardMaterial({color:cinemaRigColors[index],roughness:.6,metalness:.3});
+        const trim=new T.MeshStandardMaterial({color:cinemaRigColors[index],roughness:.55});
         // A strongly raked face ends in a short, flat nose below the glass.
         const profile=[[-4,10],[-4,-10],[-2.8,-10],[4,-3],[4,10]],vertices=[];
         const point=(x,i)=>[x,profile[i][0],profile[i][1]],triangle=(a,b,c)=>vertices.push(...a,...b,...c);
@@ -2001,7 +2411,7 @@ window.BattleScene=class{
       }
       shuttle.position.copy(pose.position);
       const aim=new T.Object3D();aim.position.copy(pose.position);aim.lookAt(pose.position.clone().add(pose.gaze));aim.rotateY(Math.PI);shuttle.quaternion.copy(aim.quaternion);
-      shuttle.visible=this.cinemaDirector?.active!==index;
+      shuttle.visible=!pose.active;
     }
   }
   renderCinemaCameraLabels(){
@@ -2009,9 +2419,9 @@ window.BattleScene=class{
     const T=this.T;
     if(!this.cinemaCameraLabels){
       const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,0,2);camera.position.z=1;
-      const labels=['A / WIDE','B / ENTERPRISE','C / YORKTOWN'].map((name,index)=>{
+      const labels=cinemaRigLabels.map((name,index)=>{
         const canvas=document.createElement('canvas');canvas.width=320;canvas.height=64;
-        const c=canvas.getContext('2d'),color=['#eab273','#80dce8','#e3a5ff'][index];
+        const c=canvas.getContext('2d'),color='#'+cinemaRigColors[index].toString(16);
         c.font='bold 26px Consolas, monospace';c.textAlign='center';c.textBaseline='middle';c.fillStyle=color;c.shadowColor='#000';c.shadowBlur=5;c.fillText(name,160,33);
         const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;texture.generateMipmaps=false;texture.minFilter=T.LinearFilter;
         const sprite=new T.Sprite(new T.SpriteMaterial({map:texture,transparent:true,depthTest:false,depthWrite:false,toneMapped:false}));scene.add(sprite);return sprite;
@@ -2031,7 +2441,7 @@ window.BattleScene=class{
     try{this.renderer.render(overlay.scene,overlay.camera);}finally{this.renderer.autoClear=autoClear;}
   }
   updateTacticalShuttleMarker(dt=0,snap=false,markerOnly=false){
-    if(!markerOnly&&this.mode==='tactical'&&!this.sim.replayShot&&!this.sim.result){
+    if(!markerOnly&&!this.liveCinemaRig&&this.mode==='tactical'&&!this.sim.replayShot&&!this.sim.result){
       // Advance the same Cinema flight without using Tactical's orbit or lens.
       const controls=this.cinemaViewControls||{zoom:1,orbit:{x:0,y:0}},zoom=this.zoom,orbit=this.orbit,up=this.camera.up.clone();
       try{
@@ -2400,7 +2810,35 @@ window.BattleScene=class{
   }
   event(event){
     const T=this.T;
-    if(event.type==='impact'&&(event.hullDamage>0||event.amount>0))this.startCinemaRackFocus(event.ship);
+    const live=this.liveCinemaRig&&!this.sim.replayShot;
+    const critical=live&&event.type==='impact'&&event.ship==='Yorktown'&&event.weapon==='torpedo'&&
+      event.hullDamage>0&&event.shieldDepleted&&(event.hullDamage>=10||this.sim.enemy.hull<35);
+    const heavy=live&&event.type==='impact'&&event.ship==='Enterprise'&&event.hullDamage>0&&event.shieldDepleted;
+    if(critical&&(!this.sim.result||this.sim.result==='victory')){
+      this.sequenceLiveCinema('critical-torpedo',8,[[2,this.sim.result?2.15:3.25],[6,3.4]],{subject:0});
+    }else if(live&&!this.sim.result){
+      if(event.type==='warp')this.sequenceLiveCinema('sector-arrival',6,[[0,3.8],[2,3.4],[1,1]]);
+      if(event.type==='launch'&&event.from==='Enterprise'&&event.to==='Yorktown'){
+        this.sequenceLiveCinema('torpedo',5,[[1,.45],[2,3.4]]);
+      }
+      if(event.type==='beam'&&[event.from,event.to].includes('Enterprise')&&[event.from,event.to].includes('Yorktown')){
+        const {player,enemy}=this.sim;
+        const side=arc=>arc==='port'||arc==='starboard';
+        const incoming=event.from==='Yorktown';
+        const playerArc=Battle.facing(player,enemy);
+        if(incoming&&(player.shields?.[playerArc]??100)<=20){
+          this.cueLiveCinema(2,'enemy-firing',1,4);
+        }else if(Battle.distance(player,enemy)<=600&&(side(playerArc)||side(Battle.facing(enemy,player)))&&
+            !(this.cinemaLiveCue?.kind==='evasive-broadside'&&this.cinemaLiveCue.until>this.sim.time)){
+          this.cueLiveCinema(6,'broadside',3,4,{subject:event.from==='Yorktown'?1:0});
+        }
+      }
+      if(heavy)this.sequenceLiveCinema('heavy-damage',7,[[2,.85],[1,1.65],[0,3.5]]);
+      else if(event.type==='impact'&&(event.hullDamage>0||event.amount>0)){
+        const broadsideHit=event.weapon==='phaser'&&['broadside','evasive-broadside'].includes(this.cinemaLiveCue?.kind)&&this.cinemaLiveCue.until>this.sim.time;
+        if(!broadsideHit)this.cueLiveCinema(event.ship==='Yorktown'?2:0,event.hullDamage>0?'hull-breach':'shield-hit',event.hullDamage>0?3:2,4);
+      }
+    }else if(event.type==='impact'&&(event.hullDamage>0||event.amount>0))this.startCinemaRackFocus(event.ship);
     if(event.type==='station-impact'||event.type==='station-collision'||event.type==='ship-collision'){this.burst(new T.Vector3(event.pos.x,event.pos.y,event.pos.z),0xffc486,30);}
     if(event.type==='station-collision'||event.type==='ship-collision')this.collisionDebris(event);
     if(event.type==='station-destroyed'){this.burst(this.station.position.clone(),0xffac55,180);}
@@ -2442,12 +2880,52 @@ window.BattleScene=class{
       const ship=this.ships[event.ship];if(event.ship==='Enterprise')this.shake=.7;
       const source=event.ship==='Enterprise'?this.sim.enemy:this.sim.player,pos=ship.position.clone(),v=new T.Vector3(source.x-pos.x,source.y-pos.y,source.z-pos.z).normalize();pos.addScaledVector(v,35);
       if(event.hit){ship.updateMatrixWorld(true);pos.copy(ship.userData.model.localToWorld(new T.Vector3(event.hit.point.x,event.hit.point.y,event.hit.point.z)));}
+      if(this.mode==='cinematic'&&!this.sim.replayShot&&!this.sim.result&&!event.shieldDepleted&&!event.hullDamage){
+        this.cinemaShieldFlash(ship,ship.userData.model.worldToLocal(pos.clone()));
+      }
       if(event.hullDamage>0){if(event.hit)this.addImpactScar(ship,event.weapon,event.hit);else this.addHullScar(ship,event.weapon);}
       this.burst(pos,event.hullDamage>0?0xff793c:0x9bdfff,event.weapon==='phaser'?(event.hullDamage>0?65:40):(event.hullDamage>0?45:24));
+      if(this.mode==='cinematic'&&(critical||heavy)){
+        const port=ship.userData.nacelles.port;
+        const origin=heavy&&port?.visible?port.getWorldPosition(new T.Vector3()):pos;
+        if(heavy)this.burst(origin,0xffb76c,28);
+        this.cinemaDamageSmoke(ship,ship.worldToLocal(origin.clone()));
+      }
     }
     if(event.type==='nacelle-detached')this.detachNacelle(event.ship,event.side);
     if(event.type==='destroyed')this.breakApart(event.ship);
     if(event.type==='scan'){const o=new T.Mesh(new T.SphereGeometry(1,32,20),new T.MeshBasicMaterial({color:0x6de4e5,wireframe:true,transparent:true,opacity:.25,depthWrite:false}));o.position.copy(this.ships.Enterprise.position);this.scene.add(o);this.effects.push({object:o,life:0,max:2,kind:'scan'});}
+  }
+  cinemaShieldFlash(ship,contact){
+    const T=this.T,saucer=new T.Vector3(0,.3,-1.12);
+    const dir=contact.clone().sub(saucer);
+    if(dir.lengthSq()<.001)dir.set(0,0,-1);
+    const material=new T.ShaderMaterial({
+      transparent:true,depthWrite:false,side:T.FrontSide,blending:T.AdditiveBlending,
+      uniforms:{age:{value:0},contactAxis:{value:dir.normalize()}},
+      vertexShader:`varying vec3 shell; void main(){
+        shell=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+      fragmentShader:`uniform float age;uniform vec3 contactAxis;varying vec3 shell;
+        void main(){
+          float angle=acos(clamp(dot(normalize(shell),contactAxis),-1.,1.));
+          float front=(angle-age*1.8)*10.;
+          float wave=exp(-front*front);
+          float bloom=exp(-angle*angle*8.)*exp(-age*5.);
+          gl_FragColor=vec4(.27,.69,1.,(wave*.55+bloom*.8)*(1.-age));
+        }`
+    });
+    const object=new T.Mesh(new T.SphereGeometry(1,32,20),material);
+    const local=saucer.clone().lerp(contact,.3);
+    this.scene.add(object);this.effects.push({kind:'cinema-shield',object,ship,local,life:0,max:1.35});
+  }
+  cinemaDamageSmoke(ship,local){
+    const T=this.T;
+    for(let i=0;i<5;i++){
+      const material=new T.SpriteMaterial({map:this.glowMap(),color:0x676875,transparent:true,depthWrite:false,opacity:0});
+      const object=new T.Sprite(material);this.scene.add(object);
+      this.effects.push({kind:'cinema-smoke',ship,local,object,life:0,max:5.4,delay:i*.55});
+    }
   }
   addHullScar(ship,weapon){
     const T=this.T,u=ship.userData,index=u.scars.length;
@@ -2681,10 +3159,10 @@ window.BattleScene=class{
       if(layer===1){
         geometry.setAttribute('scarPoint',new T.Float32BufferAttribute(scarPoints,3));
         material=new T.ShaderMaterial({...options,
-          uniforms:{emberTime:{value:this.clock||0},scorchMask:{value:mask}},
+          uniforms:{emberTime:{value:this.clock||0},scorchMask:{value:mask},wreckOpacity:{value:1}},
           vertexShader:`attribute vec3 scarPoint;varying vec3 vScarPoint;varying vec2 vScorchUv;
             void main(){vScarPoint=scarPoint;vScorchUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-          fragmentShader:`uniform float emberTime;uniform sampler2D scorchMask;varying vec3 vScarPoint;varying vec2 vScorchUv;
+          fragmentShader:`uniform float emberTime;uniform sampler2D scorchMask;uniform float wreckOpacity;varying vec3 vScarPoint;varying vec2 vScorchUv;
             float grain(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
             void main(){
               vec2 mask=texture2D(scorchMask,vScorchUv).rg;if(mask.g<.02)discard;
@@ -2693,7 +3171,7 @@ window.BattleScene=class{
               float flicker=.65+.35*sin(emberTime*(3.+cluster*4.)+cluster*60.);
               float ember=smoothstep(.58,.94,spark)*smoothstep(.18,.55,cluster)*flicker;
               vec3 red=mix(vec3(.85,.008,.001),vec3(1.,.24,.012),ember);
-              gl_FragColor=vec4(red,fade*(.3+.65*ember));
+              gl_FragColor=vec4(red,fade*(.3+.65*ember)*wreckOpacity);
             }`
         });
         material.userData.damageEmbers=true;
@@ -2794,10 +3272,50 @@ window.BattleScene=class{
     const flash=new T.Sprite(new T.SpriteMaterial({map:this.glowMap(),color,transparent:true,depthWrite:false,blending:T.AdditiveBlending}));flash.position.copy(position);flash.scale.setScalar(count>50?140:45);this.scene.add(flash);this.effects.push({object:flash,life:0,max:.65,kind:'flash'});
   }
   glowMap(){if(this.glow)return this.glow;const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),g=x.createRadialGradient(32,32,0,32,32,32);g.addColorStop(0,'#fff');g.addColorStop(.1,'#fff');g.addColorStop(.25,'#ffffff90');g.addColorStop(1,'#ffffff00');x.fillStyle=g;x.fillRect(0,0,64,64);return this.glow=this.texture(c);}
+  cinemaTorpedoGlow(){
+    if(this.cinemaTorpedoMap)return this.cinemaTorpedoMap;
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
+    const context=canvas.getContext('2d'),glow=context.createRadialGradient(32,32,0,32,32,32);
+    for(const [stop,color] of [[0,'#fff'],[.19,'#fff'],[.38,'#ff3c28'],[.7,'#ed181788'],[1,'#bd141400']])glow.addColorStop(stop,color);
+    context.fillStyle=glow;context.fillRect(0,0,64,64);
+    return this.cinemaTorpedoMap=this.texture(canvas);
+  }
   disposeEffect(effect){this.scene.remove(effect.object);effect.object.traverse(o=>{o.geometry?.dispose();if(o.material){for(const m of [].concat(o.material))m.dispose();}});}
+  fadeStation(station,opacity){
+    station.visible=opacity>0;
+    const materials=station.userData.fadingMaterials;
+    if(!station.visible||opacity===1&&!materials)return;
+    const apply=(material,original)=>{
+      const transparent=opacity<1||original.transparent;
+      if(material.transparent!==transparent){material.transparent=transparent;material.needsUpdate=true;}
+      material.depthWrite=opacity===1&&original.depthWrite;
+      material.opacity=original.opacity*opacity;
+      if(material.uniforms?.wreckOpacity)material.uniforms.wreckOpacity.value=opacity;
+    };
+    if(opacity===1){
+      for(const [material,original] of materials)apply(material,original);
+      station.userData.fadingMaterials=null;
+      return;
+    }
+    const fading=station.userData.fadingMaterials??=new Map();
+    station.traverse(part=>{
+      if(!part.material)return;
+      for(const material of [].concat(part.material)){
+        if(!fading.has(material))fading.set(material,{opacity:material.opacity,transparent:material.transparent,depthWrite:material.depthWrite});
+      }
+    });
+    for(const [material,original] of fading)apply(material,original);
+  }
   updateStationDamage(){
     const station=this.station,state=this.sim.station;if(!station?.userData.model||!state)return;
+    const opacity=Battle.stationWreckOpacity(state,this.sim.time);
+    station.visible=opacity>0;
+    if(!station.visible)return;
     const u=station.userData,marks=state.damage||[];
+    // Rebuild new damage marks on the intact hull before moving their pieces.
+    for(const {part,position,rotation} of u.breakupMotion){
+      part.position.copy(position);part.rotation.copy(rotation);
+    }
     if(u.damageState!==state&&(!marks.length||u.damageCount>marks.length)||u.damageCount>marks.length){for(const scar of u.scars)this.disposeScar(scar);u.scars=[];u.damageCount=0;}
     u.damageState=state;
     for(const mark of marks.slice(u.damageCount)){
@@ -2807,16 +3325,17 @@ window.BattleScene=class{
     }
     u.damageCount=marks.length;
     for(const scar of u.scars)for(const layer of scar.children)if(layer.material?.uniforms?.emberTime)layer.material.uniforms.emberTime.value=this.clock;
-    // A dead station remains a dark, broken navigational hazard.
-    for(const [i,part] of u.breakupParts.entries()){
-      part.userData.intactPosition??=part.position.clone();part.userData.intactRotation??=part.rotation.clone();
-      part.position.copy(part.userData.intactPosition);part.rotation.copy(part.userData.intactRotation);
-      if(state.destroyed){const p=part.userData.intactPosition,offset=p.clone();if(offset.length()<10)offset.set(Math.sin(i*2.4),Math.cos(i),Math.cos(i*2.4));part.position.add(offset.normalize().multiplyScalar(25+(i%5)*9));part.rotation.z+=(i%2?1:-1)*.16;}
-      part.traverse(mesh=>{if(!mesh.material||mesh.userData.scorch)return;for(const material of [].concat(mesh.material)){material.userData.stationOriginalColor??=material.color?.clone();if(material.color&&material.userData.stationOriginalColor)material.color.copy(material.userData.stationOriginalColor).multiplyScalar(state.destroyed?.16:1);}});
+    if(state.destroyed){
+      // The final hit time is recorded in replays, so seeking gives the same wreck pose.
+      const time=this.sim.time||0,elapsed=Math.max(0,time-(state.lastHit??time));
+      for(const {part,velocity,spin} of u.breakupMotion){
+        part.position.addScaledVector(velocity,elapsed);part.rotation.z+=spin*elapsed;
+      }
     }
+    this.fadeStation(station,opacity);
   }
   updateStationRotation(){if(this.station)this.station.rotation.y=(this.sim.time||0)*Battle.K7_ROTATION_RATE;}
-  updatePlanetRotation(){if(this.planet)this.planet.rotation.y=((this.sim.time||0)%1200)*Math.PI*2/1200;}
+  updatePlanetRotation(){if(this.planetSurface)this.planetSurface.rotation.y=((this.sim.time||0)%1200)*Math.PI*2/1200;}
   updateVictoryCoast(dt){
     if(this.sim.result!=='victory'||this.sim.player.hull<=0){this.victoryCoast=null;return;}
     if(!this.victoryCoast){
@@ -2830,8 +3349,8 @@ window.BattleScene=class{
   update(dt,snap=false){
     const T=this.T,sim=this.sim,p=sim.player,e=sim.enemy;this.clock+=dt;
     this.updateVictoryCoast(dt);
-    this.updateStationRotation();this.updateStationDamage();
-    this.updateStationDetail();
+    const victoryCinema=this.liveVictoryCinema();
+    this.updateStationRotation();this.updateStationDetail();this.updateStationDamage();
     this.updatePlanetRotation();
     if(!sim.replayShot&&!['tactical','chase','cinematic'].includes(this.mode)&&this.camera.zoom!==1){this.camera.zoom=1;this.camera.updateProjectionMatrix();}
     for(const [name,state] of [['Enterprise',p],['Yorktown',e]]){
@@ -2850,13 +3369,16 @@ window.BattleScene=class{
     }else if(this.mode==='forward'){
       camPos.copy(this.ships.Enterprise.position).add(new T.Vector3(0,30,-90).applyQuaternion(q));targetPos.copy(camPos).addScaledVector(forward,1000);this.ships.Enterprise.visible=false;
     }else if(this.mode==='tactical'){
-      this.tacticalCamera(camPos,targetPos);
-    }else if(this.mode==='cinematic'&&!sim.result){
+      if(this.liveCinemaRig&&!sim.result){
+        this.cinemaCamera(camPos,targetPos,dt,snap);
+        this.camera.zoom=this.cinemaActiveTracking.lensZoom;this.camera.updateProjectionMatrix();
+      }else this.tacticalCamera(camPos,targetPos);
+    }else if(this.mode==='cinematic'&&(!sim.result||victoryCinema)){
       this.cinemaCamera(camPos,targetPos,dt,snap);
     }else{
       this.chaseCamera(camPos,targetPos);
     }
-    if(sim.result&&!sim.replayShot&&this.destructionFocus){
+    if(sim.result&&!sim.replayShot&&this.destructionFocus&&!victoryCinema){
       const debris=this.effects.filter(effect=>effect.kind==='debris');
       targetPos.copy(this.ships[this.destructionFocus].position);
       if(debris.length){targetPos.set(0,0,0);for(const piece of debris)targetPos.add(piece.object.position);targetPos.multiplyScalar(1/debris.length);}
@@ -2872,12 +3394,34 @@ window.BattleScene=class{
       if(sim.replayShot.cinema)this.camera.position.copy(camPos);
       else this.trackReplayCamera(camPos,targetPos,sim.replayShot.frameDt??dt,snap);
     }else if(!this.trackGameplayCamera(camPos,dt,snap)){
-      if(snap||this.mode==='tactical'||this.mode==='cinematic'&&!sim.result)this.camera.position.copy(camPos);else this.camera.position.lerp(camPos,1-Math.exp(-dt*5));
+      if(snap||this.mode==='tactical'||this.mode==='cinematic'&&(!sim.result||victoryCinema))this.camera.position.copy(camPos);else this.camera.position.lerp(camPos,1-Math.exp(-dt*5));
     }
     this.shake=Math.max(0,this.shake-dt);if(this.shake>0&&!sim.replayShot)this.camera.position.add(new T.Vector3(Math.sin(this.clock*100),Math.cos(this.clock*119),0).multiplyScalar(this.shake*1.4));
     if(sim.replayShot&&!sim.replayShot.cinema)this.keepReplayScreenDirection(this.camera.position,targetPos);
-    this.keepCameraOutsidePlanet();this.camera.lookAt(targetPos);this.camera.updateMatrixWorld();this.frameEnterpriseLow(dt,snap);this.applyReplayDrift();this.expandPanelView();this.applyCinemaDirectorPan();this.updateRedSun();
-    const active=new Set();for(const t of sim.projectiles){active.add(t.id);let o=this.projectiles.get(t.id);if(!o){o=new T.Sprite(new T.SpriteMaterial({map:this.glowMap(),color:t.from==='Enterprise'?0xffbe77:0xff6555,depthWrite:false,blending:T.AdditiveBlending}));o.scale.setScalar(22);this.scene.add(o);this.projectiles.set(t.id,o);}o.position.set(t.pos.x,t.pos.y,t.pos.z);}
+    const jolt=this.mode==='cinematic'&&!sim.replayShot&&!sim.result?this.cinemaDirector?.impactJolt||0:0;
+    if(jolt)this.camera.position.add(new T.Vector3(Math.sin(this.clock*68)*8,Math.cos(this.clock*53)*10,0).multiplyScalar(jolt));
+    this.keepCameraOutsidePlanet();this.camera.lookAt(targetPos);
+    if(jolt)this.camera.rotateZ(Math.sin(this.clock*45)*.045*jolt);
+    this.camera.updateMatrixWorld();this.frameEnterpriseLow(dt,snap);this.applyReplayDrift();this.expandPanelView();this.applyCinemaDirectorPan();this.updateRedSun();
+    const director=this.cinemaDirector,cue=this.cinemaLiveCue;
+    if(this.mode==='cinematic'&&!sim.replayShot&&!sim.result&&director?.active===2&&
+        ['opening','sector-arrival'].includes(director.lastCutReason)&&director.openingShimmer!==cue){
+      director.openingShimmer=cue;
+      this.cinemaShieldFlash(this.ships.Yorktown,new T.Vector3(0,.4,-1.65));
+    }
+    const active=new Set();
+    const liveTorps=this.liveCinemaRig&&this.mode==='cinematic'&&!sim.replayShot;
+    for(const t of sim.projectiles){
+      active.add(t.id);let o=this.projectiles.get(t.id);
+      if(!o){
+        o=new T.Sprite(new T.SpriteMaterial({depthWrite:false,blending:T.AdditiveBlending,transparent:true}));
+        o.scale.setScalar(22);this.scene.add(o);this.projectiles.set(t.id,o);
+      }
+      const map=liveTorps?this.cinemaTorpedoGlow():this.glowMap();
+      if(o.material.map!==map){o.material.map=map;o.material.needsUpdate=true;}
+      o.material.color.setHex(liveTorps?0xffffff:t.from==='Enterprise'?0xffbe77:0xff6555);
+      o.position.set(t.pos.x,t.pos.y,t.pos.z);
+    }
     for(const [id,o] of this.projectiles)if(!active.has(id)){this.scene.remove(o);o.material.dispose();this.projectiles.delete(id);}
     for(const fx of [...this.effects]){
       fx.life+=dt;const t=fx.life/fx.max;
@@ -2889,6 +3433,19 @@ window.BattleScene=class{
       if(fx.kind==='warp')fx.object.material.opacity=(1-t)*.8;
       if(fx.kind==='scan'){fx.object.scale.setScalar(30+t*1400);fx.object.material.opacity=(1-t)*.22;}
       if(fx.kind==='flash'){fx.object.material.opacity=1-t;fx.object.scale.multiplyScalar(1+dt*.5);}
+      if(fx.kind==='cinema-shield'){
+        fx.object.visible=this.mode==='cinematic'&&!sim.replayShot&&!sim.result;
+        fx.object.position.copy(fx.ship.userData.model.localToWorld(fx.local.clone()));
+        fx.ship.getWorldQuaternion(fx.object.quaternion);
+        fx.object.scale.set(57,34,76).multiplyScalar(1+t*.13);
+        fx.object.material.uniforms.age.value=t;
+      }
+      if(fx.kind==='cinema-smoke'){
+        const age=Math.max(0,fx.life-fx.delay);
+        fx.object.position.copy(fx.ship.localToWorld(fx.local.clone())).add(new T.Vector3(0,age*7,age*30).applyQuaternion(fx.ship.quaternion));
+        fx.object.scale.set(16+age*9,11+age*5,1);
+        fx.object.material.opacity=Math.min(age*2,1)*(1-t)*.34;
+      }
       if(fx.kind==='beam'){
         // Keep sustained beams attached as both ships maneuver during the burst.
         const {start,end}=this.weaponEndpoints(fx.from,fx.to,fx.hit,fx.missed),vector=end.clone().sub(start),length=vector.length(),midpoint=start.clone().lerp(end,.5);
@@ -2899,16 +3456,24 @@ window.BattleScene=class{
     }
     this.updateSpatialGuides();this.updateTacticalPaths();this.updateTacticalShuttle(dt,snap);
     this.updateCinemaCameraShuttles();
-    const hideForPOV=this.cinemaDirector?.active===3&&(sim.replayShot?.cinema||this.mode==='cinematic'&&!sim.result),enterpriseVisible=this.ships.Enterprise.visible;
+    const liveCinema=this.mode==='cinematic'&&!sim.replayShot&&!sim.result;
+    const matte=liveCinema&&director?.active===0?director.masterBackdrop:null;
+    const planetPosition=matte&&this.planet?this.planet.position.clone():null;
+    if(planetPosition)this.planet.position.copy(matte);
+    const hideForPOV=this.cinemaDirector?.active===3&&(sim.replayShot?.cinema||liveCinema)||liveCinema&&this.cinemaDirector?.bridge;
+    const enterpriseVisible=this.ships.Enterprise.visible;
     if(hideForPOV)this.ships.Enterprise.visible=false;
-    try{this.renderCinemaRackFocus(dt);}finally{this.ships.Enterprise.visible=enterpriseVisible;}
+    try{this.renderCinemaRackFocus(dt);}finally{
+      this.ships.Enterprise.visible=enterpriseVisible;
+      if(planetPosition){this.planet.position.copy(planetPosition);this.planet.updateMatrixWorld(true);}
+    }
     this.renderCinemaCameraLabels();this.renderEnterpriseViewscreen();this.renderCinemaFade();
   }
   project(state){const v=new this.T.Vector3(state.x,state.y,state.z).project(this.camera);return {x:(v.x+1)/2,y:(1-v.y)/2,visible:v.z<1&&v.z>-1&&Math.abs(v.x)<.92&&Math.abs(v.y)<.88};}
   startCinemaRackFocus(name){
     if(this.mode!=='cinematic'||this.sim.result||this.sim.replayShot||!this.ships[name]||this.cinemaRackFocus||this.clock-(this.lastCinemaRackAt??-30)<24)return false;
     const ship=name==='Enterprise'?this.sim.player:this.sim.enemy;
-    if(!this.project(ship).visible||name==='Enterprise'&&this.cinemaDirector?.active===3)return false;
+    if(!this.project(ship).visible||name==='Enterprise'&&(this.cinemaDirector?.active===3||this.cinemaDirector?.bridge))return false;
     this.cinemaRackHitCount=(this.cinemaRackHitCount||0)+1;if(this.cinemaRackHitCount%3!==1)return false;
     const other=this.ships[name==='Enterprise'?'Yorktown':'Enterprise'],forward=this.camera.getWorldDirection(new this.T.Vector3());
     const depth=object=>object.position.clone().sub(this.camera.position).dot(forward),destination=depth(this.ships[name]);
@@ -2959,7 +3524,27 @@ window.BattleScene=class{
   keepCameraOutsidePlanet(){
     const body=this.sim.planet;if(!body)return;
     const center=new this.T.Vector3(body.x,body.y,body.z),offset=this.camera.position.clone().sub(center),radius=body.radius+body.atmosphere+10;
-    if(offset.length()<radius){if(offset.length()<.001)offset.set(0,1,0);this.camera.position.copy(center).add(offset.normalize().multiplyScalar(radius));}
+    const inside=offset.lengthSq()<radius*radius,p=this.sim.player;
+    const followHangar=p?.planetHangarAttitude&&['chase','forward'].includes(this.mode);
+    if(!inside&&!followHangar)return;
+    const h=Battle.PLANET_HANGAR,depth=offset.z+body.radius;
+    const halfWidth=h.width/2,halfHeight=h.height/2;
+    if(p?.planetInterior&&offset.lengthSq()<(body.radius-4)**2)return;
+    if(depth<h.depth&&Math.abs(offset.x)<halfWidth-2&&Math.abs(offset.y-h.centerY)<halfHeight-2)return;
+    if(followHangar){
+      if(p.planetInterior){
+        this.camera.position.copy(center).add(offset.setLength(body.radius-6));
+        return;
+      }
+      const cameraDepth=Battle.clamp(depth,-body.atmosphere-12,h.depth-4);
+      this.camera.position.set(
+        body.x+Battle.clamp(offset.x,4-halfWidth,halfWidth-4),
+        body.y+h.centerY+Battle.clamp(offset.y-h.centerY,4-halfHeight,halfHeight-4),
+        body.z-body.radius+cameraDepth);
+      return;
+    }
+    if(offset.length()<.001)offset.set(0,1,0);
+    this.camera.position.copy(center).add(offset.normalize().multiplyScalar(radius));
   }
   clearTransientEffects(){for(const fx of this.effects)this.disposeEffect(fx);this.effects=[];for(const o of this.projectiles.values()){this.scene.remove(o);o.material.dispose();}this.projectiles.clear();this.shake=0;}
   clearReplayTransient(){
@@ -2968,5 +3553,5 @@ window.BattleScene=class{
     for(const object of this.projectiles.values()){this.scene.remove(object);object.material.dispose();}this.projectiles.clear();
     this.replayReactions=[];this.replayDetail=null;this.shake=0;
   }
-  reset(){this.cinemaDirectorPans=null;this.cinemaMarqueeFrames=null;this.cinemaManualLenses=null;this.cinemaZoomFactors=null;this.cinemaFixedPosition=null;this.victoryCoast=null;this.scorchMarkSerial=0;this.cinemaShuttlePose=null;this.cinemaShuttlePoses=null;this.cinemaActiveTracking=null;this.cinemaSecondTracking=null;this.cinemaThirdTracking=null;this.cinemaDirector=null;if(this.tacticalThirdShuttle)this.tacticalThirdShuttle.visible=false;if(this.tacticalSecondShuttle)this.tacticalSecondShuttle.visible=false;if(this.tacticalShuttle)this.tacticalShuttle.visible=false;this.collisionDebrisTimes?.clear();this.destroyedShips=new Set();this.destructionFocus=null;for(const fx of this.effects)this.disposeEffect(fx);this.effects=[];for(const o of this.projectiles.values()){this.scene.remove(o);o.material.dispose();}this.projectiles.clear();for(const s of Object.values(this.ships)){for(const scar of s.userData.scars)this.disposeScar(scar);s.userData.scars=[];s.userData.mountScars={};s.userData.detachedVisuals?.clear();for(const part of [...Object.values(s.userData.nacelles||{}),...s.userData.breakupParts.filter(part=>part.userData.pylonSide)])part.visible=true;}this.shake=0;this.setCamera('chase');this.update(0,true);}
+  reset(){this.cinemaOpened=false;this.cinemaLiveCue=null;this.cinemaLiveFeeds=null;this.cinemaDirectorPans=null;this.cinemaMarqueeFrames=null;this.cinemaManualLenses=null;this.cinemaZoomFactors=null;this.cinemaFixedPosition=null;this.victoryCoast=null;this.scorchMarkSerial=0;this.cinemaShuttlePose=null;this.cinemaShuttlePoses=null;this.cinemaActiveTracking=null;this.cinemaSecondTracking=null;this.cinemaThirdTracking=null;this.cinemaDirector=null;if(this.tacticalThirdShuttle)this.tacticalThirdShuttle.visible=false;if(this.tacticalSecondShuttle)this.tacticalSecondShuttle.visible=false;if(this.tacticalShuttle)this.tacticalShuttle.visible=false;this.collisionDebrisTimes?.clear();this.destroyedShips=new Set();this.destructionFocus=null;for(const fx of this.effects)this.disposeEffect(fx);this.effects=[];for(const o of this.projectiles.values()){this.scene.remove(o);o.material.dispose();}this.projectiles.clear();for(const s of Object.values(this.ships)){for(const scar of s.userData.scars)this.disposeScar(scar);s.userData.scars=[];s.userData.mountScars={};s.userData.detachedVisuals?.clear();for(const part of [...Object.values(s.userData.nacelles||{}),...s.userData.breakupParts.filter(part=>part.userData.pylonSide)])part.visible=true;}this.shake=0;this.setCamera('chase');this.update(0,true);}
 };

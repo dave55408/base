@@ -38,6 +38,9 @@ html,body{width:100%;height:100%;overflow:hidden}
 #game-shell .masthead{height:56px;padding:0 16px;gap:16px}
 #game-shell .brand{font-size:21px;gap:9px}#game-shell .brand svg{height:30px;width:24px}#game-shell .brand small{font-size:6px}
 #game-shell .operation{display:flex;margin-left:25px;font-size:9px;gap:4px}#game-shell .header-actions button{padding:6px 9px}
+.header-audio{display:grid;gap:2px;justify-items:stretch;width:86px}
+#audio-volume{width:100%;height:14px;margin:0;accent-color:var(--cyan)}
+@media(max-width:720px){.header-audio{width:48px}}
 #game-shell main{width:100%;height:100%;min-height:0;max-width:none;margin:0;padding:8px 10px;gap:8px;grid-template-columns:1.02fr 1.15fr 1fr .98fr;grid-template-rows:minmax(0,1.2fr) minmax(0,.9fr)}
 #game-shell main>.panel{min-height:0;min-width:0}
 #game-shell .screen{grid-column:1/4;grid-row:1;min-height:0;height:100%}
@@ -596,11 +599,10 @@ dialog{max-height:calc(100vh - 24px);overflow:auto}
 
 #cinema-tactical-map{touch-action:none;cursor:grab}#cinema-tactical-map:active{cursor:grabbing}
 
-.cinema-tactical footer{flex-wrap:wrap}.cinema-camera-takes{display:flex;gap:4px;width:100%}.cinema-camera-takes button{flex:1;min-width:0;padding:4px 2px;font:inherit;letter-spacing:0;border:1px solid #476273;background:#0a1722;border-radius:3px;cursor:pointer}.cinema-camera-takes button:hover,.cinema-camera-takes button:focus-visible{background:#203646;outline:1px solid #a1d4e8;outline-offset:1px}.cinema-camera-takes #cinema-take-a[aria-pressed="true"],.cinema-camera-takes #cinema-take-b[aria-pressed="true"],.cinema-camera-takes #cinema-take-c[aria-pressed="true"]{color:#39ff68;border-color:#39ff68;background:#123324;box-shadow:inset 0 0 8px #39ff6826}.cinema-camera-takes #cinema-take-auto[aria-pressed="true"]{border-color:#95b4cb;color:#c1deef}
+.cinema-tactical footer{flex-wrap:wrap}.cinema-camera-takes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;width:100%}.cinema-camera-takes button{flex:1;min-width:0;padding:4px 2px;font:inherit;letter-spacing:0;border:1px solid #476273;background:#0a1722;border-radius:3px;cursor:pointer}.cinema-camera-takes button:hover,.cinema-camera-takes button:focus-visible{background:#203646;outline:1px solid #a1d4e8;outline-offset:1px}.cinema-camera-takes button[aria-pressed="true"]:not(#cinema-take-auto){color:#39ff68;border-color:#39ff68;background:#123324;box-shadow:inset 0 0 8px #39ff6826}.cinema-camera-takes #cinema-take-auto[aria-pressed="true"]{border-color:#95b4cb;color:#c1deef}
 
-.cinema-tactical .inset-shuttle-c{color:#e3a5ff}
+.cinema-tactical .inset-shuttle-c{color:#e3a5ff}.cinema-tactical .inset-shuttle-d{color:#ffa286}
 
-.cinema-camera-takes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
 .cinema-camera-controls .camera-shuttles-toggle{display:flex;align-items:center;justify-content:flex-start;gap:4px;margin:0 0 10px;font:10px var(--mono);color:var(--text);cursor:pointer}
 #show-camera-shuttles{width:15px;height:15px;margin:0;accent-color:var(--cyan);cursor:pointer}
 

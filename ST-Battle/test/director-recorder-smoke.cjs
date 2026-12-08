@@ -5,7 +5,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[path.resolve(__dir
  try{
   browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});const page=await browser.newPage({viewport:{width:1440,height:1000},acceptDownloads:true}),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto('http://127.0.0.1:'+server.address().port);await page.waitForFunction(()=>!!window.battleDirectorRecorder);await page.click('#quick-battle');await page.evaluate(()=>window.battle.running=false);await page.keyboard.press('4');await page.keyboard.press('Escape');await page.waitForTimeout(350);
-  await page.keyboard.press('-');await page.keyboard.press('Numpad8');await page.keyboard.press('=');await page.keyboard.press('9');
+  await page.keyboard.press('9');await page.keyboard.press('Numpad8');await page.keyboard.press('0');await page.keyboard.press('8');
   await page.locator('#camera-personality-c').fill('85');await page.locator('#camera-shuttle-speed-b').fill('65');
   await page.waitForTimeout(1200);
   const downloadPromise=page.waitForEvent('download');await page.click('#director-record-export');const download=await downloadPromise;await download.saveAs('exports/director-recorder-validation.json');

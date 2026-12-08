@@ -37,6 +37,7 @@
   // Shared by both ships: shield management matters more than raw damage rolls.
   const VULNERABILITY=Object.freeze({exposedHull:1.5,penetratingHull:1.15,subsystems:1.2,shieldRecharge:.8});
   const PLANET={name:'Mars',x:-13000,y:-3000,z:-18000,radius:2800,atmosphere:60};
+  const PLANET_HANGAR=Object.freeze({width:192,height:168,centerY:14,depth:90});
   const direction=s=>({x:Math.sin(s.heading*RAD)*Math.cos(s.pitch*RAD),y:Math.sin(s.pitch*RAD),z:-Math.cos(s.heading*RAD)*Math.cos(s.pitch*RAD)});
   const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
   const bearing=(a,b)=>wrap(Math.atan2(b.x-a.x,a.z-b.z)/RAD);
@@ -70,16 +71,29 @@
     }
   }
   const dot3=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
-  function shipCollisionShapes(ship){
+  function shipCollisionShapes(ship,scale=SHIP_CONTACT_SCALE){
     const h=ship.heading*RAD,p=(ship.pitch||0)*RAD,b=ship.bank||0,ch=Math.cos(h),sh=Math.sin(h),cp=Math.cos(p),sp=Math.sin(p),cb=Math.cos(b),sb=Math.sin(b);
     const axes=[{x:ch*cb-sh*sp*sb,y:cp*sb,z:sh*cb+ch*sp*sb},{x:-ch*sb-sh*sp*cb,y:cp*cb,z:-sh*sb+ch*sp*cb},{x:-sh*cp,y:-sp,z:ch*cp}];
     return SHIP_CONTACT_PARTS.filter(part=>!part.side||!ship.detachedNacelles?.[part.side]).map(part=>{
       const local=part.center.map(v=>v*57);local[2]+=25;
       const center={x:ship.x,y:ship.y,z:ship.z};
-      for(let i=0;i<3;i++)for(const axis of ['x','y','z'])center[axis]+=axes[i][axis]*local[i]*SHIP_CONTACT_SCALE;
-      const half=part.half.map(v=>(v*57+.4)*SHIP_CONTACT_SCALE),extent={};
+      for(let i=0;i<3;i++)for(const axis of ['x','y','z'])center[axis]+=axes[i][axis]*local[i]*scale;
+      const half=part.half.map(v=>(v*57+.4)*scale),extent={};
       for(const axis of ['x','y','z'])extent[axis]=half.reduce((sum,h,i)=>sum+h*Math.abs(axes[i][axis]),0);
       return {part:part.part,side:part.side,center,axes,half,extent};
+    });
+  }
+  function planetHangarFits(planet,offset,parts,inside=false){
+    const h=PLANET_HANGAR,doorZ=planet.z-planet.radius;
+    return parts.every(({center,extent})=>{
+      const depth=center.z+offset.z-doorZ;
+      const x=Math.abs(center.x+offset.x-planet.x),y=center.y+offset.y-planet.y;
+      const near=depth-extent.z,far=depth+extent.z;
+      const flare=clamp(-far/2,0,90);
+      if(far<=h.depth+110&&x+extent.x<=h.width/2+flare&&
+        Math.abs(y-h.centerY)+extent.y<=h.height/2+flare)return true;
+      if(!inside||Math.hypot(x+extent.x,Math.abs(y)+extent.y,Math.abs(depth-planet.radius)+extent.z)>planet.radius-4)return false;
+      return near>=h.depth||x-extent.x>=h.width/2+2||Math.abs(y-h.centerY)-extent.y>=h.height/2+2;
     });
   }
   function collisionAxes(aa,bb){
@@ -139,6 +153,7 @@
   }
   const targetingColor=(sim,visible)=>!sim.contact?'#a8b7c5':sim.lock&&sim.range<=1500?'#79f0a3':sim.lock||visible?'#ffad45':'#ff9c85';
   const K7_ROTATION_RATE=0; // Keep the rendered station and its collision volumes stationary.
+  const stationWreckOpacity=(station,time=0)=>station.destroyed?clamp(1-(time-(station.lastHit??time)-180)/5,0,1):1;
   function makeK7(){
     const cargoArmLength=(246-38)/10;
     const station={cargo:{x:-(110+cargoArmLength+18),y:76,z:0,armStartY:76,armStart:-90,armEnd:-(110+cargoArmLength)},name:'K7',x:-430,y:-20,z:-430,radius:335,scale:1.4,parts:[],pods:[]};
@@ -189,7 +204,7 @@
       m.rangeScale=profile.range*({press:.9,flank:1,standoff:1.12}[m.style]);
       m.nextTactic=this.time+6+this.random()*4;
     }
-    reset(){if(this.freeFlight)this.turnBased=this.combatTurnBased;this.freeFlight=false;this.lastReplay=null;this.replayRecording=null;this.station=makeK7();this.planet={...PLANET};this.lastPlanetWarning=-10;this.player=ship('Enterprise',0,0,150,0);this.enemy=ship('Yorktown',380,150,-1600,168);this.enemy.throttle=45;this.enemyRetreating=false;this.shipsTouching=false;this.enemyMind={nextThink:0,lastKnown:null,evadeUntil:0,threatId:null,waitingOrder:null,waitingSince:0};this.warpCharges=5;this.time=0;this.running=false;this.result=null;this.events=[];this.log=[];this.projectiles=[];this.target='hull';this.environment='nebula';this.scanUntil=0;this.aiShot=6;this.aiTorp=11;this.hits=0;this.shots=0;this.resetBattleStats();this.initTurns();if(this.randomStart)this.randomizeStartingPositions();this.enemyPersonality=this.weightedChoice(Object.keys(ENEMY_PERSONALITIES).map(key=>[key,1]));this.message('COMMAND','Yorktown is hunting you. All stations, stand by.');}
+    reset(){if(this.freeFlight)this.turnBased=this.combatTurnBased;this.freeFlight=false;this.lastReplay=null;this.replayRecording=null;this.station=makeK7();this.planet={...PLANET};this.lastPlanetWarning=-10;this.player=ship('Enterprise',0,0,150,0);this.enemy=ship('Yorktown',380,150,-1600,168);this.enemy.throttle=45;this.enemyRetreating=false;this.shipsTouching=false;this.enemyMind={nextThink:0,lastKnown:null,evadeUntil:0,threatId:null,waitingOrder:null,waitingSince:0};this.warpCharges=7;this.time=0;this.running=false;this.result=null;this.events=[];this.log=[];this.projectiles=[];this.target='hull';this.environment='nebula';this.scanUntil=0;this.aiShot=6;this.aiTorp=11;this.hits=0;this.shots=0;this.resetBattleStats();this.initTurns();if(this.randomStart)this.randomizeStartingPositions();this.enemyPersonality=this.weightedChoice(Object.keys(ENEMY_PERSONALITIES).map(key=>[key,1]));this.message('COMMAND','Yorktown is hunting you. All stations, stand by.');}
     resetBattleStats(){
       this.captainEnabled=false;this.captainStatus='';this.playerMind={nextThink:0,lastKnown:null,arc:null,order:null,waitingSince:0,failedRoutes:{}};
       this.difficulty??='captain';this.battleStats={score:0,chain:0,bestChain:0,lastScoredAt:-Infinity,optimalHits:0,victoryBonus:0};
@@ -251,6 +266,18 @@
     planetSpeedLimit(ship,desired){
       const planet=this.planet,d=direction(ship),sign=Math.sign(desired)||1;
       const x=planet.x-ship.x,y=planet.y-ship.y,z=planet.z-ship.z,along=(x*d.x+y*d.y+z*d.z)*sign,radius=planet.radius+planet.atmosphere+120;
+      if(ship===this.player&&ship.planetInterior&&z<=planet.radius-PLANET_HANGAR.depth)return desired;
+      if(ship===this.player&&z>planet.radius-PLANET_HANGAR.depth){
+        const approachTravel=(z-planet.radius-180)/(d.z*sign);
+        const inside=x*x+y*y+z*z<radius*radius;
+        const aligned=d.z*sign>.65&&approachTravel>=0&&
+          Math.abs(ship.x+d.x*sign*approachTravel-planet.x)<PLANET_HANGAR.width/2+80&&
+          Math.abs(ship.y+d.y*sign*approachTravel-planet.y-PLANET_HANGAR.centerY)<PLANET_HANGAR.height/2+80;
+        if(inside||aligned){
+          const speedLimit=inside?80:Math.sqrt(80**2+2*FLIGHT_BRAKING*Math.max(0,approachTravel-40));
+          return sign*Math.min(Math.abs(desired),speedLimit);
+        }
+      }
       const side=x*x+y*y+z*z-along*along;if(along<=0||side>=radius*radius)return desired;
       const approach=along-Math.sqrt(Math.max(0,radius*radius-side));
       return sign*Math.min(Math.abs(desired),Math.max(MIN_IMPULSE_SPEED,Math.sqrt(2*FLIGHT_BRAKING*Math.max(0,approach-150))));
@@ -259,8 +286,12 @@
       const k=this.planet,radius=k.radius+k.atmosphere+120,dx=ship.x-previous.x,dy=ship.y-previous.y,dz=ship.z-previous.z;
       const x=previous.x-k.x,y=previous.y-k.y,z=previous.z-k.z,a=dx*dx+dy*dy+dz*dz,b=2*(x*dx+y*dy+z*dz),c=x*x+y*y+z*z-radius*radius;
       const discriminant=b*b-4*a*c,t=a>0&&discriminant>=0?(-b-Math.sqrt(discriminant))/(2*a):-1;
-      if(distance(ship,k)>=radius&&!(c>=0&&t>=0&&t<=1))return;
+      if(!ship.planetInterior&&distance(ship,k)>=radius&&!(c>=0&&t>=0&&t<=1)){
+        if(ship.planetHangarAttitude)delete ship.planetHangarAttitude;
+        return;
+      }
       const fraction=c>=0&&t>=0&&t<=1?t:1;
+      if(ship===this.player&&this.moveThroughPlanetHangar(ship,previous,c<0?0:fraction,radius))return;
       let nx=x+dx*fraction,ny=y+dy*fraction,nz=z+dz*fraction,len=Math.hypot(nx,ny,nz);
       if(len<.001){nx=0;ny=1;nz=0;len=1;}nx/=len;ny/=len;nz/=len;
       Object.assign(ship,{x:k.x+nx*(radius+1),y:k.y+ny*(radius+1),z:k.z+nz*(radius+1)});
@@ -270,6 +301,47 @@
       const ahead={x:(tx+nx*.15)*sign,y:(ty+ny*.15)*sign,z:(tz+nz*.15)*sign},origin={x:0,y:0,z:0};
       ship.heading=bearing(origin,ahead);ship.pitch=clamp(elevation(origin,ahead),-85,85);ship.turnRate=0;ship.pitchRate=0;ship.speed=sign*MIN_IMPULSE_SPEED;ship.flightAcceleration=0;
       if(ship===this.player){ship.throttle=0;if(this.time-(this.lastPlanetWarning??-10)>4){this.lastPlanetWarning=this.time;this.message('HELM','Cloud-top clearance reached. Deflecting to keep Enterprise above the atmosphere.');}}
+    }
+    moveThroughPlanetHangar(ship,previous,start,radius){
+      const planet=this.planet,doorZ=planet.z-planet.radius,h=PLANET_HANGAR;
+      const dx=ship.x-previous.x,dy=ship.y-previous.y,dz=ship.z-previous.z;
+      if(!ship.planetInterior&&previous.z+dz*start>doorZ+h.depth)return false;
+      const parts=shipCollisionShapes(ship,1);
+      const valid=(fraction,allowOutside=true)=>{
+        const point={x:previous.x+dx*fraction,y:previous.y+dy*fraction,z:previous.z+dz*fraction};
+        if(allowOutside&&distance(point,planet)>=radius&&point.z<=doorZ)return true;
+        return planetHangarFits(planet,{x:point.x-ship.x,y:point.y-ship.y,z:point.z-ship.z},parts,ship.planetInterior);
+      };
+      const stopAt=fraction=>{
+        const attitude=ship.planetHangarAttitude??{heading:ship.heading,pitch:ship.pitch,bank:ship.bank};
+        this.stopEnterprise();
+        Object.assign(ship,attitude,{x:previous.x+dx*fraction,y:previous.y+dy*fraction,z:previous.z+dz*fraction});
+      };
+      if(!valid(start,false)){
+        if(start!==0||!ship.planetHangarAttitude)return false;
+        stopAt(0);return true;
+      }
+      ship.planetHangarAttitude={heading:ship.heading,pitch:ship.pitch,bank:ship.bank};
+      const steps=Math.max(1,Math.ceil((1-start)*Math.hypot(dx,dy,dz)/12));
+      let safe=start;
+      for(let i=1;i<=steps;i++){
+        const fraction=start+(1-start)*i/steps;
+        if(!valid(fraction)){
+          let blocked=fraction;
+          for(let j=0;j<10;j++){
+            const middle=(safe+blocked)/2;
+            if(valid(middle))safe=middle;else blocked=middle;
+          }
+          stopAt(safe);return true;
+        }
+        safe=fraction;
+        if(previous.z+dz*fraction>=doorZ+h.depth)ship.planetInterior=true;
+      }
+      if(distance(ship,planet)>=radius){
+        delete ship.planetInterior;
+        delete ship.planetHangarAttitude;
+      }
+      return true;
     }
     nacelleSpeedFactor(ship){
       const lost=Object.values(ship.detachedNacelles||{}).filter(Boolean).length;
@@ -1471,6 +1543,7 @@
     }
     stationTrace(from,to,padding=0){
       const angle=(this.time||0)*K7_ROTATION_RATE,c=Math.cos(angle),s=Math.sin(angle),station=this.station;
+      if(stationWreckOpacity(station,this.time)===0)return null;
       const unrotate=p=>{const x=p.x-station.x,z=p.z-station.z;return {x:station.x+c*x-s*z,y:p.y,z:station.z+s*x+c*z};};
       from=unrotate(from);to=unrotate(to);
       let nearest=null;
@@ -1724,6 +1797,8 @@
       if(distance(destination,this.planet)<this.planet.radius+this.planet.atmosphere+120){this.message('HELM','Warp destination inside the planet. Change heading before jumping.');return false;}
       this.drawEnergy(p,12);
       Object.assign(p,destination);
+      delete p.planetHangarAttitude;
+      delete p.planetInterior;
       this.warpCharges--;
       this.events.push({type:'warp',from,to:{x:p.x,y:p.y,z:p.z},direction:d});
       this.message('HELM','Emergency warp complete: 30 km along current heading and pitch. Warp charge spent.');
@@ -1916,5 +1991,5 @@
       this.captureReplay();
     }
   }
-  return {Simulation,MAX_STARSHIP_SPEED,shipCollisionShapes,shipContact,ENEMY_PERSONALITIES,COMBAT_VARIATION,VULNERABILITY,COMBO,DEFAULT_SALVO,ATTACK_COUNT,MANEUVER_COUNT,TURN,PLANET,targets,weaponSpecs,maneuvers,PHASER_DURATION,DESTRUCTION_DURATION,MIN_IMPULSE_SPEED,K7_ROTATION_RATE,targetingColor,makeK7,clamp,wrap,delta,direction,distance,bearing,elevation,angle,facing,redistribute,arcs,systems};
+  return {Simulation,MAX_STARSHIP_SPEED,shipCollisionShapes,shipContact,ENEMY_PERSONALITIES,COMBAT_VARIATION,VULNERABILITY,COMBO,DEFAULT_SALVO,ATTACK_COUNT,MANEUVER_COUNT,TURN,PLANET,PLANET_HANGAR,targets,weaponSpecs,maneuvers,PHASER_DURATION,DESTRUCTION_DURATION,MIN_IMPULSE_SPEED,K7_ROTATION_RATE,stationWreckOpacity,targetingColor,makeK7,clamp,wrap,delta,direction,distance,bearing,elevation,angle,facing,redistribute,arcs,systems};
 });

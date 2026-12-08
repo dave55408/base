@@ -143,6 +143,8 @@
 #game-shell #cinema-take-auto[aria-pressed="true"]::before{content:'● ';color:#9ee2b4}
 .camera-operator-group{--camera-accent:#eab273;min-width:0;margin:12px 0 0;padding:8px;border:1px solid var(--camera-accent);border-radius:5px;background:#040c1480}
 .camera-operator-b{--camera-accent:#80dce8}.camera-operator-c{--camera-accent:#e3a5ff}
+.camera-operator-d{--camera-accent:#ffa286}
+.camera-operator-d .cinema-camera-takes{grid-template-columns:1fr;margin-top:8px}
 .camera-operator-group legend{padding:0 5px;color:var(--camera-accent);font:600 9px var(--mono);letter-spacing:.5px}
 .camera-operator-badge{display:inline-grid;place-items:center;min-width:20px;min-height:20px;margin-right:4px;border-radius:3px;background:var(--camera-accent);color:#071019;font-weight:700;font-size:12px}
 .camera-operator-group .camera-personality{border:0;margin:0;padding:0}

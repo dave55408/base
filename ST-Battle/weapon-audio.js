@@ -1,3 +1,6 @@
+const setBattleMediaVolume=(audio,level)=>window.BattleAudioMix?window.BattleAudioMix.setMediaVolume(audio,level):(audio.volume=level);
+const getBattleMediaVolume=audio=>window.BattleAudioMix?.getMediaVolume(audio)??audio.volume;
+
 /* Direct media playback supports file:/// pages without fetch/CORS restrictions. */
 window.BattleFileWeaponAudio=class{
   constructor(context){
@@ -19,7 +22,7 @@ window.BattleFileWeaponAudio=class{
     // Prime the reusable players during the Audio-button interaction.
     for(const audio of Object.values(this.pools).flat()){
       if([...this.voices].some(v=>v.audio===audio))continue;
-      const token=++audio._token;audio.volume=0;
+      const token=++audio._token;setBattleMediaVolume(audio,0);
       const done=()=>{if(audio._token===token){audio.pause();try{audio.currentTime=0;}catch{}}};
       try{Promise.resolve(audio.play()).then(done,done);}catch{done();}
     }
@@ -36,7 +39,7 @@ window.BattleFileWeaponAudio=class{
     let audio=pool.find(a=>![...this.voices].some(v=>v.audio===a));
     if(!audio){const old=[...this.voices].find(v=>pool.includes(v.audio));this.finish(old);audio=old.audio;}
     const voice={audio,token:++audio._token,start:this.context.currentTime,end:duration===undefined?Infinity:this.context.currentTime+duration,fade:.18,peak:kind==='phaser'?.8:kind==='torpedo'?.255:.8,stopping:false};
-    audio.pause();try{audio.currentTime=0;}catch{}audio.loop=kind==='phaser';audio.volume=0;
+    audio.pause();try{audio.currentTime=0;}catch{}audio.loop=kind==='phaser';setBattleMediaVolume(audio,0);
     window.BattleReplayCapture?.trackMedia(audio);this.voices.add(voice);audio.onended=()=>this.finish(voice);
     try{Promise.resolve(audio.play()).catch(()=>{if(audio._token===voice.token){this.finish(voice);this.report('Weapon audio was blocked. Toggle Audio off and on, then fire again.');}});}
     catch{this.finish(voice);this.report('Weapon audio could not start. Toggle Audio off and on.');}
@@ -49,18 +52,18 @@ window.BattleFileWeaponAudio=class{
       if(now>=voice.end+voice.fade){this.finish(voice);continue;}
       const fade=now>voice.end?Math.max(0,1-(now-voice.end)/voice.fade):1;
       const attack=Math.min(1,Math.max(0,(now-voice.start)/.02));
-      voice.audio.volume=Math.max(0,Math.min(1,(voice.stopping?voice.fadeVolume:voice.peak*attack)*fade));
+      setBattleMediaVolume(voice.audio,Math.max(0,Math.min(1,(voice.stopping?voice.fadeVolume:voice.peak*attack)*fade)));
     }
   }
   finish(voice){
     if(!voice)return;this.voices.delete(voice);
     if(voice.audio._token!==voice.token)return;
-    voice.audio._token++;voice.audio.pause();voice.audio.volume=0;voice.audio.onended=null;
+    voice.audio._token++;voice.audio.pause();setBattleMediaVolume(voice.audio,0);voice.audio.onended=null;
     try{voice.audio.currentTime=0;}catch{}
   }
   stopAll(fade=.12){
     this.generation++;const now=this.context.currentTime;
-    for(const voice of this.voices){if(voice.stopping)continue;voice.stopping=true;voice.fadeVolume=voice.audio.volume;voice.end=now;voice.fade=fade;}
+    for(const voice of this.voices){if(voice.stopping)continue;voice.stopping=true;voice.fadeVolume=getBattleMediaVolume(voice.audio);voice.end=now;voice.fade=fade;}
     this.schedule();
   }
 };
@@ -95,7 +98,7 @@ window.BattleWeaponAudio=class{
       });return;
     }
     const ctx=this.context,now=ctx.currentTime,source=ctx.createBufferSource(),gain=ctx.createGain();
-    source.buffer=this.buffers[kind];source.loop=kind==='phaser';source.connect(gain);gain.connect(ctx.destination);window.BattleReplayCapture?.trackNode(gain,ctx);
+    source.buffer=this.buffers[kind];source.loop=kind==='phaser';source.connect(gain);gain.connect(window.BattleAudioMix?.destination(ctx)??ctx.destination);window.BattleReplayCapture?.trackNode(gain,ctx);
     const voice={source,gain,stopping:false};this.voices.add(voice);
     source.onended=()=>{this.voices.delete(voice);source.disconnect();gain.disconnect();};
     const peak=kind==='phaser'?.42:kind==='torpedo'?.165:.5;
@@ -150,11 +153,11 @@ window.BattleEngineAudio=class{
     const fraction=Math.max(0,Math.min(1,Math.abs(speed)/Math.max(1,maximum)));
     const rate=1+.4*fraction,targetVolume=this.enabled&&active?volume:0;
     if(this.audio.playbackRate!==rate)this.audio.playbackRate=rate;
-    if(this.audio.volume!==targetVolume)this.audio.volume=targetVolume;
+    if(getBattleMediaVolume(this.audio)!==targetVolume)setBattleMediaVolume(this.audio,targetVolume);
     if(this.enabled&&active)this.start();else if(this.playing||this.starting)this.stop();
   }
   stop(){
-    this.generation++;this.starting=false;this.playing=false;this.audio.volume=0;this.audio.pause();
+    this.generation++;this.starting=false;this.playing=false;setBattleMediaVolume(this.audio,0);this.audio.pause();
   }
 };
 
@@ -186,9 +189,9 @@ window.BattleFightAudio=class extends window.BattleEngineAudio{
   update({active=false,dt=0,fade=false}={}){
     if(!this.enabled){this.active=false;this.stop();return;}
     const target=active?.2:0,step=.2*Math.max(0,dt)/1.2;
-    this.audio.volume=fade?this.audio.volume+Math.max(-step,Math.min(step,target-this.audio.volume)):target;
-    if(Math.abs(this.audio.volume-target)<1e-8)this.audio.volume=target;
-    this.audio.playbackRate=1;this.active=active||this.audio.volume>0;
+    const level=getBattleMediaVolume(this.audio),next=fade?level+Math.max(-step,Math.min(step,target-level)):target;
+    setBattleMediaVolume(this.audio,Math.abs(next-target)<1e-8?target:next);
+    this.audio.playbackRate=1;this.active=active||next>1e-8;
     if(this.active)this.start();else if(this.playing||this.starting)this.stop();
   }
 };
@@ -199,7 +202,7 @@ window.BattleIntroAudio=class extends window.BattleEngineAudio{
     super('assets/introwav.mp3');this.audio.loop=false;this.triggered=false;this.finished=false;this.requestedActive=false;
     this.fight=new window.BattleFightAudio();
     this.audio.onended=()=>{
-      this.finished=true;this.active=false;this.playing=false;this.audio.volume=0;
+      this.finished=true;this.active=false;this.playing=false;setBattleMediaVolume(this.audio,0);
       this.update(this.musicState||{active:this.requestedActive});
     };
   }
@@ -214,8 +217,9 @@ window.BattleIntroAudio=class extends window.BattleEngineAudio{
     this.requestedActive=active;
     this.active=this.triggered&&!this.finished&&(active||fadeOut&&(this.playing||this.starting));
     this.audio.playbackRate=1;
-    this.audio.volume=fadeOut?Math.max(0,this.audio.volume-.5*Math.max(0,dt)/1.2):this.enabled&&this.active?.5:0;
-    if(fadeOut&&this.audio.volume<1e-8){this.audio.volume=0;this.active=false;}
+    const level=fadeOut?Math.max(0,getBattleMediaVolume(this.audio)-.5*Math.max(0,dt)/1.2):this.enabled&&this.active?.5:0;
+    setBattleMediaVolume(this.audio,level<1e-8?0:level);
+    if(fadeOut&&level<1e-8)this.active=false;
     if(this.enabled&&this.active)this.start();else if(this.playing||this.starting)this.stop();
     this.fight.update({active:musicActive&&!fadeOut&&(replay||this.triggered&&this.finished),dt,fade:fadeMusic||fadeOut});
   }

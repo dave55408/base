@@ -1,12 +1,14 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.BattleDirectorRecorder=api;})(typeof window==='object'?window:globalThis,()=>{
   'use strict';
-  const feeds=['Camera A','Camera B','Camera C','Yorktown POV','Enterprise chase','Enterprise rear quarter'];
+  const feeds=['Camera A','Camera B','Camera C','Yorktown POV','Enterprise chase','Enterprise rear quarter','Camera D'];
   const copy=value=>JSON.parse(JSON.stringify(value,(_key,v)=>typeof v==='number'&&!Number.isFinite(v)?null:v));
   const vector=v=>v?{x:v.x,y:v.y,z:v.z}:null;
   const median=values=>quantile(values,.5);
   function quantile(values,p){const sorted=values.filter(Number.isFinite).sort((a,b)=>a-b);return sorted.length?sorted[Math.round((sorted.length-1)*p)]:null;}
   function snapshot(scene){
-    const sim=scene.sim,states=[scene.cinemaTracking,scene.cinemaSecondTracking,scene.cinemaThirdTracking],active=scene.cinemaDirector?.active;
+    const sim=scene.sim,active=scene.cinemaDirector?.active;
+    const cameraIndices=scene.cinemaLiveFeeds?[0,1,2,6]:[0,1,2];
+    const states=scene.cinemaLiveFeeds??[scene.cinemaTracking,scene.cinemaSecondTracking,scene.cinemaThirdTracking];
     const ships=[['Enterprise',sim.player],['Yorktown',sim.enemy]].map(([name,ship])=>{
       const model=scene.ships?.[name],center=model?.getWorldPosition&&scene.T?model.getWorldPosition(new scene.T.Vector3()).project(scene.camera):null;
       const corners=scene.cinemaSubjectBounds?.get(model)?.map(p=>model.localToWorld(p.clone()).project(scene.camera));
@@ -15,11 +17,12 @@
     });
     return copy({simulationTime:sim.time,turn:sim.turn?.number,running:sim.running,freeFlight:!!sim.freeFlight,context:{turnPhase:sim.turn?.phase,enterpriseManeuver:sim.turn?.maneuver,yorktownPhilosophy:sim.enemyPersonality,stationHull:sim.station?.hull},
       viewport:{width:scene.host?.clientWidth,height:scene.host?.clientHeight,aspect:scene.camera?.aspect},ships,
-      cameras:states.map((state,i)=>({id:feeds[i],position:vector(state?.position),gaze:vector(scene.cinemaShuttlePoses?.[i]?.gaze||state?.gaze),
+      cameras:cameraIndices.map((i,slot)=>{const state=states[i];return {id:feeds[i],position:vector(state?.position),gaze:vector(scene.cinemaShuttlePoses?.[slot]?.gaze||state?.gaze),
         velocity:vector(state?.velocity),speedWorldUnitsPerSecond:sim.running?(state?.velocity?.length?.()||0):0,reversing:!!state?.reversing,
-        capacityPercent:scene.cinemaSpeedPercents?.[i]??(i?75:200),speedLimitWorldUnitsPerSecond:state?.maxSpeed,
-        personality:scene.cinemaPersonalities?.[i]?.value??(i?1:0),personalityMode:i===0?'fixed cautious':scene.cinemaPersonalities?.[i]?.automatic?'automatic':'manual',zoom:state?.lensZoom,focus:state?.focus})),
-      director:{feed:feeds[active]??null,feedIndex:active,selectionMode:scene.cinemaDirector?.manual==null?'automatic':'manual',forced:!!scene.cinemaDirector?.manualOverride,
+        capacityPercent:scene.cinemaSpeedPercents?.[slot]??(slot?75:200),speedLimitWorldUnitsPerSecond:state?.maxSpeed,
+        personality:scene.cinemaPersonalities?.[slot]?.value??(slot?1:0),
+        personalityMode:slot===0?'fixed cautious':scene.cinemaPersonalities?.[slot]?.automatic?'automatic':'manual',zoom:state?.lensZoom,focus:state?.focus};}),
+      director:{feed:feeds[active]??null,feedIndex:active,shotType:scene.cinemaDirector?.shotType,selectionMode:scene.cinemaDirector?.manual==null?'automatic':'manual',forced:!!scene.cinemaDirector?.manualOverride,
         zoom:scene.camera?.zoom,fieldOfViewDegrees:scene.camera?.fov,manualZoom:scene.cinemaManualLenses?.[active]??null,pan:scene.cinemaDirectorPans?.[active]??null,explicitCrop:!!scene.cinemaMarqueeFrames?.[active],
         position:vector(scene.camera?.position),quaternion:scene.camera?.quaternion?{x:scene.camera.quaternion.x,y:scene.camera.quaternion.y,z:scene.camera.quaternion.z,w:scene.camera.quaternion.w}:null,
         projection:scene.camera?.projectionMatrix?.elements?Array.from(scene.camera.projectionMatrix.elements):null}});
@@ -43,7 +46,7 @@
         rules.push({kind:'framing',camera:feed,proposal:'Favor the observed subject coverage; use zoom only with comparable distance and aspect ratio.',zoom:{median:median(zooms),p10:quantile(zooms,.1),p90:quantile(zooms,.9)},combinedHullFrameFraction:{median:median(fills),p10:quantile(fills,.1),p90:quantile(fills,.9)},evidence:{manualEdits:edits.length,settledSamples:held.length},confidence:confidence(held.length)});
       }
     }
-    for(let camera=0;camera<3;camera++)for(const action of ['speed-setting','personality-setting']){
+    for(const camera of [0,1,2,6])for(const action of ['speed-setting','personality-setting']){
       const choices=events.filter(e=>e.action===action&&e.detail.camera===camera);
       if(choices.length){const last=choices.at(-1);rules.push({kind:action,camera:feeds[camera],proposal:'Retain the last explicitly chosen setting.',value:last.detail.value,mode:last.detail.mode??'manual',evidence:{explicitSettings:choices.length},confidence:'explicit setting'});}
     }

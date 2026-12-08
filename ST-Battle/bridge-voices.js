@@ -35,7 +35,9 @@ window.BattleBridgeVoices=class{
       if(!clipFor(role,text)){failed();return;}
       try{
         audio=new window.Audio(clipFor(role,text));this.current=audio;
-        audio.volume=.85*(window.BattleCrewVoiceGain??1);audio.onended=advance;
+        const level=.85*(window.BattleCrewVoiceGain??1);
+        if(window.BattleAudioMix)window.BattleAudioMix.setMediaVolume(audio,level);else audio.volume=level;
+        audio.onended=advance;
         audio.onerror=failed;window.BattleReplayCapture?.trackMedia(audio);Promise.resolve(audio.play()).catch(failed);
       }catch{failed();}
     };

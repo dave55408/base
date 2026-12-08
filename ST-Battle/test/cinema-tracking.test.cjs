@@ -16,6 +16,78 @@ function fixture(aspect=1.8,dual=false){
   return {s,T,frame};
 }
 
+test('four live rigs cover opening, chase, target lock, fly-by and bridge passes',()=>{
+  const {s,frame}=fixture(1.8,true),sim=s.sim;
+  s.liveCinemaRig=true;
+  Object.assign(sim,{time:0,running:true,maneuvering:true,player:{hull:100,speed:80,pitch:0,turnRate:0}});
+  Object.assign(sim.enemy,{speed:80,pitch:0,turnRate:0});
+  const advance=(seconds,dt=.05)=>{
+    for(let i=0;i<Math.round(seconds/dt);i++){sim.time+=dt;frame(dt);}
+  };
+  advance(.1);
+  assert.equal(s.cinemaDirector.active,0);
+  advance(3.8);
+  assert.equal(s.cinemaDirector.active,2);
+  advance(3.5);
+  assert.equal(s.cinemaDirector.active,1);
+  assert.deepEqual(Array.from(s.cinemaShuttlePoses,pose=>pose.label),['8 / WIDE','9 / CHASE','0 / TARGET','- / FLY-BY']);
+  assert(s.ships.Enterprise.position.clone().project(s.camera).y<0);
+  advance(1);sim.lock=true;advance(.05);assert.equal(s.cinemaDirector.active,2);
+  advance(3.55);assert.equal(s.cinemaDirector.active,1);
+  s.event({type:'launch',from:'Enterprise',to:'Yorktown'});advance(.05);
+  assert.equal(s.cinemaDirector.active,1);assert.equal(s.cinemaDirector.lastCutReason,'torpedo');
+  advance(.5);assert.equal(s.cinemaDirector.active,2);
+  advance(3.5);s.effects=[{kind:'beam',to:'Enterprise'}];sim.player.pitch=1;advance(.05);
+  assert.equal(s.cinemaDirector.active,1);assert.equal(s.cinemaDirector.lastCutReason,'evasive-broadside');
+  advance(1.3);assert.equal(s.cinemaDirector.active,6);
+  const flyBy=s.cinemaShuttlePoses[3].position.clone();
+  s.ships.Enterprise.position.z-=160;advance(.5);
+  assert(s.cinemaShuttlePoses[3].position.equals(flyBy));
+  advance(2.8);assert.equal(s.cinemaDirector.active,0);
+  assert(s.takeCinemaCamera(1,{bridge:true}));advance(.05);
+  assert.equal(s.cinemaDirector.active,1);assert.equal(s.cinemaDirector.bridge,true);
+  assert.equal(s.cinemaShuttlePoses[1].label,'= / BRIDGE');
+  assert.equal(s.cinemaShuttlePoses[1].position.z,s.ships.Enterprise.position.z-120);
+  assert.equal(s.cinemaShuttlePoses[1].gaze.z,-1);
+  s.takeCinemaCamera(null);advance(4.2);
+  assert.equal(s.cinemaDirector.active,1);
+  s.mode='tactical';advance(.05);
+  assert.equal(s.cinemaDirector.active,0);
+});
+
+test('Fly-by personality changes its standby shot and capacity caps travel to it',()=>{
+  const {s,frame}=fixture(1.8,true);
+  s.liveCinemaRig=true;
+  Object.assign(s.sim,{time:0,running:true,player:{hull:100,speed:0,pitch:0,turnRate:0}});
+  Object.assign(s.sim.enemy,{speed:0,pitch:0,turnRate:0});
+  s.cinemaPersonalities=[0,1,1,1].map(value=>({value,automatic:false}));
+  s.cinemaSpeedPercents=[200,75,75,0];
+  frame(0);
+  const flyBy=s.cinemaLiveFeeds[6],initial=flyBy.position.clone();
+  s.cinemaPersonalities[3].value=0;
+  frame(.1);
+  assert(flyBy.position.equals(initial));
+  assert(s.cinemaDirector.flyByDestination.y>initial.y);
+  s.cinemaSpeedPercents[3]=40;
+  frame(.1);
+  assert(flyBy.position.distanceTo(initial)>0);
+  assert(flyBy.velocity.length()<=flyBy.maxSpeed+1e-8);
+  assert.equal(flyBy.maxSpeed,120);
+});
+
+test('the master crane holds the pair and a ringed planet in frame while keeping their screen positions apart',()=>{
+  const {s,T,frame}=fixture(1.5,true);
+  s.liveCinemaRig=true;
+  Object.assign(s.sim,{time:0,running:true,maneuvering:true,player:{hull:100},planet:{x:-13000,y:-3000,z:-18000,radius:2800}});
+  frame(.05);
+  const a=s.ships.Enterprise.position.clone().project(s.camera),b=s.ships.Yorktown.position.clone().project(s.camera);
+  const planet=s.cinemaDirector.masterBackdrop.clone().project(s.camera);
+  for(const point of [a,b,planet])assert(Math.abs(point.x)<.9&&Math.abs(point.y)<.9);
+  assert(Math.abs(a.x)<.49&&Math.abs(b.x)<.49,'both ships clear the side overlays');
+  assert((a.x+b.x)*planet.x<0,'the fleet midpoint and planet are framed on opposite sides');
+  assert(s.camera.position.y>1200);
+});
+
 test('damage rack focus stays on the current feed and is occasional, visible-subject only',()=>{
   const {s,frame}=fixture(1.8,true);frame(.1,true);s.clock=30;s.project=()=>({visible:true});
   s.cinemaDirector.active=0;s.cinemaDirector.held=20;
