@@ -34527,6 +34527,7 @@ ${fade}`);
   }
 
   // delivery-trucks.js
+  var HOME_PICKUP_WHEELS = { frontAxleZ: -1.66, rearAxleZ: 1.68, tireWidth: 0.26 };
   function material(color, roughness = 0.72) {
     return new MeshStandardMaterial({ color, roughness });
   }
@@ -34735,8 +34736,8 @@ ${fade}`);
       box(truck, 0.035, 0.085, 0.18, amber, side * 0.94, 1.16, -2.34);
       const headlamp = addMesh(truck, new CylinderGeometry(0.13, 0.13, 0.045, 18), headlight, side * 0.69, 0.96, -2.69);
       headlamp.rotation.x = Math.PI / 2;
-      for (const axle of [-1.66, 1.68]) {
-        addMesh(truck, new CylinderGeometry(0.39, 0.39, 0.26, 20), rubber, side * 0.88, 0.39, axle).rotation.z = Math.PI / 2;
+      for (const axle of [HOME_PICKUP_WHEELS.frontAxleZ, HOME_PICKUP_WHEELS.rearAxleZ]) {
+        addMesh(truck, new CylinderGeometry(0.39, 0.39, HOME_PICKUP_WHEELS.tireWidth, 20), rubber, side * 0.88, 0.39, axle).rotation.z = Math.PI / 2;
         addMesh(truck, new CylinderGeometry(0.21, 0.21, 0.04, 18), chrome, side * 1.016, 0.39, axle).rotation.z = Math.PI / 2;
       }
     }
@@ -36878,8 +36879,11 @@ ${windshieldOpeningShader(-8e-3)}
       return new Box3().setFromObject(floor);
     });
     const homePickup = makeHomePickup();
-    homePickup.position.set(-4, hangarFloor, 18.5);
-    homePickup.rotation.y = -Math.PI / 2;
+    const { frontAxleZ, rearAxleZ, tireWidth } = HOME_PICKUP_WHEELS;
+    const parkingAngle = Math.asin(2 * tireWidth / (rearAxleZ - frontAxleZ));
+    homePickup.rotation.y = -Math.PI / 2 - parkingAngle;
+    homePickup.position.set(-4 - frontAxleZ, hangarFloor, 18.5);
+    homePickup.translateZ(-frontAxleZ);
     const pickupFill = new PointLight(16768949, 215, 14, 2);
     pickupFill.name = "Warm hangar light spill on the pickup";
     pickupFill.position.set(-2.6, 6.5, -1);

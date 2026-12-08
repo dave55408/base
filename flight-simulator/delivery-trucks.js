@@ -1,6 +1,8 @@
 import * as THREE from './vendor/three.module.js';
 import {deliveryMissions} from './delivery-missions.js';
 
+export const HOME_PICKUP_WHEELS = {frontAxleZ: -1.66, rearAxleZ: 1.68, tireWidth: 0.26};
+
 function material(color, roughness = 0.72) {
   return new THREE.MeshStandardMaterial({color, roughness});
 }
@@ -187,8 +189,8 @@ export function makeHomePickup() {
     box(truck,.035,.085,.18,amber,side*.94,1.16,-2.34);
     const headlamp = addMesh(truck,new THREE.CylinderGeometry(.13,.13,.045,18),headlight,side*.69,.96,-2.69);
     headlamp.rotation.x = Math.PI/2;
-    for(const axle of [-1.66,1.68]){
-      addMesh(truck,new THREE.CylinderGeometry(.39,.39,.26,20),rubber,side*.88,.39,axle).rotation.z=Math.PI/2;
+    for(const axle of [HOME_PICKUP_WHEELS.frontAxleZ,HOME_PICKUP_WHEELS.rearAxleZ]){
+      addMesh(truck,new THREE.CylinderGeometry(.39,.39,HOME_PICKUP_WHEELS.tireWidth,20),rubber,side*.88,.39,axle).rotation.z=Math.PI/2;
       addMesh(truck,new THREE.CylinderGeometry(.21,.21,.04,18),chrome,side*1.016,.39,axle).rotation.z=Math.PI/2;
     }
   }

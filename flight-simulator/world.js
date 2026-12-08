@@ -8,7 +8,7 @@ import {createHouseLights} from './house-lights.js';
 import {createHangarLighting} from './hangar-lights.js';
 import {HANGAR_SIDE_WALL_TEXTURE,HANGAR_BACK_WALL_TEXTURE} from './hangar-wall-texture.js';
 import {addAircraftLights} from './aircraft-lights.js';
-import {addDeliveryParking,makeHomePickup} from './delivery-trucks.js';
+import {addDeliveryParking,makeHomePickup,HOME_PICKUP_WHEELS} from './delivery-trucks.js';
 import {makeDirtRunwaySurface} from './dirt-runway.js';
 import {addCessnaLandingLights} from './landing-lights.js';
 import {addRudderDetails} from './rudder-details.js';
@@ -1193,9 +1193,12 @@ export function buildWorld(scene){
     return new THREE.Box3().setFromObject(floor);
   });
   const homePickup=makeHomePickup();
-  // Keep the pickup along the wall, clear of the bay and the Cessna’s wings.
-  homePickup.position.set(-4,hangarFloor,18.5);
-  homePickup.rotation.y=-Math.PI/2;
+  // Pivot around the front axle so the rear sits two tire widths closer to the bay.
+  const {frontAxleZ,rearAxleZ,tireWidth}=HOME_PICKUP_WHEELS;
+  const parkingAngle=Math.asin(2*tireWidth/(rearAxleZ-frontAxleZ));
+  homePickup.rotation.y=-Math.PI/2-parkingAngle;
+  homePickup.position.set(-4-frontAxleZ,hangarFloor,18.5);
+  homePickup.translateZ(-frontAxleZ);
   const pickupFill=new THREE.PointLight(0xffdfb5,215,14,2);
   pickupFill.name='Warm hangar light spill on the pickup';
   pickupFill.position.set(-2.6,6.5,-1);
