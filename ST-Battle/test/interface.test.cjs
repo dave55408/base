@@ -2248,6 +2248,44 @@ test('K7 attack callout ignores ship-to-ship fire, Enterprise shots, practice an
   h.elements['launch-practice'].onclick();h.sim.events.push({type:'beam',from:'Yorktown',to:'K7'});h.step(3260);assert(!players.some(p=>p.url==='assets/voices/allison-attacking-k7.mp3'));
 });
 
+test('Allison reports confirmed K7 destruction once instead of a queued attack warning',()=>{
+  const players=[],h=renderedHarness(players,{turnBased:true});h.sim.tick=()=>{};
+  h.elements['quick-battle'].onclick();h.step(3060);players.at(-1).onended();h.runTimers();players.at(-1).onended();
+  const clip='assets/voices/allison-destroyed-k7.mp3';
+  h.sim.damageStation(h.sim.enemy,10,'phaser');h.step(3200);
+  assert(!players.some(player=>player.url===clip),'a damaging hit does not trigger the destruction line');
+  h.sim.events.push({type:'launch',from:'Yorktown',to:'K7'});
+  h.sim.damageStation(h.sim.enemy,1000,'torpedo');h.step(3260);
+  assert(h.sim.station.destroyed);
+  assert.equal(players.at(-1).url,clip);
+  assert.equal(h.elements['helm-speaker'].textContent,'HELM (Allison)');
+  assert.equal(h.elements['helm-reply'].textContent,"They've destroyed K7!");
+  players.at(-1).onended();
+  h.sim.damageStation(h.sim.enemy,1000,'torpedo');h.step(3320);
+  assert.equal(players.filter(player=>player.url===clip).length,1);
+  assert(!players.some(player=>player.url==='assets/voices/allison-attacking-k7.mp3'));
+  assert(fs.statSync(path.join(root,clip)).size>1000);
+});
+
+test('Erica occasionally alternates damage reactions after serious Enterprise hull hits',()=>{
+  const players=[],h=renderedHarness(players,{turnBased:true});h.sim.tick=()=>{};
+  h.elements['quick-battle'].onclick();h.step(3060);players.at(-1).onended();h.runTimers();players.at(-1).onended();
+  const hit=(time,frame,hullDamage,reply,clip)=>{
+    h.sim.time=time;
+    h.sim.events.push({type:'impact',ship:'Enterprise',hullDamage,weapon:'torpedo'});
+    h.step(frame);
+    assert.equal(h.elements['helm-speaker'].textContent,'HELM (Erica)');
+    assert.equal(h.elements['helm-reply'].textContent,reply);
+    assert.equal(players.at(-1).url,clip);
+    assert(fs.statSync(path.join(root,clip)).size>1000);
+    players.at(-1).onended();
+  };
+  hit(1,3200,3,'Hull hit!','assets/Hull hit!_Erica.mp3');
+  hit(2,3260,12,'Ouch.','assets/voices/erica-ouch.mp3');
+  hit(3,3320,12,'Hull hit!','assets/Hull hit!_Erica.mp3');
+  hit(23,3380,12,'That hurt.','assets/voices/erica-that-hurt.mp3');
+});
+
 test('Allison says Scanning once for each successful sensor scan and respects voice mute',()=>{
   const players=[],h=renderedHarness(players,{turnBased:true});h.sim.tick=()=>{};
   h.elements['quick-battle'].onclick();h.step(3060);players.at(-1).onended();h.runTimers();players.at(-1).onended();

@@ -979,7 +979,8 @@
   let helmQueue=[],helmCurrent=null,helmRemaining=0,enterpriseVoiceLost=false;
   const announcedTorpedoes=new Set();
   let difficultCommandReply=0,directHitReply=0,collisionVoiceAt=-Infinity,k7AttackVoiceAt=-Infinity;
-  function clearHelm({welcome=true}={}){cinemaQAVoice?.reset();lastSpokenPhrase='';stopHelmSpeech({welcome});bridgeWarnings?.reset();announcedTorpedoes.clear();difficultCommandReply=0;directHitReply=0;collisionVoiceAt=-Infinity;k7AttackVoiceAt=-Infinity;helmQueue=[];helmCurrent=null;helmRemaining=0;helmSpeaking=false;enterpriseVoiceLost=false;$('helm-dialogue').hidden=true;}
+  let ericaDamageReply=0,ericaDamageVoiceAt=-Infinity;
+  function clearHelm({welcome=true}={}){cinemaQAVoice?.reset();lastSpokenPhrase='';stopHelmSpeech({welcome});bridgeWarnings?.reset();announcedTorpedoes.clear();difficultCommandReply=0;directHitReply=0;collisionVoiceAt=-Infinity;k7AttackVoiceAt=-Infinity;ericaDamageReply=0;ericaDamageVoiceAt=-Infinity;helmQueue=[];helmCurrent=null;helmRemaining=0;helmSpeaking=false;enterpriseVoiceLost=false;$('helm-dialogue').hidden=true;}
   function helmCommandIsDifficult(){
     const p=sim.player,t=sim.turn;
     if(sim.freeFlight||sim.result)return false;
@@ -1031,9 +1032,13 @@
       return;
     }
     const pass=sim.turn.number;
-    if(['beam','launch'].includes(event.type)&&event.from===sim.enemy.name&&event.to==='K7'&&!event.practice&&!sim.freeFlight&&sim.time-k7AttackVoiceAt>=12){
+    if(event.type==='station-destroyed'&&event.ship==='K7'){
+      const line=queueHelm('k7-destroyed','',"They've destroyed K7!",3,()=>!enterpriseVoiceLost,'allison');
+      if(line){helmQueue.splice(helmQueue.indexOf(line),1);helmQueue.unshift(line);}
+    }
+    if(['beam','launch'].includes(event.type)&&event.from===sim.enemy.name&&event.to==='K7'&&!event.practice&&!sim.freeFlight&&!sim.station.destroyed&&sim.time-k7AttackVoiceAt>=12){
       k7AttackVoiceAt=sim.time;const at=sim.time;
-      const line=queueHelm('k7-under-attack','',"They're attacking K-7!",3,()=>!enterpriseVoiceLost&&!sim.result&&!sim.freeFlight&&sim.time-at<=8,'allison');
+      const line=queueHelm('k7-under-attack','',"They're attacking K-7!",3,()=>!enterpriseVoiceLost&&!sim.result&&!sim.freeFlight&&!sim.station.destroyed&&sim.time-at<=8,'allison');
       if(line){helmQueue.splice(helmQueue.indexOf(line),1);helmQueue.unshift(line);}
     }
     if(event.type==='scan'){
@@ -1078,7 +1083,12 @@
     if(event.type==='impact'&&event.ship===sim.enemy.name&&['phaser','torpedo'].includes(event.weapon)&&event.amount>0&&!event.practice&&!sim.freeFlight)queueHelm('weapon-direct-hit','',['Direct Hit!','Direct hit to Yorktown!'][directHitReply++%2],2,()=>!enterpriseVoiceLost,'allison');
     if(event.type==='impact'&&event.ship===sim.player.name&&event.hullDamage>0&&!event.practice&&!sim.freeFlight){
       const hitAt=sim.time,frameAt=lastFrame;
-      queueHelm('hull-hit','','Hull hit!',3,()=>!sim.result&&sim.time-hitAt<=2&&lastFrame-frameAt<=2000);
+      let reply='Hull hit!';
+      if(!sim.result&&(event.hullDamage>=8||event.failure)&&hitAt-ericaDamageVoiceAt>=20){
+        reply=['Ouch.','That hurt.'][ericaDamageReply++%2];
+        ericaDamageVoiceAt=hitAt;
+      }
+      queueHelm('hull-hit','',reply,3,()=>!sim.result&&sim.time-hitAt<=2&&lastFrame-frameAt<=2000);
     }
     if(event.type==='warp')queueHelm('warp','','Warp complete.',2);
     if(event.type==='destroyed'){

@@ -74,6 +74,29 @@ test('planet completes one rotation in twenty simulation minutes and follows rep
   scene.sim.running=false;scene.updatePlanetRotation();assert(Math.abs(scene.planetSurface.rotation.y-Math.PI/2)<1e-8,'unchanged simulation time freezes rotation');
 });
 
+test('the flush Mars hangar doors slide apart on approach and close on departure',()=>{
+  const c={window:{},Battle:B,console,AbortController};vm.createContext(c);
+  for(const file of ['vendor/three.js','scene.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),c);
+  const scene=Object.create(c.window.BattleScene.prototype);scene.T=c.window.AlpineThree;scene.sim=new B.Simulation();scene.planet=scene.makePlanet();
+  const {planet,player}=scene.sim,entranceZ=planet.z-planet.radius;
+  const {hangarSlide,hangarDetail}=scene.planetSurface.material.uniforms;
+  Object.assign(player,{x:planet.x,y:planet.y+B.PLANET_HANGAR.centerY});
+  const approach=(range,seconds=0)=>{
+    player.z=entranceZ-range;
+    for(let i=0;i<Math.round(seconds/.1);i++){scene.sim.time+=.1;scene.updatePlanetRotation();}
+    if(seconds===0)scene.updatePlanetRotation();
+  };
+  approach(4000);assert.equal(hangarSlide.value,0);assert.equal(hangarDetail.value,0);
+  approach(1500);assert.equal(hangarSlide.value,0);assert(hangarDetail.value>.8,'the aqua panels appear before the doors move');
+  approach(925,.8);assert(Math.abs(hangarSlide.value-.5)<1e-8);
+  approach(925,.8);assert(Math.abs(hangarSlide.value-1)<1e-8,'both doors finish opening even if Enterprise stops');
+  approach(550);assert.equal(hangarSlide.value,1,'the full aperture is clear before entry');
+  approach(-100);assert.equal(hangarSlide.value,1,'the doors stay open from inside near the entrance');
+  approach(1250);assert.equal(hangarSlide.value,1,'the doors hold for a departing ship near the entrance');
+  approach(1700,.8);assert(Math.abs(hangarSlide.value-.5)<1e-8);
+  approach(4000,1);assert.equal(hangarSlide.value,0);assert.equal(hangarDetail.value,0);
+});
+
 test('rendered planet is a uniformly scaled sphere at the physical navigation position',()=>{
   const c={window:{},Battle:B,console,AbortController};vm.createContext(c);
   for(const file of ['vendor/three.js','scene.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),c);

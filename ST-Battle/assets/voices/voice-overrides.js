@@ -41,6 +41,8 @@ Object.assign(window.BattleVoiceClips, {
   "allison\nYorktown missed!": "assets/voices/allison-yorktown-missed-synth.mp3",
   "helm\nYorktown missed!": "assets/voices/allison-yorktown-missed-synth.mp3",
   "helm\nHull hit!": "assets/Hull hit!_Erica.mp3",
+  "helm\nOuch.": "assets/voices/erica-ouch.mp3",
+  "helm\nThat hurt.": "assets/voices/erica-that-hurt.mp3",
   "helm\nWarp complete.": "assets/Warp complete_Erica.mp3",
   "helm\nHelm lost!": "assets/Helm lost!_Erica.mp3",
   "helm\nYorktown disabled.": "assets/Yorktown disabled_Erica.mp3",
@@ -82,6 +84,7 @@ Object.assign(window.BattleVoiceClips, {
 // New rendered responses replace synthesized dialogue for either helm role.
 for(const role of ['allison','helm'])window.BattleVoiceClips[role+'\nWeapons are back online']='assets/voices/allison-weapons-back-online.mp3';
 for(const role of ['allison','helm'])window.BattleVoiceClips[role+'\n'+"They're attacking K-7!"]='assets/voices/allison-attacking-k7.mp3';
+window.BattleVoiceClips["allison\nThey've destroyed K7!"]='assets/voices/allison-destroyed-k7.mp3';
 for (const [text, file] of [
   ['Direct hit to Yorktown!', 'Direct hit to Yorktown!'],
   ["We've lost the port engine!", "We've lost the port engine!"],

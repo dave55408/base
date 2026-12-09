@@ -292,3 +292,11 @@ The standard Enterprise and Yorktown nacelle pylons keep their fore/aft edges pa
 Selected alternating bridge POV shots ease into stronger magnification (up to 2.8x) when the forward target is clear and the camera is steady. The lens fits Yorktown's full hull inside the viewscreen opening with margins, returns smoothly to its wider setting off air, and freezes while paused. The four-second bridge-shot minimum is preserved.
 
 Replays primarily use the live Cinema director and its bridge POVs. Confirmed penetrating hits can receive an occasional hull-detail insert after an established Camera A shot and at least ten seconds of opening coverage. Inserts hold for 2.75 seconds, return through A, and are separated by at least eighteen seconds of Cinema coverage. Damage inserts keep the burn aligned with its moving hull and use a dedicated unzoomed detail lens; destruction returns to the main coverage.
+
+**Live Wide framing rule.** After the establishing shots, center Enterprise and Yorktown together and crop around both complete hulls. Move the Wide shuttle using its fixed automatic lens. Keep it farther from the action than Fly-by and outside Fly-by when both shuttles are on the same side. When spacing allows, aim to fill about 70% of the visible frame along the limiting dimension. K7 and the planet can sit outside the action crop. Pull back for sector arrivals and selected hull-damage aftermath shots.
+
+Wide's shuttle speed slider caps all physical camera moves, including reframing and spacing corrections. At 0% Wide can pan from its current position. Fly-by makes outward moves as Wide gains clearance.
+
+**Live 180-degree rule.** Wide establishes which side of the line between the ships the audience is seeing. Fly-by and Target set up on that side, and the director gives their shuttles time to reposition before taking them live. When Wide shows the ships from the other side, it holds briefly to establish the new screen direction before the other cameras follow.
+
+The live director holds every automatic shot for at least one second, including reaction shots and returns to Wide or Chase. Manual camera takes are immediate.

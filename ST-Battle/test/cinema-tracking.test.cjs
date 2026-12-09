@@ -17,7 +17,7 @@ function fixture(aspect=1.8,dual=false){
 }
 
 test('four live rigs cover opening, chase, target lock, fly-by and bridge passes',()=>{
-  const {s,frame}=fixture(1.8,true),sim=s.sim;
+  const {s,T,frame}=fixture(1.8,true),sim=s.sim;
   s.liveCinemaRig=true;
   Object.assign(sim,{time:0,running:true,maneuvering:true,player:{hull:100,speed:80,pitch:0,turnRate:0}});
   Object.assign(sim.enemy,{speed:80,pitch:0,turnRate:0});
@@ -36,7 +36,7 @@ test('four live rigs cover opening, chase, target lock, fly-by and bridge passes
   advance(3.55);assert.equal(s.cinemaDirector.active,1);
   s.event({type:'launch',from:'Enterprise',to:'Yorktown'});advance(.05);
   assert.equal(s.cinemaDirector.active,1);assert.equal(s.cinemaDirector.lastCutReason,'torpedo');
-  advance(.5);assert.equal(s.cinemaDirector.active,2);
+  advance(1);assert.equal(s.cinemaDirector.active,2);
   advance(3.5);s.effects=[{kind:'beam',to:'Enterprise'}];sim.player.pitch=1;advance(.05);
   assert.equal(s.cinemaDirector.active,1);assert.equal(s.cinemaDirector.lastCutReason,'evasive-broadside');
   advance(1.3);assert.equal(s.cinemaDirector.active,6);
@@ -44,11 +44,24 @@ test('four live rigs cover opening, chase, target lock, fly-by and bridge passes
   s.ships.Enterprise.position.z-=160;advance(.5);
   assert(s.cinemaShuttlePoses[3].position.equals(flyBy));
   advance(2.8);assert.equal(s.cinemaDirector.active,0);
+  s.cinemaManualLenses=[null,2];
   assert(s.takeCinemaCamera(1,{bridge:true}));advance(.05);
   assert.equal(s.cinemaDirector.active,1);assert.equal(s.cinemaDirector.bridge,true);
   assert.equal(s.cinemaShuttlePoses[1].label,'= / BRIDGE');
-  assert.equal(s.cinemaShuttlePoses[1].position.z,s.ships.Enterprise.position.z-120);
-  assert.equal(s.cinemaShuttlePoses[1].gaze.z,-1);
+  const forwardEye=new T.Vector3(),forwardGaze=new T.Vector3();
+  s.enterpriseForwardPose(forwardEye,forwardGaze);
+  assert(s.cinemaShuttlePoses[1].position.equals(forwardEye));
+  assert(s.cinemaShuttlePoses[1].gaze.equals(forwardGaze));
+  assert.equal(s.camera.zoom,1,'Bridge has the Forward lens even after Chase was zoomed');
+  const renders=[];
+  s.enterpriseViewscreen={scene:{},camera:{}};s.updateBridgeIndicatorLights=()=>{};
+  s.renderer={autoClear:true,render:(scene,camera)=>renders.push([scene,camera])};
+  s.renderEnterpriseViewscreen();
+  s.mode='forward';
+  s.renderEnterpriseViewscreen();
+  assert.equal(renders.length,2);
+  assert.deepEqual(renders[0],renders[1],'Cinema Bridge composites the same viewscreen as Forward');
+  s.mode='cinematic';
   s.takeCinemaCamera(null);advance(4.2);
   assert.equal(s.cinemaDirector.active,1);
   s.mode='tactical';advance(.05);
@@ -75,17 +88,326 @@ test('Fly-by personality changes its standby shot and capacity caps travel to it
   assert.equal(flyBy.maxSpeed,120);
 });
 
-test('the master crane holds the pair and a ringed planet in frame while keeping their screen positions apart',()=>{
+test('live Fly-by accelerates, pans gradually and brakes into its shot',()=>{
+  const {s,frame}=fixture(1.8,true),sim=s.sim;
+  s.liveCinemaRig=true;
+  Object.assign(sim,{time:0,running:true,player:{hull:100}});
+  frame(0);
+  const flyBy=s.cinemaLiveFeeds[6],start=flyBy.position.clone(),firstAim=flyBy.gaze.clone();
+  for(const ship of Object.values(s.ships))ship.position.z+=400;
+  const advance=count=>{
+    for(let i=0;i<count;i++){sim.time+=.1;frame(.1);}
+  };
+  advance(1);
+  assert(flyBy.position.distanceTo(start)>0);
+  assert(flyBy.velocity.length()<=17.5+1e-8,'the first move is limited by acceleration');
+  assert(flyBy.gaze.angleTo(firstAim)<.035,'a new angle is picked up with a gradual pan');
+  advance(6);
+  const speed=flyBy.velocity.length(),beforeTake=flyBy.position.clone();
+  assert(speed>40&&speed<flyBy.maxSpeed);
+  assert(s.takeCinemaCamera(6));advance(1);
+  assert(flyBy.position.distanceTo(beforeTake)>0,'the shuttle coasts after going live');
+  assert(flyBy.velocity.length()<speed,'the shuttle brakes into the shot');
+  advance(40);
+  assert.equal(flyBy.velocity.length(),0);
+  const settled=flyBy.position.clone();
+  advance(5);
+  assert(flyBy.position.equals(settled),'the settled fly-by holds its vantage point');
+});
+
+test('live automatic shots survive a replacement cue and battle ending for at least one second',()=>{
+  const {s,frame}=fixture(1.8,true),sim=s.sim;
+  s.liveCinemaRig=true;
+  Object.assign(sim,{time:0,running:true,player:{hull:100}});
+  const advance=seconds=>{
+    for(let i=0;i<Math.round(seconds/.05);i++){sim.time+=.05;frame(.05);}
+  };
+  advance(4.5);
+  s.cueLiveCinema(2,'reaction',.4,4);
+  assert(s.cinemaLiveCue.until-s.cinemaLiveCue.stages[0].start>=1);
+  advance(.6);
+  assert.equal(s.cinemaDirector.active,2);
+  const cutTime=sim.time-s.cinemaDirector.held;
+  s.cueLiveCinema(0,'impact',2,5);
+  for(let i=0;i<24&&s.cinemaDirector.active===2;i++)advance(.05);
+  assert.equal(s.cinemaDirector.active,0);
+  assert(sim.time-cutTime>=1-1e-9,'even a higher-priority cue must wait for the current shot');
+
+  sim.running=false;sim.result='defeat';
+  advance(.9);
+  assert(s.holdLiveEnding(),'keep the shot on air over the start of the ending');
+  advance(.15);
+  assert(!s.holdLiveEnding());
+});
+
+test('live Fly-by and Target follow the screen direction last shown by Wide',()=>{
+  const {s,T,frame}=fixture(1.8,true),sim=s.sim;
+  s.liveCinemaRig=true;
+  Object.assign(sim,{time:0,running:true,player:{hull:100}});
+  s.ships.Yorktown.position.set(0,0,-900);
+  const advance=seconds=>{
+    for(let i=0;i<Math.round(seconds/.05);i++){sim.time+=.05;frame(.05);}
+  };
+  const sideOf=index=>{
+    const a=s.ships.Enterprise.position,b=s.ships.Yorktown.position;
+    const axis=b.clone().sub(a).cross(new T.Vector3(0,1,0)).normalize();
+    return Math.sign(s.cinemaLiveFeeds[index].position.clone().sub(a.clone().lerp(b,.5)).dot(axis));
+  };
+  advance(.1);
+  const initial=sideOf(0);
+  assert.equal(s.cinemaDirector.liveActionSign,initial);
+  assert.equal(sideOf(2),initial);
+  assert.equal(sideOf(6),initial);
+  s.takeCinemaCamera(1);advance(.1);
+  s.ships.Yorktown.position.z=900;
+  advance(.1);
+  assert.equal(sideOf(0),-initial);
+  assert.equal(s.cinemaDirector.liveActionSign,initial,'a reversal off air cannot reset continuity');
+  s.takeCinemaCamera(null);
+  s.cinemaSpeedPercents=[200,75,0,75];
+  s.cueLiveCinema(2,'test-action',2,5);
+  advance(1);
+  assert.equal(s.cinemaDirector.active,0,'cut to Wide first when Target has crossed the line');
+  advance(.1);
+  assert.equal(s.cinemaDirector.liveActionSign,-initial);
+  assert.equal(s.cinemaDirector.active,0,'hold Wide long enough to show the reversal');
+  s.takeCinemaCamera(0);
+  s.cinemaSpeedPercents[2]=75;
+  advance(10);
+  s.takeCinemaCamera(null);
+  for(const index of [2,6]){
+    s.cueLiveCinema(index,'test-action',8,5);
+    advance(2.5);
+    assert.equal(s.cinemaDirector.active,index);
+    assert.equal(sideOf(index),sideOf(0));
+  }
+});
+
+test('the establishing master tightens around both ships and frames K7 and the planet',()=>{
   const {s,T,frame}=fixture(1.5,true);
   s.liveCinemaRig=true;
-  Object.assign(s.sim,{time:0,running:true,maneuvering:true,player:{hull:100},planet:{x:-13000,y:-3000,z:-18000,radius:2800}});
+  Object.assign(s.sim,{time:0,running:true,maneuvering:true,player:{hull:100},
+    station:{x:-350,y:-35,z:-530,radius:190},planet:{x:-13000,y:-3000,z:-18000,radius:2800}});
   frame(.05);
-  const a=s.ships.Enterprise.position.clone().project(s.camera),b=s.ships.Yorktown.position.clone().project(s.camera);
-  const planet=s.cinemaDirector.masterBackdrop.clone().project(s.camera);
-  for(const point of [a,b,planet])assert(Math.abs(point.x)<.9&&Math.abs(point.y)<.9);
-  assert(Math.abs(a.x)<.49&&Math.abs(b.x)<.49,'both ships clear the side overlays');
-  assert((a.x+b.x)*planet.x<0,'the fleet midpoint and planet are framed on opposite sides');
-  assert(s.camera.position.y>1200);
+  const a=s.ships.Enterprise.position,b=s.ships.Yorktown.position;
+  const {station,planet}=s.sim;
+  const assertVisible=point=>{
+    const p=point.clone().project(s.camera);
+    assert(Math.abs(p.x)<.96&&Math.abs(p.y)<.96&&p.z>-1&&p.z<1);
+    return p;
+  };
+  const ships=[assertVisible(a),assertVisible(b)];
+  for(const x of [-1,1])for(const y of [-1,1])for(const z of [-1,1]){
+    assertVisible(new T.Vector3(station.x+x*station.radius,station.y+y*station.radius,station.z+z*station.radius));
+  }
+  const backdrop=s.cinemaDirector.masterBackdrop,planetCenter=assertVisible(backdrop);
+  for(const [x,y] of [[1,0],[-1,0],[0,1],[0,-1]]){
+    assertVisible(backdrop.clone().add(new T.Vector3(x,y,0).applyQuaternion(s.camera.quaternion).multiplyScalar(planet.radius)));
+  }
+  assert(planetCenter.y>Math.max(...ships.map(point=>point.y)));
+  assert(s.camera.position.distanceTo(a.clone().lerp(b,.5))<2350,'the establishing shuttle moves closer than the old wide shot');
+});
+
+test('live Wide moves in after the opening and pulls back after a confirmed hit',()=>{
+  const {s,T,frame}=fixture(1.5,true),sim=s.sim;
+  s.liveCinemaRig=true;
+  Object.assign(sim,{time:0,running:true,maneuvering:true,player:{hull:100,x:0,y:0,z:0}});
+  s.ships.Yorktown.position.set(0,180,-800);
+  for(const ship of Object.values(s.ships)){
+    ship.add(new T.Mesh(new T.BoxGeometry(200,100,240),new T.MeshBasicMaterial()));
+  }
+  s.ships.Yorktown.rotation.set(.17,-.3,.12);
+  const advance=seconds=>{
+    for(let i=0;i<Math.round(seconds/.05);i++){sim.time+=.05;frame(.05);}
+  };
+  const mid=s.ships.Enterprise.position.clone().lerp(s.ships.Yorktown.position,.5);
+  const range=()=>s.cinemaShuttlePoses[0].position.distanceTo(mid);
+  advance(.05);const opening=range();
+  advance(3);assert(range()>opening*.95);
+  for(let i=0;i<700&&s.cinemaDirector.lastCutReason!=='close-pair';i++)advance(.05);
+  assert.equal(s.cinemaDirector.active,0);
+  assert.equal(s.cinemaDirector.lastCutReason,'close-pair');
+  advance(1);
+  const close=range();
+  assert(close<opening*.75,'the Wide shuttle physically closes the distance');
+  const assertCrop=()=>{
+    const projected=Object.values(s.ships).flatMap(ship=>
+      s.cinemaSubjectBounds.get(ship).map(point=>ship.localToWorld(point.clone()).project(s.camera)));
+    for(const axis of ['x','y']){
+      const low=Math.min(...projected.map(point=>point[axis])),high=Math.max(...projected.map(point=>point[axis]));
+      assert(low>-.76&&high<.76,'both hulls fit with room at the edges');
+      assert(Math.abs(high+low)<.08,'the combined hulls are centered in the visible frame');
+    }
+    const span=axis=>Math.max(...projected.map(point=>point[axis]))-Math.min(...projected.map(point=>point[axis]));
+    assert(Math.max(span('x'),span('y'))>1.2,'the pair fills at least 60 percent of a frame dimension');
+  };
+  assertCrop();
+  for(let i=0;i<10;i++)frame(0);
+  assert.equal(range(),close,'paused frames hold the camera position');
+  s.takeCinemaCamera(0);
+  s.panelProjection={visibleWidth:750,visibleHeight:600};
+  s.host={getBoundingClientRect:()=>({width:1000,height:800})};
+  advance(4);s.expandPanelView();assertCrop();
+  s.panelProjection=null;advance(4);
+  s.takeCinemaCamera(null);
+  s.addHullScar=s.burst=()=>{};
+  s.event({type:'impact',ship:'Yorktown',weapon:'phaser',hullDamage:8});
+  advance(1);assert.equal(s.cinemaDirector.active,2);
+  advance(2.2);assert.equal(s.cinemaDirector.active,0);
+  assert(range()>close+200,'Wide gains context during the damage pullback');
+  advance(14);assert(range()<close+120,'the camera closes in again after the aftermath at its configured speed');
+});
+
+test('live Chase, Target and Fly-by default to 75 percent and Chase translation respects the cap',()=>{
+  const {s,T,frame}=fixture(1.8,true);
+  s.liveCinemaRig=true;
+  Object.assign(s.sim,{time:0,running:true,player:{hull:100}});
+  frame(.1);
+  s.takeCinemaCamera(0);
+  for(let i=0;i<60;i++)frame(.1);
+  const expected=225;
+  for(const index of [1,2,6])assert.equal(s.cinemaLiveFeeds[index].maxSpeed,expected);
+  const chase=s.cinemaLiveFeeds[1],previous=chase.position.clone(),initialSpeed=chase.velocity.length();
+  s.ships.Enterprise.position.add(new T.Vector3(0,0,-35));
+  frame(.1);
+  assert(chase.velocity.length()<=initialSpeed+17.5+1e-8,'Chase builds speed when Enterprise pulls away');
+  assert(chase.position.distanceTo(previous)<expected*.1);
+  for(let i=0;i<30;i++){
+    const before=chase.position.clone();
+    s.ships.Enterprise.position.z-=35;frame(.1);
+    assert(chase.position.distanceTo(before)<=expected*.1+1e-8);
+  }
+  assert(chase.velocity.length()>expected*.95,'Chase builds toward its configured top speed');
+});
+
+test('settled live Chase pushes in and drifts toward Wide at a fixed focal length',()=>{
+  const {s,frame}=fixture(1.8,true),sim=s.sim;
+  s.liveCinemaRig=true;
+  Object.assign(sim,{time:0,running:true,player:{hull:100}});
+  const advance=seconds=>{
+    for(let i=0;i<Math.round(seconds/.05);i++){sim.time+=.05;frame(.05);}
+  };
+  advance(3);
+  assert(s.takeCinemaCamera(1));
+  advance(.25);
+  const chase=s.cinemaLiveFeeds[1],start=chase.position.clone(),lens=chase.lensZoom;
+  const wideSide=Math.sign(s.cinemaLiveFeeds[0].position.x);
+  advance(7.5);
+  assert(chase.position.z<start.z-40,'Chase dollies closer behind Enterprise');
+  assert((chase.position.x-start.x)*wideSide>20,'Chase slides toward the side shown by Wide');
+  assert.equal(chase.lensZoom,lens);
+  const close=chase.position.clone();
+  for(let i=0;i<5;i++)frame(0);
+  assert(chase.position.equals(close),'a paused shot holds its position');
+  advance(5);
+  assert(chase.position.z>close.z+25,'the camera eases back out as the shot continues');
+  s.ships.Enterprise.position.z-=400;
+  const phase=s.cinemaDirector.chaseDrift;
+  advance(.1);
+  assert.equal(s.cinemaDirector.chaseDrift,phase,'Chase catches up before resuming the move');
+});
+
+test('live Chase and Target can fly tighter shots while keeping the tracked hull in frame',()=>{
+  const {s,T,frame}=fixture(1.8,true);
+  s.liveCinemaRig=true;
+  Object.assign(s.sim,{time:0,running:true,player:{hull:100}});
+  s.cinemaPersonalities=[0,1,1,1].map(value=>({value,automatic:false}));
+  s.ships.Yorktown.position.set(0,0,-800);
+  s.ships.Enterprise.add(new T.Mesh(new T.BoxGeometry(140,70,200),new T.MeshBasicMaterial()));
+  s.ships.Yorktown.add(new T.Mesh(new T.BoxGeometry(108,46,150),new T.MeshBasicMaterial()));
+  const advance=seconds=>{
+    for(let i=0;i<Math.round(seconds/.1);i++){s.sim.time+=.1;frame(.1);}
+  };
+  advance(4);
+  for(const [index,name,maxRange] of [[1,'Enterprise',300],[2,'Yorktown',205]]){
+    s.takeCinemaCamera(index);advance(7);
+    const ship=s.ships[name],eye=s.cinemaLiveFeeds[index].position;
+    const range=eye.distanceTo(s.cinemaSubject(ship));
+    assert(range<maxRange,name+' gets physically closer, distance '+range);
+    for(const corner of s.cinemaSubjectBounds.get(ship)){
+      const point=ship.localToWorld(corner.clone()).project(s.camera);
+      assert(Math.abs(point.x)<.95&&Math.abs(point.y)<.95&&point.z>-1&&point.z<1,name+' stays in frame');
+    }
+  }
+});
+
+test('live Chase swings around an Enterprise turn and pans into the new angle',()=>{
+  const {s,T,frame}=fixture(1.8,true);
+  s.liveCinemaRig=true;
+  Object.assign(s.sim,{time:0,running:true,player:{hull:100}});
+  for(let i=0;i<45;i++)frame(.1);
+  s.takeCinemaCamera(1);
+  const chase=s.cinemaLiveFeeds[1],before=chase.position.clone(),gaze=chase.gaze.clone();
+  s.ships.Enterprise.rotation.y=-Math.PI/2;
+  const aft=new T.Vector3(0,0,1).applyQuaternion(s.ships.Enterprise.quaternion);
+  frame(.1);
+  assert(chase.position.distanceTo(before)<5,'Chase carries its momentum into the turn');
+  assert(chase.gaze.angleTo(gaze)<.035,'the aim eases into the pan');
+  let mostSideTravel=0;
+  for(let i=0;i<75;i++){
+    frame(.1);
+    mostSideTravel=Math.max(mostSideTravel,Math.abs(chase.position.x-before.x));
+    assert(chase.velocity.length()<=chase.maxSpeed+1e-8);
+  }
+  assert(mostSideTravel>180&&chase.position.dot(aft)>190,'the shuttle swings around to the new aft quarter');
+  assert(chase.gaze.angleTo(gaze)>.5,'the camera follows Enterprise into the new angle');
+});
+
+test('live Wide eases into a new aim even with its shuttle stopped',()=>{
+  const {s,frame}=fixture(1.8,true);
+  s.liveCinemaRig=true;
+  s.cinemaSpeedPercents=[0,75,75,75];
+  Object.assign(s.sim,{time:0,running:true,player:{hull:100}});
+  frame(.05);
+  s.takeCinemaCamera(0);
+  const wide=s.cinemaLiveFeeds[0],eye=wide.position.clone(),initialAim=wide.gaze.clone(),lens=wide.lensZoom;
+  for(const ship of Object.values(s.ships)){ship.position.x+=1300;ship.position.z-=600;}
+  frame(.05);
+  assert(wide.gaze.angleTo(initialAim)<.01,'Wide begins the pan with limited angular acceleration');
+  const firstAim=wide.gaze.clone();
+  frame(0);
+  assert(wide.gaze.angleTo(firstAim)<1e-7,'the aim holds through a paused frame');
+  for(let i=0;i<100;i++){s.sim.time+=.05;frame(.05);}
+  assert(wide.gaze.angleTo(initialAim)>.2,'Wide settles into the redirected view');
+  assert(wide.position.equals(eye));
+  assert.equal(wide.lensZoom,lens);
+});
+
+test('live Wide respects its speed slider during Fly-by spacing moves with a fixed lens',()=>{
+  const {s,T,frame}=fixture(1.8,true),sim=s.sim;
+  s.liveCinemaRig=true;
+  Object.assign(sim,{time:0,running:true,player:{hull:100},planet:{x:-13000,y:-3000,z:-18000,radius:2800}});
+  s.ships.Yorktown.position.set(0,0,-500);
+  const advance=seconds=>{
+    for(let i=0;i<Math.round(seconds/.05);i++){
+      const before=s.cinemaLiveFeeds?.[0]?.position.clone();
+      sim.time+=.05;frame(.05);
+      const wide=s.cinemaLiveFeeds[0];
+      if(before)assert(before.distanceTo(wide.position)<=wide.maxSpeed*.05+1e-8);
+      assert(wide.velocity.length()<=wide.maxSpeed+1e-8);
+    }
+  };
+  advance(25);s.takeCinemaCamera(6);advance(.05);
+  const wide=s.cinemaLiveFeeds[0],flyBy=s.cinemaLiveFeeds[6];
+  const mid=s.ships.Enterprise.position.clone().lerp(s.ships.Yorktown.position,.5);
+  const side=wide.gaze.clone().setY(0).normalize().negate();
+  const firstRange=wide.position.distanceTo(mid),fixedLens=wide.lensZoom;
+  s.cinemaSpeedPercents=[0,75,75,75];
+  const stopped=wide.position.clone();
+  flyBy.position.copy(mid).add(new T.Vector3(0,0,1600));
+  advance(.2);
+  assert(wide.position.equals(stopped),'at zero percent even a spacing correction must wait');
+  s.cinemaSpeedPercents[0]=100;
+  for(const offset of [new T.Vector3(0,0,1600),side.clone().multiplyScalar(1500)]){
+    flyBy.position.copy(mid).add(offset);
+    advance(30);
+    assert(wide.position.distanceTo(mid)>=flyBy.position.distanceTo(mid)+99.99);
+    assert(wide.position.clone().sub(flyBy.position).dot(side)>=99.99);
+    assert.equal(wide.lensZoom,fixedLens);
+  }
+  s.takeCinemaCamera(0);advance(40);
+  assert(wide.position.distanceTo(mid)<firstRange+10,'Wide moves back in once Fly-by clears');
+  assert.equal(wide.lensZoom,fixedLens);
 });
 
 test('damage rack focus stays on the current feed and is occasional, visible-subject only',()=>{
