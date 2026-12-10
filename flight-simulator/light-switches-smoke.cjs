@@ -1,9 +1,16 @@
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require(require.resolve('playwright',{paths:[__dirname,'C:/Users/David Granholm/.codex/games/elf-adventure']}));const {createServer}=require('./server.cjs');
 (async()=>{const server=createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;try{
-browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});const page=await browser.newPage({viewport:{width:1200,height:850}}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:'+server.address().port);await page.waitForFunction(()=>window.AlpineFlight?.ready,null,{timeout:90000});
+browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});const page=await browser.newPage({viewport:{width:1200,height:850}}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'commit'});await page.waitForFunction(()=>window.AlpineFlight?.ready,null,{timeout:120000});
 const point=await page.evaluate(()=>{
-  const a=AlpineFlight;a.start();a.model.update=()=>{};a.scenery.set('night');
+  const a=AlpineFlight;
+  let welcomeFlash=false;
+  for(let i=0;i<20;i++){
+    a.aircraft.updateLights(.1);
+    welcomeFlash ||= a.aircraft.strobes.every(s=>s.glow.visible);
+  }
+  if(a.state.mode!=='ready'||!welcomeFlash)throw Error('The aircraft must flash its strobes on the welcome screen');
+  a.start();a.model.update=()=>{};a.scenery.set('night');
   for(const id of ['runway-lights-switch','landing-lights-switch','strobe-lights-switch'])if(document.getElementById(id).getAttribute('aria-pressed')!=='false')throw Error('Light switch must default off');
   if(a.aircraft.landingLightRig.visible||a.aircraft.strobes.some(s=>s.glow.visible))throw Error('Switches did not turn lamps off');
   const runway=document.getElementById('runway-lights-switch'),landing=document.getElementById('landing-lights-switch');

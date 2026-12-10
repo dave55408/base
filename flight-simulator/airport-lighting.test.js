@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from './vendor/three.module.js';
-import {AIRPORT,AIRPORTS} from './flight.js';
+import {AIRPORT,AIRPORTS,SOUTH_STRIP} from './flight.js';
 import {createAirportLighting,papiWhiteCount} from './airport-lighting.js';
 
 test('both airports have paired white edges, blue taxiways, four-light PAPIs and civil beacons',()=>{
-  const lights=createAirportLighting(new THREE.Scene(),AIRPORTS);
+  const lights=createAirportLighting(new THREE.Scene(),[...AIRPORTS,SOUTH_STRIP]);
   assert.equal(lights.ends.length,4);assert.equal(lights.papis.length,4);assert.equal(lights.beacons.length,2);
   for(const a of AIRPORTS){
     const row=lights.batches.find(b=>b.name===a.name+' white runway edges'),p=row.geometry.attributes.position;
@@ -36,7 +36,7 @@ test('taxiway markers and their fixtures stay outside hangar footprints',()=>{
     assert(!inside(position.x,position.z));
   }
 });
-test('airport illumination is enabled only for Sunrise, Sunset and Night',()=>{
+test('edge, taxiway and beacon lighting is enabled only for Sunrise, Sunset and Night',()=>{
   const lights=createAirportLighting(new THREE.Scene(),AIRPORTS);
   for(const mode of ['original','valley','spring','rose-dawn']){lights.setMode(mode);assert.equal(lights.enabled,false);}
   for(const mode of ['sunrise','sunset','night']){lights.setMode(mode);assert.equal(lights.enabled,true);}
@@ -50,13 +50,26 @@ test('thresholds show green on approach and red inside the runway at either end'
     lights.update(0,new THREE.Vector3(a.x,a.elevation+1,a.z));assert(!row.greenRow.visible);assert(row.redRow.visible);
   }
 });
-test('PAPI transitions from four red through two white/two red to four white on both approaches',()=>{
+test('PAPI shows all five indications from outboard to inboard in daylight and at night',()=>{
   assert.deepEqual([2,2.7,3,3.3,4].map(papiWhiteCount),[0,1,2,3,4]);
-  const lights=createAirportLighting(new THREE.Scene(),AIRPORTS);lights.setMode('night');
-  for(const p of lights.papis)for(const [angle,count] of [[2,0],[3,2],[4,4]]){
-    lights.update(0,new THREE.Vector3(p.airport.x,p.y+1000*Math.tan(angle*Math.PI/180),p.z+p.end*1000));
-    assert.equal(p.whiteCount,count);assert(p.boxes.every(b=>b.visible));
-    assert.equal(p.boxes.filter(b=>b.material.color.getHex()===0xfff4df).length,count);
+  const lights=createAirportLighting(new THREE.Scene(),AIRPORTS);
+  for(const mode of ['original','night']){
+    lights.setMode(mode);
+    for(const p of lights.papis){
+      assert(p.boxes.every((box,i)=>box.position.z===p.z&&
+        -p.end*(box.position.x-p.airport.x)>p.airport.width/2&&
+        (i===0||Math.abs(p.boxes[i-1].position.x-p.airport.x)>Math.abs(box.position.x-p.airport.x))
+      ));
+      for(const [angle,pattern] of [[2,'RRRR'],[2.7,'WRRR'],[3,'WWRR'],[3.3,'WWWR'],[4,'WWWW']]){
+        lights.update(0,new THREE.Vector3(p.airport.x,p.y+1000*Math.tan(angle*Math.PI/180),p.z+p.end*1000));
+        assert(p.boxes.every(box=>box.visible&&box.parent.visible));
+        assert.equal(p.boxes.map(box=>box.material.color.getHex()===0xfff4df?'W':'R').join(''),pattern);
+      }
+      lights.update(0,new THREE.Vector3(p.airport.x+350,p.y+50,p.z+p.end*1000));
+      assert(p.boxes.every(box=>!box.visible));
+      lights.update(0,new THREE.Vector3(p.airport.x,p.y+50,p.threshold-p.end*100));
+      assert(p.boxes.every(box=>!box.visible));
+    }
   }
 });
 test('beacon rotates and alternates directional white and green flashes',()=>{
@@ -64,4 +77,17 @@ test('beacon rotates and alternates directional white and green flashes',()=>{
   lights.update(0,view);assert.equal(b.white.material.opacity,1);assert.equal(b.green.material.opacity,0);
   lights.update(2,view);assert(b.green.material.opacity>.99);assert.equal(b.white.material.opacity,0);
   lights.setMode('original');const angle=b.head.rotation.y;lights.update(1,view);assert.equal(b.head.rotation.y,angle);
+});
+test('an elevated chase camera does not change the PAPI indication',()=>{
+  const lights=createAirportLighting(new THREE.Scene(),AIRPORTS),p=lights.papis[0];
+  const eye=new THREE.Vector3(p.airport.x,p.y+350*Math.tan(Math.PI/60),p.z+p.end*350);
+  const chase=eye.clone().add(new THREE.Vector3(0,8,p.end*30));
+  lights.update(0,chase);
+  assert.equal(p.whiteCount,4);
+  lights.update(0,chase,eye);
+  assert.equal(p.whiteCount,2);
+  assert(p.boxes.every(box=>box.visible));
+  eye.y-=8;
+  lights.update(0,chase,eye);
+  assert.equal(p.whiteCount,0);
 });

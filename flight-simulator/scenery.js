@@ -5,6 +5,7 @@ import {addCessnaSceneryLighting} from './paint-finish.js';
 import {AIRPORT} from './flight.js';
 
 const AIRFRAME_DAYLIGHT_CONTRAST=new Map([['original',.26],['valley',.20],['spring',.20]]);
+const RUNWAY_DAYLIGHT_DARKENING={original:.14,valley:.18,spring:.18};
 
 export const SCENERY_PRESETS=[
   {id:'original',label:'Overcast',caption:'Overcast',cabinFloor:0x3a3a3a,fog:'#b8c0bc',fogDensity:.00029},
@@ -172,13 +173,14 @@ export function createSceneryController(scene,world,renderer,onChange=()=>{},ini
   const tintedCessnaMaterials=new WeakSet();
   const reflectionTint={horizon:new THREE.Color(),
     zenith:new THREE.Color(),sunGlow:new THREE.Color(),sunDirection:new THREE.Vector3(),
-    atmosphere:{value:0},contrast:{value:0}};
+    atmosphere:{value:0},contrast:{value:0},controlReflectionNeutrality:{value:0}};
   const getCessnaEnvironment=createCessnaEnvironment(renderer,scene,world,hemi,peaks);
   function refreshMaterials(){
     const twilight=['rose-dawn','sunrise','sunset'].includes(current.id);
     const night=current.id==='night';
     reflectionTint.atmosphere.value=twilight?1:0;
     reflectionTint.contrast.value=AIRFRAME_DAYLIGHT_CONTRAST.get(current.id)??0;
+    reflectionTint.controlReflectionNeutrality.value=twilight||night?.85:0;
     if(twilight){
       reflectionTint.horizon.copy(uniforms.skyHorizon.value).convertSRGBToLinear();
       reflectionTint.zenith.copy(uniforms.skyTop.value).convertSRGBToLinear();
@@ -206,6 +208,7 @@ export function createSceneryController(scene,world,renderer,onChange=()=>{},ini
   const displayColor=(key,value)=>uniforms[key].value.copy(new THREE.Color(value).convertLinearToSRGB());
   function set(id){
     const preset=SCENERY_PRESETS.find(p=>p.id===id);if(!preset)throw new Error('Unknown scenery: '+id);current=preset;world.airportLighting?.setMode(id);world.houseLights?.setMode(id);world.hangarLighting?.setMode(id);uniforms.nightMode.value=id==='night'?1:0;
+    world.setRunwayDarkening(RUNWAY_DAYLIGHT_DARKENING[id]??0);
     uniforms.sunsetMode.value=id==='sunset'?1:0;
     midgroundHaze.value=id==='original'?.25:0;
     uniforms.horizonGlowStrength.value=id==='sunset'?1.55:id==='sunrise'?1:0;

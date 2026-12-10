@@ -16,7 +16,8 @@ import {addControlSurfaceRibs,applyPaintFinish} from './paint-finish.js';
 import {addRecessedIntakes,roundCowling,SPINNER_RING_COLOR} from './nose-intakes.js';
 import {addRedCowling} from './side-stripe.js';
 import {applyReferenceProportions,bodyPoint,bodySourceYAt,bodySourceZAt,CABIN_KEEL_BREAK,CESSNA_PROPELLER_SCALE,CESSNA_PROPELLER_Z,FIN_HEIGHT_SCALE,wingPoint} from './aircraft-proportions.js';
-import {AIRPORT,SECOND_AIRPORT,AIRPORTS,LANDING_SITES,AIRPORT_APRONS,CLOUDREST_HANGAR_02,CLOUDREST_TAXIWAY_LIGHT,SOUTH_STRIP,SOUTH_SETTLEMENT,GROUND_CLEARANCE,terrainHeight,riverX,riverWidth} from './flight.js';
+import {AIRPORT,SECOND_AIRPORT,AIRPORTS,LANDING_SITES,AIRPORT_APRONS,CLOUDREST_HANGAR_02,CLOUDREST_TAXIWAY_LIGHT,SOUTH_STRIP,SOUTH_SETTLEMENT,SOUTHDELL_HILL,GROUND_CLEARANCE,terrainHeight,riverX,riverWidth} from './flight.js';
+import {courseHangar,obstacleGates} from './flight-challenges.js';
 
 export function randomGenerator(seed){return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};}
 const standard=(color,extra={})=>new THREE.MeshStandardMaterial({color,roughness:.88,...extra});
@@ -631,6 +632,7 @@ export function makeAircraft({livery='classic'}={}){
   if(polished){
     const controlSkin=cream.clone();controlSkin.name='Plain silver control surfaces';
     controlSkin.color.set(0xbfc2c1);controlSkin.roughness=.24;controlSkin.envMapIntensity=1.18;
+    controlSkin.userData.neutralCessnaControlReflections=true;
     const movingSurfaces=new Set([...flaps,...ailerons,...elevators,rudder]);
     // Keep the same physical tile size on fixed wings, tail surfaces, struts, and gear.
     group.traverse(part=>{
@@ -708,8 +710,19 @@ export function buildWorld(scene){
   }
   rippleGeometry.setAttribute('position',new THREE.Float32BufferAttribute(ripples,3));scene.add(new THREE.LineSegments(rippleGeometry,new THREE.LineBasicMaterial({color:0xe7ead4,transparent:true,opacity:.18})));
   // Fields and landing strip. Airport buildings and the town sit on the same flat apron.
-  const taxiPaint=standard(0xe2c34b,{polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),asphalt=standard(0x4d5851),paint=standard(0xe8e3ce,{polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),grass=standard(0x9fae70),road=standard(0x9b9882),roof=standard(0x9f6751),stone=standard(0xd9c4a0),glass=standard(0x446c70,{roughness:.3});
-  const designatorInset=72,runwayFocusDepth={value:0};
+  const taxiPaint=standard(0xe2c34b,{polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),asphalt=standard(0x525458),paint=standard(0xe8e3ce,{polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),grass=standard(0x9fae70),road=standard(0x77797b),roof=standard(0x9f6751),stone=standard(0xd9c4a0),glass=standard(0x446c70,{roughness:.3});
+  function shadeAsphalt(shader){
+    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+      // Keep asphalt mostly gray under colored lighting and retain the baked runway markings.
+      const vec3 pavementLuma=vec3(.2126,.7152,.0722);
+      float asphaltMask=1.0-smoothstep(.22,.65,dot(diffuseColor.rgb,pavementLuma));
+      outgoingLight=mix(outgoingLight,vec3(dot(outgoingLight,pavementLuma)),.65*asphaltMask);
+      #include <opaque_fragment>
+    `);
+  }
+  asphalt.onBeforeCompile=road.onBeforeCompile=shadeAsphalt;
+  const designatorInset=72,runwayFocusDepth={value:0},runwayDarkening={value:0};
+  function setRunwayDarkening(amount){runwayDarkening.value=amount;}
   const designatorPosition=new THREE.Vector3(AIRPORT.x,AIRPORT.elevation+.24,AIRPORT.z+AIRPORT.length/2-designatorInset);
   const focusInCamera=new THREE.Vector3();
   function updateRunwayFocus(camera,active){
@@ -727,7 +740,7 @@ export function buildWorld(scene){
     const patchPixels=patchContext.createImageData(patches.width,patches.height);
     for(let i=0;i<patchPixels.data.length;i+=4){
       const shade=Math.round((noise()-.5)*20);
-      patchPixels.data.set([77+shade,88+shade,81+shade,255],i);
+      patchPixels.data.set([82+shade,84+shade,88+shade,255],i);
     }
     if(tiled){
       const rowBytes=patches.width*4;
@@ -767,6 +780,7 @@ export function buildWorld(scene){
   tarmacMap.wrapS=tarmacMap.wrapT=THREE.RepeatWrapping;
   tarmacMap.anisotropy=8;
   const tarmac=standard(0xffffff,{map:tarmacMap});
+  tarmac.onBeforeCompile=shadeAsphalt;
   function pavedTarmac(parent,name,w,h,d,x,y,z){
     const pavement=box(parent,w,h,d,tarmac,x,y,z);
     const {position,normal,uv}=pavement.geometry.attributes;
@@ -818,9 +832,12 @@ export function buildWorld(scene){
     const surface=asphalt.clone();surface.color.setHex(0xffffff);surface.map=texture;
     surface.customProgramCacheKey=()=>featured?'cloudrest-runway-focus':'ridgeview-runway';
     surface.onBeforeCompile=shader=>{
-      shader.fragmentShader=shader.fragmentShader
+      shadeAsphalt(shader);
+      shader.uniforms.runwayDarkening=runwayDarkening;
+      shader.fragmentShader='uniform float runwayDarkening;\n'+shader.fragmentShader
         .replace('#include <shadowmap_pars_fragment>','#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>')
         .replace('#include <opaque_fragment>',`
+          outgoingLight*=1.0-runwayDarkening*asphaltMask;
           // Give the paint and the asphalt between markings the same cast-shadow contrast.
           outgoingLight*=mix(.48,1.,getShadowMask());
           #include <opaque_fragment>
@@ -951,12 +968,37 @@ export function buildWorld(scene){
     photo.name=name;
     photo.rotation.y=rotation;
   }
-  for(const [index,z] of [cloudrestZ+230,CLOUDREST_HANGAR_02.z].entries()){
+  const closedCourseWall=new THREE.Group(),openCourseWall=new THREE.Group();
+  const courseHangarObstacle={x:courseHangar.x,z:courseHangar.z,w:52,d:56,top:47.5};
+  const courseHangarWalls=[
+    {...courseHangarObstacle,bottom:36.2},
+    {...courseHangarObstacle,top:20.4},
+    ...[-1,1].map(side=>({x:courseHangar.x,z:courseHangar.z+side*26,w:52,d:2,top:36.2})),
+    ...[-24,24].flatMap(x=>[-1,1].map(side=>({x:courseHangar.x+x,z:courseHangar.z+side*19,w:3,d:14,top:36.2}))),
+  ];
+  let courseDoorOpen=false;
+  function setObstacleCourse(active){
+    if(courseDoorOpen===active)return;
+    const index=obstacles.indexOf(active?courseHangarObstacle:courseHangarWalls[0]);
+    obstacles.splice(index,active?1:courseHangarWalls.length,...(active?courseHangarWalls:[courseHangarObstacle]));
+    courseDoorOpen=active;closedCourseWall.visible=!active;openCourseWall.visible=active;
+  }
+  for(const [index,z] of [courseHangar.z,CLOUDREST_HANGAR_02.z].entries()){
     const hangar=new THREE.Group();hangar.name='Hangar '+(index+1);hangar.position.set(CLOUDREST_HANGAR_02.x,20.2,z);scene.add(hangar);hangars.push(hangar);
     box(hangar,CLOUDREST_HANGAR_02.width,.4,CLOUDREST_HANGAR_02.depth,stone,0,0,0).name='Hangar floor';
-    box(hangar,1,18,52,metal,-24,9,0);
+    const rearWall=index===0?closedCourseWall:hangar;
+    if(index===0){
+      openCourseWall.name='Hangar 01 open rear doors';
+      openCourseWall.visible=false;hangar.add(closedCourseWall,openCourseWall);
+      for(const side of [-1,1]){
+        box(openCourseWall,1,18,14,metal,-24,9,side*19);
+        box(openCourseWall,1.25,16,.6,trim,-24,8,side*courseHangar.doorHalfWidth);
+      }
+      box(openCourseWall,1.8,2,52,trim,-24,17,0);
+    }
+    box(rearWall,1,18,52,metal,-24,9,0);
     mesh(hangar,rearPeakWall,metal,-24.5,0,0).rotation.y=Math.PI/2;
-    addHangarWallPhoto(hangar,'Hangar back wall photo',backWallMaterial,backWallPhoto,rearWallX,0,Math.PI/2);
+    addHangarWallPhoto(rearWall,'Hangar back wall photo',backWallMaterial,backWallPhoto,rearWallX,0,Math.PI/2);
     addHangarWallPhoto(hangar,'Hangar rear peak photo',backWallMaterial,rearPeakPhoto,rearWallX,0,Math.PI/2);
     addHangarWallPhoto(hangar,'Hangar rear header photo',sideWallMaterial,rearHeaderPhoto,-23.48,0,Math.PI/2);
     addHangarWallPhoto(hangar,'Hangar rear crossbeam photo',sideWallMaterial,rearCrossBeamPhoto,-23.47,0,Math.PI/2);
@@ -974,13 +1016,13 @@ export function buildWorld(scene){
       const middle=(left+right)/2,halfSpan=(right-left)/2;
       const length=Math.hypot(rearBraceRise,halfSpan);
       for(const end of [left,right]){
-        const brace=box(hangar,.065,length,.095,rearBraceMetal,braceX,rearBraceCenterY,(middle+end)/2);
+        const brace=box(rearWall,.065,length,.095,rearBraceMetal,braceX,rearBraceCenterY,(middle+end)/2);
         brace.name='Hangar rear bay brace';
         brace.rotation.x=Math.atan2(end-middle,rearBraceRise);
       }
-      box(hangar,.065,rearBraceRise,.065,rearBraceMetal,braceX,rearBraceCenterY,middle)
+      box(rearWall,.065,rearBraceRise,.065,rearBraceMetal,braceX,rearBraceCenterY,middle)
         .name='Hangar rear bay upright';
-      box(hangar,.045,.13,.17,wallJoint,braceX+.031,rearBraceBottom,middle)
+      box(rearWall,.045,.13,.17,wallJoint,braceX+.031,rearBraceBottom,middle)
         .name='Hangar rear bay joint';
     }
     for(const side of [-1,1]){
@@ -1030,7 +1072,7 @@ export function buildWorld(scene){
     });
     const finish=mesh(hangar,interiorFloor,polishedConcrete,rearWallX+sideWallWidth/2,hangarFloor+.004,0);
     finish.name='Polished hangar concrete';finish.receiveShadow=true;
-    obstacles.push({x:-475,z,w:52,d:56,top:47.5});
+    obstacles.push(index===0?courseHangarObstacle:{x:-475,z,w:52,d:56,top:47.5});
   }
   const terminalZ=cloudrestZ+50;
   box(scene,36,11,25,stone,-430,25.5,terminalZ).castShadow=true;box(scene,38,1,28,roof,-430,31.5,terminalZ);
@@ -1146,12 +1188,12 @@ export function buildWorld(scene){
   const crossing=new THREE.Group();crossing.name='Southdell timber bridge';scene.add(crossing);
   const timber=standard(0x80634b),deckTimber=standard(0xa48665);
   terrain.updateMatrixWorld(true);
-  const roadRay=new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(0,-1,0));
-  function roadHeight(x,z){
-    roadRay.ray.origin.set(x,2500,z);
-    return roadRay.intersectObject(terrain,false)[0]?.point.y??terrainHeight(x,z);
+  const groundRay=new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(0,-1,0));
+  function groundMeshHeight(x,z){
+    groundRay.ray.origin.set(x,2500,z);
+    return groundRay.intersectObject(terrain,false)[0]?.point.y??terrainHeight(x,z);
   }
-  const deckTop=Math.max(roadHeight(westBank,southBridgeZ),roadHeight(eastBank,southBridgeZ))+2.6;
+  const deckTop=Math.max(groundMeshHeight(westBank,southBridgeZ),groundMeshHeight(eastBank,southBridgeZ))+2.6;
   const bridgeRoadWidth=12,deckBottom=deckTop-2.2,southBridgeObstacles=[];
   function bridgePart(x,z,w,d,bottom,top,material,kind){
     const part=box(crossing,w,top-bottom,d,material,x,(bottom+top)/2,z);
@@ -1168,7 +1210,7 @@ export function buildWorld(scene){
   }
   for(const offset of [-.25,.25]){
     const x=southBridgeX+southBridgeLength*offset;
-    bridgePart(x,southBridgeZ,6,10,roadHeight(x,southBridgeZ)-.6,deckBottom,stone,'bridge pillar');
+    bridgePart(x,southBridgeZ,6,10,groundMeshHeight(x,southBridgeZ)-.6,deckBottom,stone,'bridge pillar');
   }
   obstacles.push(...southBridgeObstacles);
   const southBridge={x:southBridgeX,z:southBridgeZ,length:southBridgeLength,obstacles:southBridgeObstacles};
@@ -1180,7 +1222,7 @@ export function buildWorld(scene){
       const f=i/sections,cx=from[0]+dx*f,cz=from[1]+dz*f;
       for(const side of [-1,1]){
         const x=cx+side*dz/length*5.5,z=cz-side*dx/length*5.5;
-        const ground=roadHeight(x,z)+.30,raised=from[2]??to[2];
+        const ground=groundMeshHeight(x,z)+.30,raised=from[2]??to[2];
         const y=raised===undefined?ground:THREE.MathUtils.lerp(ground,raised,from[2]===undefined?f:1-f);
         positions.push(x,y,z);
       }
@@ -1199,8 +1241,19 @@ export function buildWorld(scene){
   const eastApproach=[[eastBank,southBridgeZ,deckTop],[eastBank+55,southBridgeZ],[eastBank+225,southBridgeZ+40]];
   for(const approach of [westApproach,eastApproach])for(let i=1;i<approach.length;i++)bridgeRoad(approach[i-1],approach[i]);
   // Pine forests are instanced, keeping thousands of trees inexpensive to draw.
-  const treeCount=4800,trunks=new THREE.InstancedMesh(new THREE.CylinderGeometry(.65,1,6,5),standard(0x705d3e),treeCount),pines=new THREE.InstancedMesh(new THREE.ConeGeometry(5,19,7),standard(0x346553),treeCount),tops=new THREE.InstancedMesh(new THREE.ConeGeometry(3.8,14,6),standard(0x52826a),treeCount),dummy=new THREE.Object3D();
+  const treeCount=4800,hillTreeCount=96,treeCapacity=treeCount+hillTreeCount;
+  const trunks=new THREE.InstancedMesh(new THREE.CylinderGeometry(.65,1,6,5),standard(0x705d3e),treeCapacity);
+  const pines=new THREE.InstancedMesh(new THREE.ConeGeometry(5,19,7),standard(0x346553),treeCapacity);
+  const tops=new THREE.InstancedMesh(new THREE.ConeGeometry(3.8,14,6),standard(0x52826a),treeCapacity),dummy=new THREE.Object3D();
   let count=0;
+  function plantTree(x,y,z,nextRandom){
+    const s=.7+nextRandom()*1.35;
+    dummy.position.set(x,y+3*s,z);dummy.scale.setScalar(s);dummy.rotation.y=nextRandom()*Math.PI;dummy.updateMatrix();trunks.setMatrixAt(count,dummy.matrix);
+    dummy.position.y=y+12*s;dummy.updateMatrix();pines.setMatrixAt(count,dummy.matrix);
+    dummy.position.y=y+22*s;dummy.updateMatrix();tops.setMatrixAt(count,dummy.matrix);
+    const tint=new THREE.Color().setHSL(.39+nextRandom()*.035,.18+nextRandom()*.12,.27+nextRandom()*.17);
+    pines.setColorAt(count,tint);tops.setColorAt(count,tint.clone().multiplyScalar(1.15));count++;
+  }
   function plantTrees(target,minZ,maxZ,nextRandom){
     let attempts=0;
     while(count<target&&attempts++<30000){
@@ -1208,13 +1261,18 @@ export function buildWorld(scene){
       if(LANDING_SITES.some(a=>Math.abs(x-a.x)<280&&Math.abs(z-a.z)<a.length/2+140)||y>1450||riverDistance<riverWidth(z)+45||x> -1160&&x< -210&&z>cloudrestZ-580&&z<cloudrestZ+770)continue;
       if(Math.abs(x-village.x)<225&&Math.abs(z-village.z)<265)continue;
       if(Math.abs(z-southBridgeZ)<62&&x>village.x-18&&x<eastBank+240||Math.abs(x-village.x)<18&&z>southBridgeZ&&z<village.z)continue;
-      const s=.7+nextRandom()*1.35;dummy.position.set(x,y+3*s,z);dummy.scale.setScalar(s);dummy.rotation.y=nextRandom()*Math.PI;dummy.updateMatrix();trunks.setMatrixAt(count,dummy.matrix);
-      dummy.position.y=y+12*s;dummy.updateMatrix();pines.setMatrixAt(count,dummy.matrix);dummy.position.y=y+22*s;dummy.updateMatrix();tops.setMatrixAt(count,dummy.matrix);
-      const tint=new THREE.Color().setHSL(.39+nextRandom()*.035,.18+nextRandom()*.12,.27+nextRandom()*.17);pines.setColorAt(count,tint);tops.setColorAt(count,tint.clone().multiplyScalar(1.15));count++;
+      plantTree(x,y,z,nextRandom);
     }
   }
   plantTrees(2400,-7500,6000,random);
   plantTrees(treeCount,6000,22300,southernTerrainRandom);
+  const hillRandom=randomGenerator(18427);
+  for(let i=0;i<hillTreeCount;i++){
+    const angle=hillRandom()*Math.PI*2,radius=Math.sqrt(hillRandom())*.86;
+    const x=SOUTHDELL_HILL.x+Math.cos(angle)*radius*SOUTHDELL_HILL.radiusX;
+    const z=SOUTHDELL_HILL.z+Math.sin(angle)*radius*SOUTHDELL_HILL.radiusZ;
+    plantTree(x,groundMeshHeight(x,z),z,hillRandom);
+  }
   for(const m of [trunks,pines,tops]){m.name='Forest trees';m.count=count;m.castShadow=false;m.receiveShadow=false;scene.add(m);}
   // A timber bridge across the river adds a landmark on the northern circuit.
   const bridgeZ=-1200,bridgeX=riverX(bridgeZ),wood=standard(0x956b47);
@@ -1229,6 +1287,23 @@ export function buildWorld(scene){
   obstacles.push(...bridgeObstacles);
   const bridge={x:bridgeX,z:bridgeZ,length:360,obstacles:bridgeObstacles};
   const gates=[];
+  const courseHoops=obstacleGates.map((gate,index)=>{
+    const hoop=new THREE.Group();
+    hoop.name=`Course hoop ${index+1} · ${gate.label}`;
+    hoop.position.set(gate.x,gate.y,gate.z);
+    const ring=mesh(hoop,new THREE.TorusGeometry(gate.radius+.4,.4,8,48),new THREE.MeshBasicMaterial({color:0xffc969}));
+    ring.rotation.y=-gate.heading;
+    const canvas=document.createElement('canvas');canvas.width=384;canvas.height=72;
+    const ctx=canvas.getContext('2d');
+    ctx.fillStyle='#142e35';ctx.fillRect(0,0,384,72);
+    ctx.fillStyle='#fff1cf';ctx.font='bold 24px Arial';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(`${index+1} · ${gate.label}`,192,36);
+    const label=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(canvas),transparent:true}));
+    const labelWidth=Math.max(24,gate.radius*3.5);
+    label.position.y=gate.radius+labelWidth/8;label.scale.set(labelWidth,labelWidth*72/384,1);
+    hoop.add(label);hoop.visible=false;scene.add(hoop);
+    return hoop;
+  });
   const airportMarkers=LANDING_SITES.map(a=>{
     const markerCanvas=document.createElement('canvas');markerCanvas.width=512;markerCanvas.height=96;const mc=markerCanvas.getContext('2d');mc.fillStyle='#133d3bc9';mc.beginPath();mc.roundRect(3,3,506,90,18);mc.fill();mc.strokeStyle='#e3d1a887';mc.stroke();mc.fillStyle='#ffedbe';mc.font='24px Arial';mc.textAlign='center';mc.fillText(a.name.toUpperCase(),256,58);
     const marker=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(markerCanvas),transparent:true,depthTest:false,opacity:.85}));marker.position.set(a.x,a.elevation+75,a.z);marker.scale.set(130,24,1);scene.add(marker);return marker;
@@ -1268,7 +1343,7 @@ export function buildWorld(scene){
   hangars[1].add(homePickup);
   const homeMarker=airportMarkers[0],airportLighting=createAirportLighting(scene,AIRPORTS,hangarFootprints),hangarLighting=createHangarLighting(scene,hangars);
   obstacles.push({...CLOUDREST_TAXIWAY_LIGHT,w:.5,d:.5,top:45.5},{x:SECOND_AIRPORT.x+148,z:SECOND_AIRPORT.z+60,w:.5,d:.5,top:SECOND_AIRPORT.elevation+25.5});
-  return {sky,sun,water,bridge,southBridge,deliveryParking:addDeliveryParking(scene),homePickup,updateRunwayFocus,airportLighting,houseLights,hangarLighting,hangars,parkedAircraft,setParkedLivery,remoteAirport:remote,southSettlement:south,dirtRunway,airportMarkers,gates,homeMarker,obstacles,terrain,trees:count};
+  return {sky,sun,water,bridge,southBridge,deliveryParking:addDeliveryParking(scene),homePickup,updateRunwayFocus,setRunwayDarkening,airportLighting,houseLights,hangarLighting,hangars,parkedAircraft,setParkedLivery,remoteAirport:remote,southSettlement:south,dirtRunway,airportMarkers,gates,courseHoops,setObstacleCourse,homeMarker,obstacles,terrain,trees:count};
 }
 
 

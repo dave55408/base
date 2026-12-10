@@ -5,6 +5,7 @@ const preferenceKeys = {desktop: 'alpine-flight-graphics-resolution', mobile: 'a
 
 export function createFlightResolution(renderer, controls, compactViewport) {
   const presets = {desktop: 'high', mobile: 'low'};
+  let mobilePreview;
   const viewport = () => compactViewport.matches ? 'mobile' : 'desktop';
   for (const [mode, key] of Object.entries(preferenceKeys)) {
     try {
@@ -20,6 +21,17 @@ export function createFlightResolution(renderer, controls, compactViewport) {
       button.setAttribute('aria-pressed', String(button.dataset.resolution === preset));
     }
   }
+  function savePreset(mode) {
+    try { localStorage.setItem(preferenceKeys[mode], presets[mode]); } catch {}
+  }
+  function beginMobilePreview() { mobilePreview = presets.mobile; }
+  function finishMobilePreview(commit) {
+    if (mobilePreview === undefined) return;
+    if (!commit) presets.mobile = mobilePreview;
+    else if (presets.mobile !== mobilePreview) savePreset('mobile');
+    mobilePreview = undefined;
+    updateSelection();
+  }
   updateSelection();
   compactViewport.addEventListener('change', updateSelection);
   for (const button of buttons) {
@@ -27,7 +39,7 @@ export function createFlightResolution(renderer, controls, compactViewport) {
       const mode = viewport(), preset = button.dataset.resolution;
       presets[mode] = preset;
       updateSelection();
-      try { localStorage.setItem(preferenceKeys[mode], preset); } catch {}
+      if (mode !== 'mobile' || mobilePreview === undefined) savePreset(mode);
     });
   }
 
@@ -89,7 +101,7 @@ export function createFlightResolution(renderer, controls, compactViewport) {
     return region.set(x, y, endX - x, endY - y);
   }
 
-  return function renderFlight(scene, camera, panelFace) {
+  function renderFlight(scene, camera, panelFace) {
     renderer.getSize(size);
     const {x: width, y: height} = size;
     const nativeRatio = window.devicePixelRatio || 1;
@@ -139,5 +151,6 @@ export function createFlightResolution(renderer, controls, compactViewport) {
       renderer.setViewport(0, 0, width, height);
       renderer.setScissor(0, 0, width, height);
     }
-  };
+  }
+  return {renderFlight, beginMobilePreview, finishMobilePreview};
 }

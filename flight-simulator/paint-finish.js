@@ -8,6 +8,7 @@ export function addCessnaSceneryLighting(material,tint){
   const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
   const coat=material.userData.cessnaCoat;
   const polished=material.userData.cessnaEnvironment;
+  const neutralControlReflections=material.userData.neutralCessnaControlReflections;
   material.onBeforeCompile=function(shader,renderer){
     compile.call(this,shader,renderer);
     shader.uniforms.cessnaCoat={value:coat};
@@ -37,6 +38,15 @@ if(cessnaDaylightContrast>0.0){
 }
 #include <opaque_fragment>
 `);
+      if(neutralControlReflections){
+        shader.uniforms.cessnaControlNeutrality=tint.controlReflectionNeutrality;
+        shader.fragmentShader='uniform float cessnaControlNeutrality;\n'+shader.fragmentShader.replace('#include <aomap_fragment>',`
+// Desaturate the terrain reflected in the silver controls in low light.
+float controlReflectionLuma=dot(reflectedLight.indirectSpecular,vec3(.2126,.7152,.0722));
+reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,vec3(controlReflectionLuma),cessnaControlNeutrality);
+#include <aomap_fragment>
+`);
+      }
       return;
     }
     Object.assign(shader.uniforms,{cessnaAtmosphere:tint.atmosphere,cessnaHorizon:{value:tint.horizon},
@@ -56,7 +66,7 @@ if(cessnaAtmosphere>0.0 && gl_FrontFacing){
 }
 `);
   };
-  material.customProgramCacheKey=()=>key+(polished?'-cessna-environment-coat':'-cessna-scenery-coat');
+  material.customProgramCacheKey=()=>key+(polished?'-cessna-environment-coat':'-cessna-scenery-coat')+(neutralControlReflections?'-neutral-controls':'');
   material.needsUpdate=true;
 }
 

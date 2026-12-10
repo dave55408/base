@@ -29,11 +29,12 @@ export function jetInstrumentReadings(state){
 }
 
 export function createFlightInstruments(canvas){
-  const c=canvas.getContext('2d');let baro=29.92,readings,columns;
+  const c=canvas.getContext('2d');let baro=29.92,readings,compactLayout;
   function setCompactLayout(compact){
-    const next=compact?3:6;
-    if(columns===next)return;
-    columns=next;canvas.width=320*columns;canvas.height=318*(6/columns);
+    if(compactLayout===compact)return;
+    compactLayout=compact;
+    canvas.width=compact?720:1920;
+    canvas.height=compact?352:318;
   }
   setCompactLayout(false);
   let night=false,white='#e4e6de',muted='#9ca8a7',gold='#efc781';
@@ -87,10 +88,70 @@ export function createFlightInstruments(canvas){
     text('UP',x+43,y-32,14,muted);text('DOWN',x+43,y+29,14,muted);text(jet?'1000 FT / MIN':'100 FT / MIN',x,y-66,13,muted);pointer(x,y,angle(clamp(r.vsi,-max,max)),100);digital(`${r.vsi>=0?'+':''}${Math.round(r.vsi/10)*10}`,x,y+65);
   }
   const gauges=[airspeed,attitude,altimeter,turn,heading,vsi];
+  function compactHorizon(x,y,{pitch,bank}){
+    const radius=65;
+    c.save();
+    c.beginPath();
+    c.arc(x,y,radius,0,Math.PI*2);
+    c.clip();
+    c.translate(x,y);
+    c.rotate(bank*D);
+    // Project world level into the aircraft's forward view, with 32° at the rim.
+    const horizon=clamp(radius*Math.tan(pitch*D)/Math.tan(32*D),-radius,radius);
+    c.fillStyle=night?'#1c2d39':'#284451';
+    c.fillRect(-radius,-radius,2*radius,radius+horizon);
+    c.fillStyle=night?'#36281f':'#49362a';
+    c.fillRect(-radius,horizon,2*radius,radius-horizon);
+    if(Math.abs(horizon)<radius){
+      line(-radius,horizon,radius,horizon,night?'#fff1dc66':'#ffffff88',2);
+    }
+    c.restore();
+    const tickColor=night?'#fff1dcb3':'#ffffffcc';
+    line(x-radius,y,x-radius+9,y,tickColor,4);
+    line(x+radius-9,y,x+radius,y,tickColor,4);
+  }
+  function compactTurnPlane(x,y,turnRate){
+    const color=night?'#544336':'#4b626a';
+    c.save();
+    c.translate(x,y);
+    c.rotate(clamp(turnRate/3,-1.5,1.5)*20*D);
+    line(-46,-2,46,-2,color,5);
+    line(0,-26,0,27,color,7);
+    line(-16,22,16,22,color,4);
+    c.restore();
+  }
+  function drawCompact(r){
+    const signed=value=>value>0?'+'+value:String(value);
+    const heading=String(Math.round(r.heading)%360||360).padStart(3,'0');
+    const readouts=[
+      ['AIRSPEED',Math.round(r.airspeed),'KIAS'],
+      ['ATTITUDE',signed(Math.round(r.pitch))+'°'],
+      ['ALTITUDE',Math.round(r.altitude).toLocaleString('en-US'),'FT MSL'],
+      ['TURN RATE',signed(Number(r.turnRate.toFixed(1)))+'°','PER SEC'],
+      ['HEADING',heading+'°'],
+      ['VERTICAL SPEED',signed(Math.round(r.vsi/10)*10),'FT/MIN'],
+    ];
+    readouts.forEach(([label,value,unit],i)=>{
+      const x=120+240*(i%3),y=176*Math.floor(i/3);
+      const numberSize=Math.min(52,205/String(value).length);
+      circle(x,y+103,66,night?'#090f16':'#121f26',night?'#76604a':'#6d858e');
+      if(i===1)compactHorizon(x,y+103,r);
+      if(i===3)compactTurnPlane(x,y+95,r.turnRate);
+      text(label,x,y+13,28,muted,700);
+      text(value,x,y+(i===4?103:91),numberSize,white,700);
+      if(unit)text(unit,x,y+(i===3?125:131),22,muted);
+
+      if(i===3){
+        line(x-27,y+147,x+27,y+147,muted,3);
+        line(x,y+142,x,y+152,muted,3);
+        circle(x+r.slip*25,y+147,6,gold);
+      }
+    });
+  }
   function update(state){
     readings=instrumentReadings(state,baro);c.clearRect(0,0,canvas.width,canvas.height);
-    const jet=state.airframe==='jet';
-    gauges.forEach((draw,i)=>draw(160+320*(i%columns),140+318*Math.floor(i/columns),readings,jet));
+    if(compactLayout)drawCompact(readings);
+    else gauges.forEach((draw,i)=>draw(160+320*i,140,readings,state.airframe==='jet'));
     canvas.setAttribute('aria-label',`Airspeed ${Math.round(readings.airspeed)} knots; pitch ${readings.pitch.toFixed(0)} degrees, bank ${readings.bank.toFixed(0)} degrees; altitude ${Math.round(readings.altitude)} feet MSL; turn ${readings.turnRate.toFixed(1)} degrees per second, slip ${readings.slip.toFixed(2)}; heading ${Math.round(readings.heading)} degrees; vertical speed ${Math.round(readings.vsi)} feet per minute.`);
     return readings;
   }

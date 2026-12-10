@@ -22,7 +22,7 @@ for(const file of [false,true]){
  await page.setViewportSize({width:390,height:844});await page.waitForFunction(()=>AlpineFlight.scenery.current.id==='sunrise');assert(await page.locator('#scenery-picker').isHidden());assert.equal(await page.locator('body').evaluate(el=>el.scrollWidth>innerWidth),false);
  if(!file&&process.argv.includes('--screenshots'))await page.screenshot({path:path.join(__dirname,'scenery-mobile.png')});
  await page.locator('#mobile-settings-button').click();assert(await page.locator('#mobile-settings').isVisible());
- assert(await page.locator('[data-aircraft="jet"]').isHidden());assert(await page.locator('[data-aircraft="classic"]').isVisible());
+ assert(await page.locator('[data-aircraft="jet"]').isVisible());assert(await page.locator('[data-aircraft="classic"]').isVisible());
  assert.equal(await page.locator('[data-resolution="low"]').getAttribute('aria-pressed'),'true');
  await page.locator('#mobile-settings [data-scenery="night"]').click();
  for(const id of ['runway-lights-switch','landing-lights-switch','strobe-lights-switch','navigation-lights-switch'])assert.equal(await page.locator('#'+id).getAttribute('aria-pressed'),'true');

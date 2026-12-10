@@ -6,6 +6,7 @@ export const AIRPORT_LIGHTING_MODES=['sunrise','sunset','night'];
 // FAA-style four-box PAPI, with a nominal three-degree approach.
 export const PAPI_THRESHOLD_INSET = 170;
 export function papiWhiteCount(angle){return [2.5,2+50/60,3+10/60,3.5].filter(a=>angle>=a).length;}
+const papiSector = Math.tan(10*D);
 
 function keepSteadyGlowVisible(light,viewport){
   const {material,isPoints}=light;
@@ -48,8 +49,10 @@ varying float steadyLightDepth;
 export function createAirportLighting(scene,airports,taxiwayExclusions=[]){
   const root=new THREE.Group();root.name='Airport lighting';scene.add(root);
   const active=new THREE.Group();active.name='Illuminated airport lamps';root.add(active);
-  const texture=glowTexture(),fixtures=[],ends=[],papis=[],beacons=[],batches=[];
+  const papiLights=new THREE.Group();papiLights.name='PAPI guidance';root.add(papiLights);
+  const texture=glowTexture(),papiTexture=glowTexture(420),fixtures=[],ends=[],papis=[],beacons=[],batches=[];
   texture.minFilter=texture.magFilter=THREE.LinearFilter;
+  papiTexture.minFilter=papiTexture.magFilter=THREE.LinearFilter;
   const viewport={value:new THREE.Vector4()};
   const housingMaterial=new THREE.MeshStandardMaterial({color:0x72736a,roughness:.85});
   const white=new THREE.Color(0xfff4df),red=new THREE.Color(0xff1810),green=new THREE.Color(0x18ff50);
@@ -77,6 +80,7 @@ export function createAirportLighting(scene,airports,taxiwayExclusions=[]){
     }
   }
   for(const airport of airports){
+    if(airport.surface==='dirt')continue;
     const {x,z,elevation,length,width}=airport,y=elevation+.55,edges=[],taxi=[];
     for(let along=-length/2+15;along<length/2;along+=50)for(const side of [-1,1]){
       edges.push(x+side*(width/2+1.2),y,z+along);fixture(x+side*(width/2+1.2),y,z+along);
@@ -99,9 +103,14 @@ export function createAirportLighting(scene,airports,taxiwayExclusions=[]){
       }
       ends.push({threshold,end,greenRow,redRow});
       const pz=threshold-end*PAPI_THRESHOLD_INSET,boxes=[];
-      for(let i=0;i<4;i++){
+      // Read the row from outboard to inboard, with the runway-side light turning white last.
+      for(let i=3;i>=0;i--){
         const px=x-end*(width/2+16+i*7);fixture(px,y,pz);
-        boxes.push(lamp(active,'PAPI approach light',px,y,pz,red,6));
+        const light=lamp(papiLights,'PAPI approach light',px,y,pz,red,6);
+        // Keep the colored core visible over brightly lit pavement.
+        light.material.map=papiTexture;
+        light.material.blending=THREE.NormalBlending;
+        light.visible=false;boxes.push(light);
       }
       papis.push({airport,end,threshold,z:pz,y,boxes,whiteCount:0});
     }
@@ -118,15 +127,17 @@ export function createAirportLighting(scene,airports,taxiwayExclusions=[]){
   housings.name='Airport light fixtures';fixtures.forEach((p,i)=>{dummy.position.set(...p);dummy.updateMatrix();housings.setMatrixAt(i,dummy.matrix);});root.add(housings);
   let elapsed=0;
   function setMode(mode){active.visible=AIRPORT_LIGHTING_MODES.includes(mode);}
-  function update(dt,view){
-    if(!active.visible)return;elapsed+=Math.max(0,dt);
-    for(const row of ends){const approach=row.end*(view.z-row.threshold)>0;row.greenRow.visible=approach;row.redRow.visible=!approach;}
+  function update(dt,view,approachEye=view){
     for(const p of papis){
-      const forward=p.end*(view.z-p.z),distance=Math.hypot(view.x-p.airport.x,forward);
-      const inSector=p.end*(view.z-p.threshold)>0&&Math.abs(view.x-p.airport.x)<forward*Math.tan(12*D)&&distance<6500;
-      p.whiteCount=papiWhiteCount(Math.atan2(view.y-p.y,distance)/D);
+      const forward=p.end*(view.z-p.threshold),lateral=view.x-p.airport.x;
+      const distance=Math.hypot(lateral,p.end*(view.z-p.z));
+      const inSector=forward>0&&Math.abs(lateral)<forward*papiSector&&distance<6500;
+      const approachDistance=Math.hypot(approachEye.x-p.airport.x,approachEye.z-p.z);
+      p.whiteCount=papiWhiteCount(Math.atan2(approachEye.y-p.y,approachDistance)/D);
       p.boxes.forEach((box,i)=>{box.visible=inSector;box.material.color.copy(i<p.whiteCount?white:red);});
     }
+    if(!active.visible)return;elapsed+=Math.max(0,dt);
+    for(const row of ends){const approach=row.end*(view.z-row.threshold)>0;row.greenRow.visible=approach;row.redRow.visible=!approach;}
     for(const b of beacons){
       b.head.rotation.y=elapsed*Math.PI/2;
       const bearing=Math.atan2(-(view.z-b.head.position.z),view.x-b.head.position.x),alignment=Math.cos(bearing-b.head.rotation.y);

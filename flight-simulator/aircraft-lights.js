@@ -5,11 +5,11 @@ const beaconPeriod=1.2,beaconRise=.10,beaconHoldEnd=.30,beaconFadeEnd=.475;
 const beaconOff=new THREE.Color(0x59100d),beaconPeak=new THREE.Color(0xff2018);
 const beaconRed=new THREE.Color(0xff0000),filamentOrange=new THREE.Color(0xff4d10);
 
-export function glowTexture(){
+export function glowTexture(strength=170){
   const size=32,data=new Uint8Array(size*size*4);
   for(let y=0;y<size;y++)for(let x=0;x<size;x++){
     const i=(y*size+x)*4,r=Math.hypot((x+.5-size/2)/(size/2),(y+.5-size/2)/(size/2));
-    data[i]=data[i+1]=data[i+2]=255;data[i+3]=Math.round(170*Math.pow(Math.max(0,1-r),2));
+    data[i]=data[i+1]=data[i+2]=255;data[i+3]=Math.min(255,Math.round(strength*Math.pow(Math.max(0,1-r),2)));
   }
   const texture=new THREE.DataTexture(data,size,size);texture.needsUpdate=true;return texture;
 }

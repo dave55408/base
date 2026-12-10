@@ -1,4 +1,6 @@
 import {AIRPORT, AIRPORT_APRONS, CLOUDREST_HANGAR_02, SECOND_AIRPORT, SOUTH_STRIP, runwayAt} from './flight.js';
+import {flightChallenges} from './flight-challenges.js';
+import {createFlightScorecard} from './flight-scorecard.js';
 
 const DELIVERY_POINTS = 60;
 const BONUS_POINTS = 20;
@@ -27,6 +29,7 @@ export const deliveryMissions = [
   {
     id: 'supplies',
     title: 'Southdell Supplies',
+    thumbnail: 'supplies-v2.png',
     description: 'Land on Southdell\u2019s dirt strip at sunrise and deliver supplies to the truck on the west apron.',
     airport: SOUTH_STRIP,
     scenery: 'sunrise',
@@ -46,6 +49,7 @@ export const deliveryMissions = [
   {
     id: 'home',
     title: 'Last Flight Home',
+    thumbnail: 'home-v2.png',
     description: 'Fly a passenger across the river to Cloudrest at night, then taxi into the lit hangar.',
     airport: AIRPORT,
     scenery: 'night',
@@ -141,10 +145,15 @@ export function createDeliveryMenu({onStart, onHome}) {
   const menu = document.getElementById('delivery-menu');
   const briefing = document.getElementById('delivery-briefing');
   const receipt = document.getElementById('delivery-receipt');
+  const scorecard = document.getElementById('flight-scorecard');
+  const scorecardGames = document.getElementById('flight-scorecard-games');
   const title = document.getElementById('delivery-title');
   const actions = document.getElementById('delivery-actions');
+  const games = [...deliveryMissions, ...flightChallenges];
+  const personalScores = createFlightScorecard();
   let chosen;
   let view;
+  let scorecardBack;
 
   function action(label, callback, primary = false) {
     const button = document.createElement('button');
@@ -160,9 +169,11 @@ export function createDeliveryMenu({onStart, onHome}) {
     menu.hidden = next !== 'menu';
     briefing.hidden = next !== 'briefing';
     receipt.hidden = next !== 'receipt';
+    scorecard.hidden = next !== 'scorecard';
     dialog.dataset.paper = next === 'receipt' ? chosen.id : '';
     if (!dialog.open) dialog.showModal();
-    title.focus();
+    title.focus({preventScroll:true});
+    dialog.scrollTop = 0;
   }
   function start() {
     dialog.close();
@@ -172,23 +183,71 @@ export function createDeliveryMenu({onStart, onHome}) {
   function showBriefing(mission) {
     chosen = mission;
     document.getElementById('delivery-intro').textContent = mission.intro;
-    document.getElementById('delivery-goal').textContent = mission.hangar
+    document.getElementById('delivery-goal').textContent = mission.goal ?? (mission.hangar
       ? '60 pts · Land at Cloudrest, taxi through the doors of Hangar 02, and stop inside.'
-      : '60 pts · Land at the destination and stop in the marked bay.';
-    document.getElementById('delivery-bonus').textContent = `20 pts · ${mission.bonusRule}`;
-    actions.replaceChildren(action('Start mission', start, true), action('Back', showMenu));
+      : '60 pts · Land at the destination and stop in the marked bay.');
+    document.getElementById('delivery-bonus').textContent = mission.challenge ? mission.bonusRule : `20 pts · ${mission.bonusRule}`;
+    actions.replaceChildren(action(mission.challenge ? 'Start challenge' : 'Start mission', start, true), action('Back', showMenu));
     display('briefing', mission.title);
   }
   function showMenu() {
     actions.replaceChildren(action('Back', () => dialog.close()));
-    display('menu', 'Games');
+    display('menu', 'Challenges');
   }
-  for (const mission of deliveryMissions) {
+  function scoreRows(rows) {
+    return rows.map(({label, points, max}) => {
+      const item = document.createElement('li');
+      const value = document.createElement('strong');
+      value.textContent = `${points} / ${max}`;
+      item.append(label, value);
+      return item;
+    });
+  }
+  function showScorecard(onBack) {
+    scorecardBack = onBack;
+    let completed = 0;
+    const entries = games.map(game => {
+      const best = personalScores.bestFor(game.id);
+      const card = document.createElement('li');
+      const heading = document.createElement(best ? 'summary' : 'div');
+      heading.className = 'flight-scorecard-heading';
+      const name = document.createElement('h3');
+      name.textContent = game.title;
+      heading.append(name);
+      const status = document.createElement('p');
+      status.className = 'flight-scorecard-status';
+      status.textContent = best ? 'Completed' : 'Not completed';
+      if (best) {
+        completed++;
+        const details = document.createElement('details');
+        const total = document.createElement('strong');
+        total.textContent = `${best.score} / 100`;
+        heading.append(total);
+        const skills = document.createElement('ul');
+        skills.className = 'delivery-points';
+        skills.setAttribute('aria-label', 'Skill points');
+        skills.append(...scoreRows(best.rows));
+        details.append(heading, status, skills);
+        card.append(details);
+      } else {
+        card.append(heading, status);
+      }
+      return card;
+    });
+    document.getElementById('flight-scorecard-progress').textContent = `${completed} of ${games.length} challenges completed · Best completed scores`;
+    scorecardGames.replaceChildren(...entries);
+    actions.replaceChildren(action('Back', onBack));
+    display('scorecard', 'My Scorecard');
+  }
+  const scorecardButton = action('My Scorecard', () => showScorecard(showMenu));
+  scorecardButton.classList.add('flight-scorecard-open');
+  menu.append(scorecardButton);
+  for (const mission of games) {
     const button = action(mission.title, () => showBriefing(mission));
     button.classList.add('delivery-choice');
     const icon = document.createElement('img');
     icon.className = 'delivery-choice-icon';
-    icon.src = 'assets/missions/' + mission.id + '.png';
+    icon.src = 'assets/missions/' + (mission.thumbnail ?? mission.id + '.png');
     icon.alt = '';
     icon.width = 360;
     icon.height = 225;
@@ -207,6 +266,7 @@ export function createDeliveryMenu({onStart, onHome}) {
     if (view === 'menu') return;
     event.preventDefault();
     if (view === 'briefing') showMenu();
+    if (view === 'scorecard') scorecardBack();
   });
   function showReceipt(mission, result) {
     chosen = mission;
@@ -220,8 +280,9 @@ export function createDeliveryMenu({onStart, onHome}) {
     document.getElementById('delivery-manifest').hidden = Boolean(mission.letter);
     put('delivery-score', `${result.score} / 100`);
     const seconds = Math.floor(result.time);
-    put('delivery-summary', `${Math.floor(seconds / 60)}m ${seconds % 60}s · ${(result.distance / 1000).toFixed(1)} km flown · ${Math.round(result.sink * 196.85)} ft/min at touchdown`);
-    put('delivery-landing-detail', mission.id === 'supplies'
+    const summary = `${Math.floor(seconds / 60)}m ${seconds % 60}s · ${(result.distance / 1000).toFixed(1)} km flown`;
+    put('delivery-summary', mission.challenge ? summary : `${summary} · ${Math.round(result.sink * 196.85)} ft/min at touchdown`);
+    put('delivery-landing-detail', mission.challenge ? result.detail : mission.id === 'supplies'
       ? result.stopDistance === null ? 'No full stop recorded on the strip.' : `Runway stopping distance: ${Math.round(result.stopDistance)} m.`
       : `Touchdown: ${result.centerlineError.toFixed(1)} m from centerline.`);
     put('delivery-signature', mission.signature || '');
@@ -233,15 +294,8 @@ export function createDeliveryMenu({onStart, onHome}) {
       return row;
     });
     document.getElementById('delivery-cargo').replaceChildren(...cargo);
-    const score = result.rows.map(({label, points, max}) => {
-      const item = document.createElement('li');
-      const value = document.createElement('strong');
-      value.textContent = `${points} / ${max}`;
-      item.append(label, value);
-      return item;
-    });
-    document.getElementById('delivery-points').replaceChildren(...score);
-    actions.replaceChildren(action('Fly again', start, true), action('Games', () => {
+    document.getElementById('delivery-points').replaceChildren(...scoreRows(result.rows));
+    actions.replaceChildren(action('Fly again', start, true), action('My Scorecard', () => showScorecard(() => showReceipt(mission, result))), action('Challenges', () => {
       dialog.close();
       onHome(true);
     }), action('Start screen', () => {
@@ -250,6 +304,6 @@ export function createDeliveryMenu({onStart, onHome}) {
     }));
     display('receipt', mission.documentTitle);
   }
-  return { dialog, showMenu, showReceipt };
+  return { dialog, showMenu, showReceipt, recordScore: personalScores.record };
 }
 

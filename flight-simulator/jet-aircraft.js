@@ -384,7 +384,8 @@ export function makeJetAircraft(){
     }
   };
   let gearPosition=0,manualGear=null;
-  const mustExtendGear=(onGround,height,verticalSpeed,kias)=>onGround||(height<12&&verticalSpeed<0&&kias<=JET.gearLimit);
+  const mustExtendGear=(onGround,height,verticalSpeed,kias,autoApproach=false)=>onGround||
+    (kias<=JET.gearLimit&&(autoApproach||height<12&&verticalSpeed<0));
   aircraft.gearControl=(onGround,height,verticalSpeed,airborneTime,kias)=>{
     const mustExtend=mustExtendGear(onGround,height,verticalSpeed,kias);
     const retracting=!mustExtend&&(manualGear==='up'||(manualGear===null&&airborneTime>=JET.gearRetractDelay));
@@ -395,8 +396,8 @@ export function makeJetAircraft(){
     if(enabled)manualGear=direction;
   };
   aircraft.gearLegs=gearLegs;
-  aircraft.updateGear=(dt,onGround,height=100,verticalSpeed=0,airborneTime=0,kias=0)=>{
-    const mustExtend=mustExtendGear(onGround,height,verticalSpeed,kias);
+  aircraft.updateGear=(dt,onGround,height=100,verticalSpeed=0,airborneTime=0,kias=0,autoApproach=false)=>{
+    const mustExtend=mustExtendGear(onGround,height,verticalSpeed,kias,autoApproach);
     if(onGround||(mustExtend&&manualGear==='up'))manualGear=null;
     const extend=mustExtend||manualGear==='down';
     const target=extend?0:1,step=Math.max(0,dt);

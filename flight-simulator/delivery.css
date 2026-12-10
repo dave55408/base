@@ -37,6 +37,11 @@
   letter-spacing: 2px;
   text-transform: uppercase;
 }
+.welcome-subtitle { margin-top: 12px; }
+@media (width < 480px) {
+  .welcome-brand { align-items: start; }
+  .welcome-subtitle { margin-top: 6px; }
+}
 #loading .screen-brand-title,#loading .screen-brand-glyph { font-size: clamp(22px, 7.3vw, 32px); }
 #loading .screen-brand-subtitle { font-size: clamp(9px, 3vw, 13px); }
 #loading .loading-message { font-size: clamp(16px, 4.8vw, 20px); }
@@ -118,12 +123,15 @@
 .delivery-action-primary:hover { background: #ffe7bd; }
 .delivery-choice {
   display: grid;
-  grid-template-columns: clamp(64px, 19vw, 108px) minmax(0, 1fr);
+  grid-template-columns: clamp(80px, 26vw, 140px) minmax(0, 1fr);
   align-items: center;
   gap: 12px;
   min-height: 72px;
   text-align: left;
-  font-size: 16px;
+  font-size: clamp(13px, 3.8vw, 14px);
+}
+@media (max-width: 360px) {
+  .delivery-choice { gap: 8px; padding-inline: 8px; }
 }
 .delivery-choice-icon {
   display: block;
@@ -134,7 +142,7 @@
   border: 1px solid #dfcfab50;
   border-radius: 5px;
 }
-.delivery-choice-description { display: block; margin-top: 5px; color: #e1dac6; font-size: 13px; line-height: 1.4; font-weight: normal; }
+.delivery-choice-description { display: block; margin-top: 5px; color: #e1dac6; font-size: 11px; line-height: 1.4; font-weight: normal; }
 .delivery-dialog[data-paper="mail"] { --ink: #234779; --rule: #244b7936; background: #f9f1df; color: var(--ink); border-color: #8498b2; }
 .delivery-dialog[data-paper="supplies"] { --ink: #622e2e; --rule: #67323236; background: #fff5e8; color: var(--ink); border-color: #b79083; }
 .delivery-dialog[data-paper="home"] { --ink: #293c4f; --rule: #293c4f38; background: #fbf0dd; color: var(--ink); border-color: #a89478; }
@@ -171,6 +179,37 @@
 .delivery-points { margin: 8px 0 0; padding: 0; }
 .delivery-points li { border-top: 1px solid var(--rule); padding: 4px 0; }
 .delivery-points strong { white-space: nowrap; }
+.flight-scorecard-open { justify-self: start; margin-bottom: 4px; }
+#flight-scorecard-progress { margin: 0 0 12px; color: #e1dac6; }
+#flight-scorecard-games { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+#flight-scorecard-games > li { padding: 10px 12px; border: 1px solid #a9c2af55; border-radius: 7px; background: #163f40; }
+.flight-scorecard-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.flight-scorecard-heading > strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+summary.flight-scorecard-heading {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+  padding: 10px 12px;
+  margin: -10px -12px;
+}
+summary.flight-scorecard-heading::-webkit-details-marker { display: none; }
+summary.flight-scorecard-heading::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin: 0 2px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+details[open] > .flight-scorecard-heading::after { transform: translateY(2px) rotate(225deg); }
+summary.flight-scorecard-heading:focus-visible { outline-offset: -3px; border-radius: 7px; }
+p.flight-scorecard-status { margin: 3px 0 0; color: #e1dac6; font-size: 12px; }
+#flight-scorecard details[open] > .flight-scorecard-status { margin-top: 8px; }
+#flight-scorecard .delivery-points { font-size: 12px; font-variant-numeric: tabular-nums; }
+#flight-scorecard .delivery-points li { border-color: #a9c2af55; }
 #games-from-flight { padding: 0 0 6px; }
 .delivery-dialog button:focus-visible { outline-color: currentColor; outline-offset: 2px; }
 @media (max-height: 270px) {

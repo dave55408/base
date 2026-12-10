@@ -4,6 +4,7 @@ export const AIRPORT={x:-300,z:950,elevation:20,length:1100,width:56,name:'Cloud
 export const SECOND_AIRPORT={x:1450,z:-3900,elevation:28,length:900,width:50,name:'Ridgeview Airfield',id:'ridgeview'};
 export const SOUTH_STRIP={x:-345,z:18950,elevation:24,length:930,width:48,name:'Southdell Strip',id:'southfork',surface:'dirt'};
 export const SOUTH_SETTLEMENT={x:-710,z:SOUTH_STRIP.z};
+export const SOUTHDELL_HILL={x:-825,z:17350,radiusX:410,radiusZ:680};
 export const AIRPORTS=[AIRPORT,SECOND_AIRPORT];
 export const LANDING_SITES=[...AIRPORTS,SOUTH_STRIP];
 export const VALLEY_BOUNDS={minX:-6500,maxX:6500,minZ:-8500,maxZ:21500};
@@ -34,7 +35,7 @@ export function terrainHeight(x,z){
     (Math.abs(ridgeviewZ)-605)/495),0,1);
   const northValley=SECOND_AIRPORT.elevation+(valley-SECOND_AIRPORT.elevation)*remoteBlend;
   if(z<7000)return northValley;
-  const ridgeRadius=Math.hypot((x+825)/410,(z-17350)/680);
+  const ridgeRadius=Math.hypot((x-SOUTHDELL_HILL.x)/SOUTHDELL_HILL.radiusX,(z-SOUTHDELL_HILL.z)/SOUTHDELL_HILL.radiusZ);
   const southValley=northValley+138*Math.max(0,1-ridgeRadius*ridgeRadius)**2;
   const stripEdge=Math.max((Math.abs(x-SOUTH_STRIP.x)-165)/165,(Math.abs(z-SOUTH_STRIP.z)-SOUTH_STRIP.length/2-165)/185);
   const villageEdge=Math.max((Math.abs(x-SOUTH_SETTLEMENT.x)-225)/200,(Math.abs(z-SOUTH_SETTLEMENT.z)-220)/180);
