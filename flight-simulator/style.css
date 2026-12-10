@@ -349,7 +349,7 @@ body.night-ui .flight-resolution button[aria-pressed="true"]{background:#c69c6e;
 
 .mobile-flight-controls,.mobile-instrument-actions,#mobile-settings-button{display:none}
 
-@media(width < 480px){
+@media (width < 480px), (width <= 1024px) and (pointer: coarse){
   #world canvas{touch-action:none}
   body :is(.aircraft-light-switches,.touch-controls,.keyboard-guide,.bottom-hint){display:none}
   body:not(.ready) > header{
@@ -521,28 +521,25 @@ body.night-ui .flight-resolution button[aria-pressed="true"]{background:#c69c6e;
   .mobile-flight-controls button.is-held{background:#f1d49f;color:#193336}
   .mobile-rudder{grid-column:2 / 5;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:inherit;align-items:center}
   .mobile-flight-controls .mobile-brake{grid-column:1;font-size:12px;font-weight:600}
-}
-
-@media(width < 480px) and (height < 600px){
-  #flight-joystick{max-width:82px}
-  .mobile-flight-controls button{min-height:36px}
-}
-
-@media(width < 480px) and (height < 460px){
-  body:not(.ready):not(.cockpit-view) .flight-instruments > .map-panel{
-    right:calc(var(--power-column) + var(--instrument-actions-column) + 2 * var(--instrument-gap) + 6px);
-    bottom:clamp(4px,calc(100dvh - 326px),calc(100% + 4px));
+  @media (height < 600px){
+    #flight-joystick{max-width:82px}
+    .mobile-flight-controls button{min-height:36px}
   }
-}
-
-@media(width < 480px) and (orientation: portrait){
-  body:not(.ready):not(.cockpit-view) .flight-controls{bottom:env(safe-area-inset-bottom,0px)}
-  @supports(height:100dvh){
-    body:not(.ready):not(.cockpit-view) .flight-controls{
-      position:absolute;
-      top:calc(var(--portrait-dock-bottom,100dvh) - env(safe-area-inset-bottom,0px));
-      bottom:auto;
-      transform:translateY(-100%);
+  @media (height < 460px){
+    body:not(.ready):not(.cockpit-view) .flight-instruments > .map-panel{
+      right:calc(var(--power-column) + var(--instrument-actions-column) + 2 * var(--instrument-gap) + 6px);
+      bottom:clamp(4px,calc(100dvh - 326px),calc(100% + 4px));
+    }
+  }
+  @media (orientation: portrait){
+    body:not(.ready):not(.cockpit-view) .flight-controls{bottom:env(safe-area-inset-bottom,0px)}
+    @supports(height:100dvh){
+      body:not(.ready):not(.cockpit-view) .flight-controls{
+        position:absolute;
+        top:calc(var(--portrait-dock-bottom,100dvh) - env(safe-area-inset-bottom,0px));
+        bottom:auto;
+        transform:translateY(-100%);
+      }
     }
   }
 }

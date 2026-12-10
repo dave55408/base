@@ -15,8 +15,8 @@ import {createFlightInstruments,jetInstrumentReadings} from './flight-instrument
 import {createFlightResolution} from './flight-resolution.js';
 
 const $=id=>document.getElementById(id),model=new FlightModel(),keys=new Set(),resumeKeys=new Set();
-const compactViewport=window.matchMedia('(width < 480px)');
-const compactPortraitViewport=window.matchMedia('(width < 480px) and (orientation: portrait)');
+const compactViewport=window.matchMedia('(width < 480px), (width <= 1024px) and (pointer: coarse)');
+const portraitViewport=window.matchMedia('(orientation: portrait)');
 const flightKeycaps=new Map();
 for(const keycap of document.querySelectorAll('#keyboard-guide [data-flight-key]')){
   const key=keycap.dataset.flightKey;
@@ -688,6 +688,14 @@ function clearCameraGesture(){
   for(const id of pointerIds)if(surface?.hasPointerCapture(id))surface.releasePointerCapture(id);
 }
 function resetCameraView(){cameraYaw=0;cameraPitch=0;cameraZoom=1;clearCameraGesture();}
+function resetCameraAndFlightControls(){
+  clearFlightKeys();
+  centerControls();
+  model.state.elevatorTrim=0;
+  trimDelay=0;
+  resetCameraView();
+  snapCamera();
+}
 function cameraPinchDistance(first,second){return Math.max(1,Math.hypot(first.x-second.x,first.y-second.y));}
 function rebaseCameraGesture(){
   const [first,second]=cameraPointers.values();
@@ -698,7 +706,7 @@ function rebaseCameraGesture(){
 }
 function bindCameraInput(){
   const surface=renderer.domElement;
-  surface.title='Drag to look around; scroll to zoom; double-click to reset camera';
+  surface.title='Drag to look around; scroll to zoom; double-click to reset camera and center flight controls';
   surface.addEventListener('contextmenu',event=>event.preventDefault());
   surface.addEventListener('pointerdown',event=>{
     const mouse=event.pointerType==='mouse',touch=event.pointerType==='touch';
@@ -756,7 +764,7 @@ function bindCameraInput(){
     }
     if(lastCameraTap&&event.timeStamp-lastCameraTap.time<=CAMERA_DOUBLE_TAP_DELAY
       &&Math.hypot(event.clientX-lastCameraTap.x,event.clientY-lastCameraTap.y)<=32){
-      resetCameraView();snapCamera();
+      resetCameraAndFlightControls();
     }else lastCameraTap={x:event.clientX,y:event.clientY,time:event.timeStamp};
   };
   for(const type of ['pointerup','pointercancel','lostpointercapture'])surface.addEventListener(type,finish);
@@ -769,7 +777,7 @@ function bindCameraInput(){
   },{passive:false});
   surface.addEventListener('dblclick',event=>{
     if(event.pointerType==='touch'||event.sourceCapabilities?.firesTouchEvents)return;
-    resetCameraView();snapCamera();
+    resetCameraAndFlightControls();
   });
   window.addEventListener('blur',clearCameraGesture);
 }
@@ -962,11 +970,12 @@ function syncViewportLayout(){
   }
   layoutMap();
   syncScenery();
+  syncPortraitDock();
   if(model.state.paused)positionPauseMessage();
 }
 function syncPortraitDock(){
   const viewport=window.visualViewport;
-  if(!compactPortraitViewport.matches||!viewport||!viewport.height)return;
+  if(!compactViewport.matches||!portraitViewport.matches||!viewport?.height)return;
   flightControls.style.setProperty('--portrait-dock-bottom',`${viewport.pageTop+viewport.height}px`);
   if(dialogKind==='paused')positionPauseMessage();
 }
@@ -1101,9 +1110,8 @@ try{
   dashboard=makeCockpitPanel();const panelOrigin=aircraft.bodyPoint([0,-.05,-1.3]),panelYScale=aircraft.bodyPoint([0,1,-1.3])[1]-aircraft.bodyPoint([0,0,-1.3])[1];dashboard.group.position.set(0,panelOrigin[1]+.10,-.73);dashboard.group.scale.set(.9,panelYScale,1);dashboard.group.userData.cessnaPose={position:dashboard.group.position.toArray(),scale:dashboard.group.scale.toArray()};aircraft.group.add(dashboard.group);
   scene.add(aircraft.group);if(aircraft.landingLightRig)scene.add(aircraft.landingLightRig);applyLightSettings();updateAircraft();snapCamera();buildMap();scenery=createSceneryController(scene,world,renderer,applyInterfaceScenery,compactViewport.matches?mobileScenery:desktopScenery);createSceneryPicker(scenery);createAircraftPicker(selectAircraft);document.body.classList.add('ready');
   syncViewportLayout();
-  syncPortraitDock();
   compactViewport.addEventListener('change',syncViewportLayout);
-  compactPortraitViewport.addEventListener('change',syncPortraitDock);
+  portraitViewport.addEventListener('change',syncPortraitDock);
   window.visualViewport?.addEventListener('resize',syncPortraitDock);
   window.visualViewport?.addEventListener('scroll',syncPortraitDock);
   window.addEventListener('resize',()=>{updateViewportProjection();renderer.setSize(innerWidth,innerHeight);layoutMap();if(model.state.paused)positionPauseMessage();});

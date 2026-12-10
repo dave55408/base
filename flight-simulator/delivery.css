@@ -38,7 +38,7 @@
   text-transform: uppercase;
 }
 .welcome-subtitle { margin-top: 12px; }
-@media (width < 480px) {
+@media (width < 480px), (width <= 1024px) and (pointer: coarse) {
   .welcome-brand { align-items: start; }
   .welcome-subtitle { margin-top: 6px; }
 }
@@ -58,7 +58,7 @@
 }
 .welcome-actions > button { pointer-events: auto; }
 .welcome-actions .primary { min-width: 0; justify-content: center; }
-@media (width >= 480px) {
+@media (width >= 480px) and ((width > 1024px) or (not (pointer: coarse))) {
   .welcome {
     inset: 50% auto auto max(clamp(24px, 16vw, 236px), env(safe-area-inset-left));
     width: 205px;

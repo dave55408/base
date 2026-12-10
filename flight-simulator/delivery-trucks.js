@@ -28,30 +28,28 @@ function cabBody(group, width, profile, paint) {
   addMesh(group, geometry, paint, width / 2, 0, 0).rotation.y = -Math.PI / 2;
 }
 
-function sideArt(group, x, y, z, width, height, postal) {
+function postalSideArt(group, x, y, z, width, height) {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 224;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = postal ? '#244882' : '#70262c';
+  ctx.fillStyle = '#244882';
   ctx.fillRect(0, 0, 512, 224);
   ctx.strokeStyle = '#fff4de';
   ctx.lineWidth = 8;
   ctx.strokeRect(23, 23, 466, 178);
-  if (postal) {
-    ctx.strokeRect(45, 71, 110, 82);
-    ctx.beginPath();
-    ctx.moveTo(45, 71);
-    ctx.lineTo(100, 115);
-    ctx.lineTo(155, 71);
-    ctx.stroke();
-  }
+  ctx.strokeRect(45, 71, 110, 82);
+  ctx.beginPath();
+  ctx.moveTo(45, 71);
+  ctx.lineTo(100, 115);
+  ctx.lineTo(155, 71);
+  ctx.stroke();
   ctx.fillStyle = '#fff4de';
   ctx.textAlign = 'center';
-  ctx.font = postal ? 'bold 45px Arial' : 'bold 49px Arial';
-  ctx.fillText(postal ? 'VALLEY POST' : 'SOUTHDELL', postal ? 315 : 256, 106);
+  ctx.font = 'bold 45px Arial';
+  ctx.fillText('VALLEY POST', 315, 106);
   ctx.font = 'bold 29px Arial';
-  ctx.fillText(postal ? 'RIDGEVIEW' : 'SUPPLY CO.', postal ? 315 : 256, 152);
+  ctx.fillText('RIDGEVIEW', 315, 152);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
@@ -66,8 +64,9 @@ function sideArt(group, x, y, z, width, height, postal) {
 function buildTruck(postal) {
   const truck = new THREE.Group();
   truck.name = postal ? 'Ridgeview post office truck' : 'Southdell delivery truck';
-  const paint = material(postal ? 0xeeeae0 : 0xb9232e, 0.34);
-  const cargo = material(0xe0e3df, 0.52);
+  const paint = material(postal ? 0xeeeae0 : 0xc72921, 0.34);
+  const cargo = material(0xa82019, 0.52);
+  const cream = material(0xe9dfc9, 0.55);
   const glass = material(0x203e43, 0.23);
   const tire = material(0x222325, 0.95);
   const steel = material(0x777b7a, 0.46);
@@ -78,22 +77,22 @@ function buildTruck(postal) {
   const lamp = material(0xf9f1d4);
 
   const width = postal ? 2.08 : 2.45;
-  const height = postal ? 2.78 : 3.67;
-  const depth = postal ? 3.24 : 4.75;
+  const height = postal ? 2.78 : 3.39;
+  const depth = postal ? 3.24 : 3.72;
   const boxStart = postal ? -0.65 : -1.35;
   const boxCenter = boxStart + depth / 2;
-  const cargoFloor = postal ? 0.66 : 1.13;
-  const front = postal ? -3.03 : -4.32;
+  const cargoFloor = postal ? 0.66 : 0.96;
+  const front = postal ? -3.03 : -3.6;
   const rear = boxStart + depth;
   const rim = postal ? 0.39 : 0.51;
 
   box(truck, width - 0.32, 0.27, rear - front, chassis, 0, 0.58, (rear + front) / 2);
   box(truck, width, height - cargoFloor, depth, postal ? paint : cargo, 0, (height + cargoFloor) / 2, boxCenter);
-  box(truck, width + 0.06, 0.09, depth + 0.06, steel, 0, height, boxCenter);
-  box(truck, width + 0.04, 0.08, depth + 0.04, steel, 0, cargoFloor + 0.04, boxCenter);
+  box(truck, width + 0.06, postal ? 0.09 : 0.14, depth + 0.06, postal ? steel : cream, 0, height, boxCenter);
+  box(truck, width + 0.04, 0.08, depth + 0.04, postal ? steel : chassis, 0, cargoFloor + 0.04, boxCenter);
   const profile = postal
     ? [[front, 0.57], [front, 1.02], [-2.57, 1.29], [-2.13, 1.42], [-1.57, 2.72], [boxStart, 2.72], [boxStart, 0.57]]
-    : [[front, 0.65], [front, 1.31], [-4.07, 1.62], [-3.36, 1.82], [-3.07, 2.89], [boxStart, 2.89], [boxStart, 0.65]];
+    : [[front, 0.65], [front, 1.49], [-3.46, 1.55], [-3.11, 1.84], [-2.58, 3.02], [boxStart, 3.02], [boxStart, 0.65]];
   cabBody(truck, width - 0.12, profile, paint);
 
   const windshieldBottom = profile[3];
@@ -104,23 +103,31 @@ function buildTruck(postal) {
   box(truck, width - 0.28, Math.hypot(rise, rake) - 0.28, 0.042, glass,
     0, (windshieldTop[1] + windshieldBottom[1]) / 2, glassZ).rotation.x = Math.atan2(rake, rise);
 
-  const grille = box(truck, width * 0.56, postal ? 0.26 : 0.4, 0.07, chassis, 0, postal ? 0.87 : 1.03, front - 0.09);
+  const grille = box(truck, width * 0.56, postal ? 0.26 : 0.49, 0.07, chassis, 0, postal ? 0.87 : 1.17, front - 0.09);
   for (let i = -3; i <= 3; i++) {
-    box(truck, 0.032, postal ? 0.19 : 0.32, 0.014, steel, i * width * 0.065, grille.position.y, front - 0.132);
+    box(truck, postal ? 0.032 : 0.05, postal ? 0.19 : 0.39, 0.014, steel, i * width * 0.065, grille.position.y, front - 0.132);
   }
-  box(truck, width + 0.07, 0.23, 0.23, chassis, 0, postal ? 0.53 : 0.62, front - 0.09);
+  box(truck, width + 0.07, postal ? 0.23 : 0.26, 0.23, chassis, 0, postal ? 0.53 : 0.79, front - 0.09);
   box(truck, width + 0.04, 0.17, 0.2, chassis, 0, 0.58, rear + 0.09);
   box(truck, 0.035, height - cargoFloor - 0.2, 0.037, steel, 0, (height + cargoFloor) / 2, rear + 0.028);
   for (const side of [-1, 1]) {
     const sideX = side * width / 2;
-    const doorZ = postal ? -1.22 : -2.27;
-    const doorY = postal ? 1.99 : 2.37;
-    box(truck, 0.034, postal ? 0.61 : 0.69, postal ? 0.72 : 1.15, glass, sideX, doorY, doorZ);
+    const doorZ = postal ? -1.22 : -2.14;
+    const doorY = postal ? 1.99 : 2.44;
+    if (postal) {
+      box(truck, 0.034, 0.61, 0.72, glass, sideX, doorY, doorZ);
+    } else {
+      const windowShape = new THREE.Shape([
+        [-2.93, 1.95], [-2.51, 2.84], [-1.64, 2.84], [-1.64, 1.95]
+      ].map(([z, y]) => new THREE.Vector2(-side * z, y)));
+      const window = addMesh(truck, new THREE.ShapeGeometry(windowShape), glass, side * (width / 2 + 0.012), 0, 0);
+      window.rotation.y = side * Math.PI / 2;
+    }
     box(truck, 0.045, 0.075, 0.24, chassis, sideX, doorY - 0.49, doorZ + 0.22);
     box(truck, 0.33, 0.06, 0.05, steel, sideX + side * 0.14, doorY - 0.13, doorZ - 0.38);
     box(truck, 0.095, 0.26, 0.16, chassis, sideX + side * 0.31, doorY - 0.13, doorZ - 0.38);
-    box(truck, 0.33, 0.19, 0.065, lamp, side * width * 0.37, postal ? 0.89 : 1.22, front - 0.088);
-    box(truck, 0.18, 0.09, 0.065, amber, side * width * 0.42, postal ? 1.0 : 1.37, front - 0.066);
+    box(truck, 0.33, postal ? 0.19 : 0.27, 0.065, lamp, side * width * 0.37, postal ? 0.89 : 1.19, front - 0.088);
+    if (postal) box(truck, 0.18, 0.09, 0.065, amber, side * width * 0.42, 1.0, front - 0.066);
     box(truck, 0.15, 0.19, 0.05, red, side * width * 0.41, 0.83, rear + 0.04);
     for (const axle of [front + 0.85, rear - (postal ? 0.79 : 1.4)]) {
       addMesh(truck, new THREE.CylinderGeometry(rim, rim, 0.24, 18), tire, side * (width / 2 - 0.03), rim, axle).rotation.z = Math.PI / 2;
@@ -131,11 +138,11 @@ function buildTruck(postal) {
       box(truck, 0.028, 0.09, depth - 0.03, red, sideX, 1.38, stripeZ);
       box(truck, 0.028, 0.09, depth - 0.03, blue, sideX, 1.25, stripeZ);
     } else {
-      box(truck, 0.03, 0.065, depth - 0.16, steel, sideX, height - 0.19, boxCenter);
-      box(truck, 0.32, 0.12, 0.96, steel, sideX, 0.87, -2.14);
+      box(truck, 0.028, 0.14, depth - 0.03, cream, sideX, 1.95, boxCenter);
+      box(truck, 0.028, 0.07, depth - 0.03, cream, sideX, 1.77, boxCenter);
     }
   }
-  sideArt(truck, width / 2 + 0.019, postal ? 2.04 : 2.45, boxCenter, postal ? 2.15 : 2.9, postal ? 0.96 : 1.2, postal);
+  if (postal) postalSideArt(truck, width / 2 + 0.019, 2.04, boxCenter, 2.15, 0.96);
   return truck;
 }
 

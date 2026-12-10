@@ -19,7 +19,7 @@ The six external-view dials form one horizontal row at the bottom center, with a
 - `0` trims the nose down and `P` trims it up. RPM and trim are shown beneath the power slider.
 - **T / G:** raise/lower flaps through **0, -15, -30, -40 degrees**. The Flaps button cycles the same settings. Inboard flaps are separate from the outboard ailerons.
 - **B or Space:** wheel brakes. Use low power and follow yellow taxi lines to the apron. Wheel brakes do not add aerodynamic drag in flight.
-- **Mouse drag:** orbit above or underneath the aircraft in chase view; look around in pilot view. Scroll changes chase-camera distance. Double-click resets the view; terrain prevents the camera passing underground.
+- **Mouse drag:** orbit above or underneath the aircraft in chase view, or look around in pilot view. Scroll changes chase-camera distance. Terrain prevents the camera passing underground. Double-clicking the flight view resets the camera, centers the flight controls, and zeroes elevator trim. On mobile, double-tap the flight view for the same reset.
 - **C:** cycle chase, unobstructed pilot, and cockpit views. Cockpit view sits inside the existing aircraft, showing its windshield posts, cowling, wing, and struts through tinted glass. The existing fuselage skin forms solid interior walls, floor, and nose, with openings matching the windows. Drag to look around. Both seated views follow the aircraft through rolls and inverted flight.
 - **H:** guidance on/off. **N:** switch destination; the destination button beneath the chart does the same.
 - **Valley chart:** scroll to zoom or use the + and − buttons. Drag the chart to pan, or drag its heading to move the panel.
