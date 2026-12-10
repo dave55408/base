@@ -75,15 +75,26 @@ void main(){
 function distantPeaks(){
   const group=new THREE.Group();group.name='Scenery distant peaks';const positions=[],colors=[],indices=[],segments=160;
   const radii=[11800,14500,17500,18800];
-  for(let ring=0;ring<4;ring++)for(let i=0;i<=segments;i++){
-    const a=i/segments*Math.PI*2,peak=2300+1500*Math.abs(Math.sin(a*8.7)*Math.sin(a*13.1+2))+500*Math.sin(a*23.7)**2;
-    const y=ring===0?-180:ring===1?peak*.63:ring===2?peak:-200;
-        const south=Math.sin(a);
-    positions.push(Math.cos(a)*radii[ring],y,south*radii[ring]+Math.max(0,south)*17000-1000);colors.push(1,1,1);
-    if(ring<3&&i<segments){const j=ring*(segments+1)+i,k=j+segments+1;indices.push(j,k,j+1,j+1,k,k+1);}
+  for(let i=0;i<segments;i++){
+    const a=i/segments*Math.PI*2,south=Math.sin(a),east=Math.cos(a);
+    const broadMass=.5+.5*Math.sin(a*5+.8*Math.sin(a*2));
+    const summit=Math.pow(.5+.5*Math.sin(a*13+1.15*Math.sin(a*4)+.32*Math.sin(a*7)),2.2);
+    const peak=2050+850*broadMass+1050*summit+130*Math.sin(a*31+.7);
+    const shoulder=peak*(.61+.065*Math.sin(a*19+1.2)) + 145*Math.sin(a*9-.65);
+    const heights=[-180,shoulder,peak,-200];
+    const ridgeOffset=300*Math.sin(a*7+1.4)+130*Math.sin(a*17);
+    for(let ring=0;ring<radii.length;ring++){
+      const radius=radii[ring]+(ring===1||ring===2?ridgeOffset:0);
+      positions.push(east*radius,heights[ring],south*radius+Math.max(0,south)*17000-1000);
+      colors.push(1,1,1);
+      if(ring<radii.length-1){
+        const j=i*radii.length+ring,k=((i+1)%segments)*radii.length+ring;
+        indices.push(j,j+1,k,k,j+1,k+1);
+      }
+    }
   }
   const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geometry.setIndex(indices);geometry.computeVertexNormals();
-  const mesh=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,side:THREE.DoubleSide,flatShading:true}));group.add(mesh);group.visible=false;return group;
+  const mesh=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,side:THREE.DoubleSide}));group.add(mesh);group.visible=false;return group;
 }
 
 function applyLandscapeHaze(material,strength,midgroundHaze,forest=false){
@@ -236,10 +247,15 @@ export function createSceneryController(scene,world,renderer,onChange=()=>{},ini
       }
       peaks.visible=true;peaks.scale.y=preset.peaks;
       const mountain=peaks.children[0],p=mountain.geometry.attributes.position,c=mountain.geometry.attributes.color;
+      const spring=id==='spring',cap=spring?new THREE.Color(0xffffff):snow;
+      const lowerSnow=spring?2450:2250,upperSnow=spring?3100:3450;
       for(let i=0;i<p.count;i++){
-        const h=p.getY(i),uneven=h+210*Math.sin(p.getX(i)*.002+p.getZ(i)*.003),mix=id==='spring'?THREE.MathUtils.smoothstep(uneven,2450,3100):Math.max(0,Math.min(1,(h-2100)/1300));
-        if(id==='spring'){color.copy(rock).multiplyScalar(.32);const cap=new THREE.Color(0xffffff);color.lerp(cap,mix);}
-        else color.copy(rock).lerp(snow,mix).multiplyScalar(.40);
+        const h=p.getY(i),x=p.getX(i),z=p.getZ(i);
+        const snowlineOffset=155*Math.sin(x*.0019+z*.0012)+95*Math.sin(z*.0031-x*.001);
+        const snowCover=THREE.MathUtils.smoothstep(h+snowlineOffset,lowerSnow,upperSnow);
+        const rockShade=1+.12*Math.sin(x*.0024-z*.0017);
+        color.copy(rock).multiplyScalar(rockShade*(spring?.32:1)).lerp(cap,snowCover);
+        if(!spring)color.multiplyScalar(.40);
         color.toArray(c.array,i*3);
       }c.needsUpdate=true;
     }

@@ -143,6 +143,17 @@ const {createServer}=require('./server.cjs');
     await page.waitForFunction(()=>document.getElementById('six-pack').height===352);
     assert(await page.locator('#flight-joystick').isVisible());
     assert(await page.locator('#mobile-settings-button').isVisible());
+    await page.setViewportSize({width:540,height:1260});
+    await page.waitForFunction(()=>{
+      const dock=document.querySelector('.flight-controls').getBoundingClientRect();
+      const gauges=document.querySelector('.flight-instruments').getBoundingClientRect();
+      const pad=document.querySelector('#mobile-flight-controls').getBoundingClientRect();
+      const dials=document.querySelector('#six-pack').getBoundingClientRect();
+      return Math.abs(dock.height-visualViewport.height/3)<1
+        &&Math.abs(dock.bottom-(visualViewport.pageTop+visualViewport.height))<1
+        &&Math.abs(gauges.height-pad.height)<1
+        &&gauges.bottom<pad.top&&dials.bottom<=gauges.bottom;
+    });
     await page.setViewportSize({width:390,height:844});
     const touch=(type,...touchPoints)=>touchSession.send('Input.dispatchTouchEvent',{type,touchPoints});
     const cameraPosition=()=>page.evaluate(()=>AlpineFlight.camera.position.toArray());
