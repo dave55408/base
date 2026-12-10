@@ -577,7 +577,7 @@ body.night-ui .flight-resolution button[aria-pressed="true"]{background:#c69c6e;
     .mobile-flight-controls .mobile-brake{font-size:calc(12 * var(--phone-unit))}
     .mobile-control-pair > span,.mobile-rudder > span,#mobile-map-toggle{font-size:calc(10 * var(--phone-unit))}
   }
-  @media (orientation: portrait) and (height > 1100px){
+  @media (orientation: portrait){
     body:not(.ready):not(.cockpit-view) .flight-controls{
       display:grid;
       grid-template-areas:"gauges" "controls";
@@ -605,16 +605,26 @@ body.night-ui .flight-resolution button[aria-pressed="true"]{background:#c69c6e;
     }
     .flight-instruments > .power-metric input{height:100%}
     .flight-controls > .mobile-flight-controls{
+      --portrait-pad-gap:clamp(2px,.5dvh,5px);
       grid-area:controls;
       min-height:0;
-      grid-template-rows:minmax(0,3fr) minmax(40px,1fr);
+      grid-template-rows:minmax(0,3fr) minmax(0,1fr);
+      gap:var(--portrait-pad-gap);
+      container-type:size;
     }
-    #flight-joystick{width:min(100%,152px,10dvh)}
+    #flight-joystick{width:min(100%,152px,10dvh,calc((100cqh - var(--portrait-pad-gap)) * .75))}
     .mobile-control-pair{
       align-self:stretch;
       grid-template-rows:auto repeat(2,minmax(0,1fr));
     }
+    .mobile-flight-controls button{min-height:0}
     .mobile-flight-controls .mobile-brake,.mobile-rudder,.mobile-rudder button{align-self:stretch}
+    @media (height < 600px){
+      .mobile-control-pair{gap:2px}
+      .mobile-instrument-actions{gap:2px}
+      .mobile-instrument-actions button{min-height:22px;font-size:9px}
+      #mobile-flaps-indicator{margin-bottom:2px;font-size:12px}
+    }
   }
 }
 
