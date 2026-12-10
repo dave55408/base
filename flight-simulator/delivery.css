@@ -1,20 +1,28 @@
-.welcome-brand {
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 14px);
-  transform: translateX(-50%);
+.welcome {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  justify-items: center;
+  pointer-events: none;
+}
+.screen-brand {
   display: flex;
   align-items: center;
   gap: clamp(6px, 1vw, 10px);
   white-space: nowrap;
-  color: #172d2e;
+  color: #fff;
+  text-shadow: 0 1px 8px #10272bcc;
 }
-.welcome-glyph {
+.welcome-brand {
+  align-self: start;
+  margin-top: max(24px, calc(env(safe-area-inset-top) + 10px));
+}
+.screen-brand-glyph {
   font-size: clamp(22px, 5vw, 32px);
   line-height: 1;
-  color: #28413b;
 }
-.welcome-title {
+.screen-brand-title {
   margin: 0;
   font-size: clamp(17px, 4.6vw, 26px);
   font-weight: 400;
@@ -22,23 +30,58 @@
   letter-spacing: 3px;
   text-transform: uppercase;
 }
-.welcome-title b { font-weight: 700; }
-.welcome-subtitle {
+.screen-brand-title b { font-weight: 700; }
+.screen-brand-subtitle {
   margin: 5px 0 0;
-  color: #233b34;
   font-size: clamp(8px, 1.5vw, 10px);
   letter-spacing: 2px;
   text-transform: uppercase;
 }
+#loading .screen-brand-title,#loading .screen-brand-glyph { font-size: clamp(22px, 7.3vw, 32px); }
+#loading .screen-brand-subtitle { font-size: clamp(9px, 3vw, 13px); }
+#loading .loading-message { font-size: clamp(16px, 4.8vw, 20px); }
 @media (max-width: 700px) {
-  .welcome-title { letter-spacing: 2px; }
+  .screen-brand-title { letter-spacing: 2px; }
 }
-.welcome-games {
-  position: absolute;
-  top: calc(100% + 9px);
-  left: 0;
-  width: 100%;
+.welcome-actions {
+  grid-row: 3;
+  align-self: center;
+  display: grid;
+  gap: 8px;
+  width: min(205px, calc(100% - 32px));
+  margin-bottom: env(safe-area-inset-bottom);
 }
+.welcome-actions > button { pointer-events: auto; }
+.welcome-actions .primary { min-width: 0; justify-content: center; }
+@media (width >= 480px) {
+  .welcome {
+    inset: 50% auto auto max(clamp(24px, 16vw, 236px), env(safe-area-inset-left));
+    width: 205px;
+    grid-template-rows: auto auto;
+    gap: 14px;
+    transform: translateY(-50%);
+  }
+  .welcome-brand { margin-top: 0; }
+  .welcome-actions { grid-row: auto; width: 100%; margin: 0; }
+}
+.delivery-success {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 3;
+  pointer-events: none;
+}
+.delivery-success span {
+  padding: 12px 30px;
+  border: 1px solid #ffe8bb66;
+  border-radius: 12px;
+  background: #123331f5;
+  color: #fff1d8;
+  box-shadow: 0 5px 24px #0006;
+  font: 400 clamp(30px, 6vw, 48px)/1.1 Georgia, serif;
+}
+.delivery-success span:empty { display: none; }
 .delivery-dialog {
   width: min(490px, calc(100% - 32px));
   max-height: calc(100% - 28px);
@@ -130,9 +173,9 @@
 .delivery-points strong { white-space: nowrap; }
 #games-from-flight { padding: 0 0 6px; }
 .delivery-dialog button:focus-visible { outline-color: currentColor; outline-offset: 2px; }
-@media (max-height: 300px) {
-  .welcome-brand { bottom: calc(100% + 8px); }
-  .welcome-games { top: calc(100% + 6px); }
+@media (max-height: 270px) {
+  .welcome-actions { gap: 4px; }
+  .welcome-actions > button { min-height: 28px; padding-block: 6px; }
 }
 
 #destination:disabled, .aircraft-picker button:disabled, .scenery-picker button:disabled { opacity: 0.6; cursor: default; }

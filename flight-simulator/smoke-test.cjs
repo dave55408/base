@@ -15,6 +15,11 @@ const {createServer}=require('./server.cjs');
     await page.goto(process.argv.includes('--file')?pathToFileURL(path.join(__dirname,'index.html')).href:origin);
     await page.waitForFunction(()=>window.AlpineFlight?.ready,null,{timeout:60000});
     assert(await page.locator('#welcome').isVisible());assert(await page.locator('#loading').isHidden());
+    for(const id of ['#start','#games']){
+      const button=await page.locator(id).boundingBox(),viewport=page.viewportSize();
+      assert(button.x+button.width/2<viewport.width/2);
+      assert(button.y>=viewport.height/3&&button.y+button.height<=viewport.height*2/3);
+    }
     assert(await page.evaluate(()=>AlpineFlight.aircraft.group.getObjectsByProperty('isInstancedMesh',true).length===0&&!!AlpineFlight.aircraft.group.getObjectByName('Tapered fuselage').material.map));assert.equal(await page.evaluate(()=>AlpineFlight.world.hangars.length),3);
     const original=await page.evaluate(()=>AlpineFlight.camera.position.toArray());
     await page.mouse.move(1100,280);await page.mouse.down();await page.mouse.move(1220,325,{steps:8});await page.mouse.up();
@@ -101,8 +106,54 @@ const {createServer}=require('./server.cjs');
     }
     await page.evaluate(()=>AlpineFlight.model.crash('Crash audio test'));await page.waitForFunction(()=>testAudio.some(a=>a.src.endsWith('explosion.mp3')&&a.testPlayCount===1));await page.waitForTimeout(150);assert.equal(await page.evaluate(()=>testAudio[1].testPlayCount),1);
     await page.keyboard.press('Shift+r');await page.locator('#sound').click();assert(await page.evaluate(()=>testAudio.every(a=>a.paused)));
-    await page.setViewportSize({width:390,height:844});await page.waitForTimeout(150);assert.equal(await page.locator('body').evaluate(el=>el.scrollWidth>innerWidth),false);assert(await page.locator('.touch-controls').isVisible());
-    const rudder=await page.locator('[data-control= rudderRight]'.replace('= ','=')).boundingBox();await page.mouse.move(rudder.x+rudder.width/2,rudder.y+rudder.height/2);await page.mouse.down();await page.waitForFunction(()=>AlpineFlight.state.rudder>.06);await page.mouse.up();
+    await page.setViewportSize({width:390,height:844});await page.waitForFunction(()=>AlpineFlight.scenery.current.id==='sunrise');assert.equal(await page.locator('body').evaluate(el=>el.scrollWidth>innerWidth),false);assert(await page.locator('#flight-joystick').isVisible());
+    assert.equal(await page.locator('#six-pack').getAttribute('height'),'636');
+    const panel=await page.locator('.flight-instruments').boundingBox(),pad=await page.locator('#mobile-flight-controls').boundingBox();
+    assert(Math.abs(panel.x+panel.width/2-page.viewportSize().width/2)<1);
+    assert(Math.abs(panel.x-pad.x)<1&&Math.abs(panel.y+panel.height+4-pad.y)<1);
+    const altSet=await page.locator('.baro-controls').boundingBox();
+    assert(await page.locator('#flight-map').isHidden());await page.locator('#mobile-map-toggle').click();
+    const map=await page.locator('#flight-map').boundingBox(),gauges=await page.locator('.instrument-strip').boundingBox(),mapToggle=await page.locator('#mobile-map-toggle').boundingBox();
+    assert(Math.abs(gauges.y-map.y-mapToggle.height)<1&&Math.abs(gauges.y+gauges.height-map.y-map.height-4)<1);
+    assert.deepEqual(await page.locator('.baro-controls').boundingBox(),altSet);
+    await page.locator('#mobile-map-toggle').click();assert(await page.locator('#flight-map').isHidden());
+    await page.locator('#pause').click();
+    const pauseCard=await page.locator('#dialog .dialog-card').boundingBox();
+    assert(Math.abs(pauseCard.x+pauseCard.width/2-page.viewportSize().width/2)<1);
+    assert(await page.locator('#dialog-primary').isHidden());
+    assert(await page.locator('#dialog-text').isVisible());
+    await page.keyboard.press('Escape');
+    const rudder=await page.locator('[data-mobile-control="rudderRight"]').boundingBox();await page.mouse.move(rudder.x+rudder.width/2,rudder.y+rudder.height/2);await page.mouse.down();await page.waitForFunction(()=>AlpineFlight.state.rudder>.06);await page.mouse.up();
+    await page.evaluate(()=>{AlpineFlight.model.update=()=>{};AlpineFlight.renderer.render=()=>{};AlpineFlight.snapCamera();});
+    const touchSession=await page.context().newCDPSession(page);
+    await touchSession.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:2});
+    const touch=(type,...touchPoints)=>touchSession.send('Input.dispatchTouchEvent',{type,touchPoints});
+    const cameraPosition=()=>page.evaluate(()=>AlpineFlight.camera.position.toArray());
+    const beforeSwipe=await cameraPosition();
+    await touch('touchStart',{x:120,y:200,id:1});
+    await touch('touchMove',{x:180,y:220,id:1});
+    await touch('touchEnd');
+    const afterSwipe=await cameraPosition();
+    assert(Math.hypot(...afterSwipe.map((value,i)=>value-beforeSwipe[i]))>3);
+    const cameraRange=()=>page.evaluate(()=>{const {camera,state}=AlpineFlight;return Math.hypot(camera.position.x-state.x,camera.position.y-state.y,camera.position.z-state.z);});
+    const beforePinch=await cameraRange();
+    await touch('touchStart',{x:140,y:200,id:1},{x:220,y:200,id:2});
+    await touch('touchMove',{x:100,y:200,id:1},{x:260,y:200,id:2});
+    const cameraInsideRange=([minimum,maximum])=>{
+      const {camera,state}=AlpineFlight;
+      const range=Math.hypot(camera.position.x-state.x,camera.position.y-state.y,camera.position.z-state.z);
+      return range>minimum&&range<maximum;
+    };
+    await page.waitForFunction(cameraInsideRange,[0,beforePinch*.8]);
+    const zoomedIn=await cameraRange();
+    await touch('touchMove',{x:145,y:200,id:1},{x:215,y:200,id:2});
+    await page.waitForFunction(cameraInsideRange,[zoomedIn*1.2,Infinity]);
+    await touch('touchEnd');
+    for(let tap=0;tap<2;tap++){
+      await touch('touchStart',{x:185,y:200,id:1});await touch('touchEnd');
+    }
+    await page.waitForFunction(position=>AlpineFlight.camera.position.toArray().every((v,i)=>Math.abs(v-position[i])<.1),beforeSwipe);
+    await touchSession.detach();
     assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
     console.log('Passed: 6-DOF takeoff/trim, animated controls, E/R rudder, 40-degree flaps, textured metal without 3D rivets, camera orbit, both airports, taxi/brakes, engine/crash audio, mobile controls and local assets.');
   }finally{await browser?.close();await new Promise(r=>server.close(r));}

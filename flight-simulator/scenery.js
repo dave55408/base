@@ -149,7 +149,7 @@ function createCessnaEnvironment(renderer,scene,world,hemi,peaks){
   return get;
 }
 
-export function createSceneryController(scene,world,renderer,onChange=()=>{}){
+export function createSceneryController(scene,world,renderer,onChange=()=>{},initialScenery='original'){
   const hemi=scene.children.find(p=>p.isHemisphereLight),forests=scene.children.filter(p=>p.name==='Forest trees');
   const groundMaterials=new Set();scene.traverse(p=>{if(p.isMesh&&p.material?.color?.getHex()===0x9fae70)groundMaterials.add(p.material);});
   const terrainColors=world.terrain.geometry.attributes.color,original={
@@ -249,17 +249,17 @@ export function createSceneryController(scene,world,renderer,onChange=()=>{}){
     }
     terrainColors.needsUpdate=true;refreshMaterials();onChange(current);return current;
   }
-  set('original');
+  set(initialScenery);
   return {set,sunOffset,refreshMaterials,get current(){return current;},get peaks(){return peaks;},get flowers(){return flowers;}};
 }
 
 export function createSceneryPicker(controller,onChange=()=>{}){
   const nav=document.getElementById('scenery-picker');
   for(const preset of SCENERY_PRESETS){
-    const button=document.createElement('button');button.type='button';button.dataset.scenery=preset.id;button.title=preset.label;button.setAttribute('aria-label','Scenery: '+preset.label);button.setAttribute('aria-pressed',String(preset.id==='original'));
+    const button=document.createElement('button');button.type='button';button.dataset.scenery=preset.id;button.title=preset.label;button.setAttribute('aria-label','Scenery: '+preset.label);button.setAttribute('aria-pressed',String(preset.id===controller.current.id));
     const thumbnail=document.createElement('img');thumbnail.src=SCENERY_THUMBNAILS[preset.id];thumbnail.alt='';thumbnail.draggable=false;
     const label=document.createElement('small');label.textContent=preset.caption;button.append(thumbnail,label);
-    button.addEventListener('click',()=>{controller.set(preset.id);for(const b of nav.children)b.setAttribute('aria-pressed',String(b===button));button.blur();onChange();});
+    button.addEventListener('click',()=>{controller.set(preset.id);for(const b of nav.children)b.setAttribute('aria-pressed',String(b===button));if(!nav.closest('dialog'))button.blur();onChange();});
     button.addEventListener('keydown',event=>{if(event.key===' '||event.key==='Enter')event.stopPropagation();});
     nav.append(button);
   }

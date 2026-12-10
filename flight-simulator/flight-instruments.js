@@ -29,7 +29,13 @@ export function jetInstrumentReadings(state){
 }
 
 export function createFlightInstruments(canvas){
-  canvas.width=1920;canvas.height=318;const c=canvas.getContext('2d');let baro=29.92,readings;
+  const c=canvas.getContext('2d');let baro=29.92,readings,columns;
+  function setCompactLayout(compact){
+    const next=compact?3:6;
+    if(columns===next)return;
+    columns=next;canvas.width=320*columns;canvas.height=318*(6/columns);
+  }
+  setCompactLayout(false);
   let night=false,white='#e4e6de',muted='#9ca8a7',gold='#efc781';
   function setNightMode(enabled){night=!!enabled;white=night?'#c99868':'#e4e6de';muted=night?'#8e7964':'#9ca8a7';gold=night?'#df9a51':'#efc781';}
   function text(s,x,y,size=17,color=white,weight=400){c.font=`${weight} ${size}px Arial`;c.fillStyle=color;c.textAlign='center';c.textBaseline='middle';c.fillText(s,x,y);}
@@ -80,12 +86,13 @@ export function createFlightInstruments(canvas){
     for(let v=-max;v<=max;v+=major/5){const a=angle(v);radial(x,y,113,a,v%major?8:16,white,v%major?1:2);if(v%major===0)text(Math.abs(v/(jet?1000:100)),x+Math.sin(a*D)*84,y-Math.cos(a*D)*84,19);}
     text('UP',x+43,y-32,14,muted);text('DOWN',x+43,y+29,14,muted);text(jet?'1000 FT / MIN':'100 FT / MIN',x,y-66,13,muted);pointer(x,y,angle(clamp(r.vsi,-max,max)),100);digital(`${r.vsi>=0?'+':''}${Math.round(r.vsi/10)*10}`,x,y+65);
   }
+  const gauges=[airspeed,attitude,altimeter,turn,heading,vsi];
   function update(state){
     readings=instrumentReadings(state,baro);c.clearRect(0,0,canvas.width,canvas.height);
     const jet=state.airframe==='jet';
-    airspeed(160,140,readings,jet);attitude(480,140,readings);altimeter(800,140,readings);turn(1120,140,readings);heading(1440,140,readings);vsi(1760,140,readings,jet);
+    gauges.forEach((draw,i)=>draw(160+320*(i%columns),140+318*Math.floor(i/columns),readings,jet));
     canvas.setAttribute('aria-label',`Airspeed ${Math.round(readings.airspeed)} knots; pitch ${readings.pitch.toFixed(0)} degrees, bank ${readings.bank.toFixed(0)} degrees; altitude ${Math.round(readings.altitude)} feet MSL; turn ${readings.turnRate.toFixed(1)} degrees per second, slip ${readings.slip.toFixed(2)}; heading ${Math.round(readings.heading)} degrees; vertical speed ${Math.round(readings.vsi)} feet per minute.`);
     return readings;
   }
-  return {update,setNightMode,get nightMode(){return night;},get readings(){return readings;},get baro(){return baro;},setBaro(value){if(Number.isFinite(value))baro=Math.round(clamp(value,28,31.5)*100)/100;return baro;}};
+  return {update,setCompactLayout,setNightMode,get nightMode(){return night;},get readings(){return readings;},get baro(){return baro;},setBaro(value){if(Number.isFinite(value))baro=Math.round(clamp(value,28,31.5)*100)/100;return baro;}};
 }

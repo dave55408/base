@@ -19,7 +19,18 @@ for(const file of [false,true]){
  assert(await page.evaluate(()=>{const a=AlpineFlight,o=originalScenery;return a.world.terrain.geometry.attributes.color.array.every((v,i)=>v===o.terrain[i])&&a.scene.fog.color.getHex()===o.fog&&a.scene.fog.density===o.density&&a.world.water.material.color.getHex()===o.water&&a.world.sun.color.getHex()===o.sun&&a.world.sun.intensity===o.sunPower&&a.renderer.toneMappingExposure===o.exposure&&!a.scenery.peaks.visible;}));
  await page.locator('[data-scenery="valley"]').focus();await page.keyboard.press('Enter');assert.equal(await page.evaluate(()=>AlpineFlight.scenery.current.id),'valley');assert.equal(await page.evaluate(()=>document.activeElement.closest('#scenery-picker')!==null),false);await page.keyboard.press('ArrowRight');assert.equal(await page.evaluate(()=>AlpineFlight.scenery.current.id),'valley');
  await page.evaluate(()=>AlpineFlight.restart());assert.equal(await page.evaluate(()=>AlpineFlight.scenery.current.id),'valley');
- await page.setViewportSize({width:390,height:844});await page.waitForFunction(()=>Math.abs(AlpineFlight.camera.aspect-innerWidth/innerHeight)<1e-6);const box=await page.locator('#scenery-picker').boundingBox();assert(box.x>=0&&box.x+box.width<=390);assert.equal(await page.locator('body').evaluate(el=>el.scrollWidth>innerWidth),false);
- if(!file&&process.argv.includes('--screenshots'))await page.screenshot({path:path.join(__dirname,'scenery-mobile.png')});assert.deepEqual(errors,[]);console.log('Passed '+(file?'direct-file':'HTTP')+': seven unique thumbnails, scene switching, unchanged flight state, exact Original restoration, keyboard selection, restart persistence and mobile layout.');await page.close();
+ await page.setViewportSize({width:390,height:844});await page.waitForFunction(()=>AlpineFlight.scenery.current.id==='sunrise');assert(await page.locator('#scenery-picker').isHidden());assert.equal(await page.locator('body').evaluate(el=>el.scrollWidth>innerWidth),false);
+ if(!file&&process.argv.includes('--screenshots'))await page.screenshot({path:path.join(__dirname,'scenery-mobile.png')});
+ await page.locator('#mobile-settings-button').click();assert(await page.locator('#mobile-settings').isVisible());
+ assert(await page.locator('[data-aircraft="jet"]').isHidden());assert(await page.locator('[data-aircraft="classic"]').isVisible());
+ assert.equal(await page.locator('[data-resolution="low"]').getAttribute('aria-pressed'),'true');
+ await page.locator('#mobile-settings [data-scenery="night"]').click();
+ for(const id of ['runway-lights-switch','landing-lights-switch','strobe-lights-switch','navigation-lights-switch'])assert.equal(await page.locator('#'+id).getAttribute('aria-pressed'),'true');
+ await page.locator('[data-scenery="sunset"]').click();await page.locator('[data-resolution="extraLow"]').click();
+ await page.waitForFunction(()=>AlpineFlight.renderer.getPixelRatio()===.8);await page.getByRole('button',{name:'Done',exact:true}).click();
+ await page.waitForFunction(()=>AlpineFlight.scenery.current.id==='sunset'&&!AlpineFlight.state.paused);
+ await page.setViewportSize({width:480,height:844});await page.waitForFunction(()=>AlpineFlight.scenery.current.id==='valley');assert(await page.locator('#scenery-picker').isVisible());
+ assert.equal(await page.locator('[data-resolution="high"]').getAttribute('aria-pressed'),'true');
+ assert.deepEqual(errors,[]);console.log('Passed '+(file?'direct-file':'HTTP')+': seven unique thumbnails, scene switching, unchanged flight state, exact Original restoration, keyboard selection, restart persistence and mobile layout.');await page.close();
 }
 }finally{await browser?.close();await new Promise(r=>server.close(r));}})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -1,27 +1,33 @@
 ﻿import * as THREE from './vendor/three.module.js';
 
 const pixelRatioCaps = {high: 1.75, low: 1, extraLow: .8};
-const preferenceKey = 'alpine-flight-graphics-resolution';
+const preferenceKeys = {desktop: 'alpine-flight-graphics-resolution', mobile: 'alpine-flight-graphics-resolution-mobile'};
 
-export function createFlightResolution(renderer, controls) {
-  let preset = 'high';
-  try {
-    const saved = localStorage.getItem(preferenceKey);
-    if (Object.prototype.hasOwnProperty.call(pixelRatioCaps, saved)) preset = saved;
-  } catch {}
+export function createFlightResolution(renderer, controls, compactViewport) {
+  const presets = {desktop: 'high', mobile: 'low'};
+  const viewport = () => compactViewport.matches ? 'mobile' : 'desktop';
+  for (const [mode, key] of Object.entries(preferenceKeys)) {
+    try {
+      const saved = localStorage.getItem(key);
+      if (Object.prototype.hasOwnProperty.call(pixelRatioCaps, saved)) presets[mode] = saved;
+    } catch {}
+  }
 
   const buttons = controls.querySelectorAll('button');
-  function selectPreset(value) {
-    preset = value;
+  function updateSelection() {
+    const preset = presets[viewport()];
     for (const button of buttons) {
       button.setAttribute('aria-pressed', String(button.dataset.resolution === preset));
     }
   }
-  selectPreset(preset);
+  updateSelection();
+  compactViewport.addEventListener('change', updateSelection);
   for (const button of buttons) {
     button.addEventListener('click', () => {
-      selectPreset(button.dataset.resolution);
-      try { localStorage.setItem(preferenceKey, preset); } catch {}
+      const mode = viewport(), preset = button.dataset.resolution;
+      presets[mode] = preset;
+      updateSelection();
+      try { localStorage.setItem(preferenceKeys[mode], preset); } catch {}
     });
   }
 
@@ -87,7 +93,7 @@ export function createFlightResolution(renderer, controls) {
     renderer.getSize(size);
     const {x: width, y: height} = size;
     const nativeRatio = window.devicePixelRatio || 1;
-    const worldRatio = Math.min(nativeRatio, pixelRatioCaps[preset]);
+    const worldRatio = Math.min(nativeRatio, pixelRatioCaps[presets[viewport()]]);
     const panel = panelFace && worldRatio < nativeRatio && getPanelRegion(camera, panelFace, width, height);
     const displayRatio = panel ? nativeRatio : worldRatio;
     if (renderer.getPixelRatio() !== displayRatio) renderer.setPixelRatio(displayRatio);

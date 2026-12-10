@@ -14,6 +14,7 @@ import {createFlightInstruments,jetInstrumentReadings} from './flight-instrument
 import {createFlightResolution} from './flight-resolution.js';
 
 const $=id=>document.getElementById(id),model=new FlightModel(),keys=new Set(),resumeKeys=new Set();
+const compactViewport=window.matchMedia('(width < 480px)');
 const flightKeycaps=new Map();
 for(const keycap of document.querySelectorAll('#keyboard-guide [data-flight-key]')){
   const key=keycap.dataset.flightKey;
@@ -33,13 +34,25 @@ function setFlightKey(key,pressed){
   }else keys.delete(key);
   flightKeycaps.get(key)?.forEach(keycap=>keycap.classList.toggle('is-pressed',pressed));
 }
-function clearFlightKeys(){for(const key of keys)setFlightKey(key,false);}
+function clearFlightKeys(){
+  for(const key of keys)setFlightKey(key,false);
+  resetMobileControls();
+  if(compactViewport.matches)clearCameraGesture();
+}
 const instruments=createFlightInstruments($('six-pack'));
 const instrumentStrip=document.querySelector('.instrument-strip');
+const instrumentStack=document.querySelector('.instrument-stack');
 const flightControls=document.createElement('div');flightControls.className='flight-controls';
-document.body.append(flightControls);flightControls.append(document.querySelector('.hud'),document.querySelector('.instrument-stack'),$('keyboard-guide'));
+document.body.append(flightControls);flightControls.append(document.querySelector('.hud'),instrumentStack,$('keyboard-guide'),$('mobile-flight-controls'));
 const powerControl=document.querySelector('.power-metric'),powerHUD=document.querySelector('.hud'),instrumentPanel=document.querySelector('.flight-instruments');
-makeMapDraggable(document.querySelector('.map-panel'));
+const mapPanel=$('flight-map'),mapToggle=$('mobile-map-toggle');
+const layoutMap=makeMapDraggable(mapPanel,compactViewport);
+mapToggle.onclick=()=>{
+  const open=mapPanel.classList.toggle('mobile-map-open');
+  mapToggle.setAttribute('aria-expanded',String(open));
+  mapToggle.textContent=open?'Hide map':'Show map';
+  if(open)drawMap();
+};
 function setBarometer(value){
   const baro=instruments.setBaro(value);$('baro-value').textContent=baro.toFixed(2)+' inHg';
   $('baro-knob').style.transform=`rotate(${(baro-29.92)*120}deg)`;
@@ -89,34 +102,44 @@ function updateFlightInput(dt,input){
 let renderer,scene,camera,world,aircraft,dashboard,scenery,cameraMode='chase',guide=true,dialogKind='',lastHUD=0;
 let destinationIndex=1,observedLandings=0;
 const DELIVERY_RECEIPT_DELAY=2500;
-let deliveryRun=null,sceneryBeforeMission=null,deliveryReceiptTimer;
+let deliveryRun=null,deliveryReceiptTimer,desktopScenery='original',mobileScenery='sunrise';
 const deliveryMenu=createDeliveryMenu({onStart:startDelivery,onHome:openStartScreen});
+const deliverySuccess=$('delivery-success');
 const flightHelp=$('flight-help'),flightTipText=$('flight-tip-text'),flightTipEnding=$('flight-tip-ending');
+const mobileSettings=$('mobile-settings');
+const flightModalIsOpen=()=>deliveryMenu.dialog.open||flightHelp.open||mobileSettings.open;
 let displayedTip;
-let resumeAfterHelp=false;
-$('flight-help-link').addEventListener('click',()=>{
-  resumeAfterHelp=model.state.mode==='playing'&&!model.state.paused;
-  if(resumeAfterHelp){model.state.paused=true;clearFlightKeys();}
-  flightHelp.showModal();
-});
-flightHelp.addEventListener('close',()=>{
-  if(resumeAfterHelp&&model.state.mode==='playing')model.state.paused=false;
-  resumeAfterHelp=false;
-  $('world').focus({preventScroll:true});
-});
+function bindFlightModal(button,dialog,onClose){
+  let resume=false;
+  button.addEventListener('click',()=>{
+    if(flightModalIsOpen())return;
+    resume=model.state.mode==='playing'&&!model.state.paused;
+    if(resume){model.state.paused=true;clearFlightKeys();}
+    dialog.showModal();
+  });
+  dialog.addEventListener('close',()=>{
+    if(resume&&model.state.mode==='playing')model.state.paused=false;
+    resume=false;
+    onClose?.();
+  });
+}
+bindFlightModal($('flight-help-link'),flightHelp,()=>$('world').focus({preventScroll:true}));
+bindFlightModal($('mobile-settings-button'),mobileSettings);
 const freeFlightLightSettings={runway:false,landing:false,strobes:false,navigation:true};
+const allLightsOn={runway:true,landing:true,strobes:true,navigation:true};
 let lightSettings=freeFlightLightSettings;
 const lightSwitchIds={runway:'runway-lights-switch',landing:'landing-lights-switch',strobes:'strobe-lights-switch',navigation:'navigation-lights-switch'};
 function lightSwitchAvailable(key){return key==='strobes'||key==='navigation'||!!aircraft.landingLightRig;}
 function applyLightSettings(){
+  const settings=compactViewport.matches&&nightInterface?allLightsOn:lightSettings;
   aircraft.setLandingLightTint?.(world.sun.color);
-  aircraft.setLandingLights?.(lightSettings.landing,lightSettings.runway);aircraft.setStrobes(lightSettings.strobes);
-  aircraft.setNavigationLights(lightSettings.navigation);
+  aircraft.setLandingLights?.(settings.landing,settings.runway);aircraft.setStrobes(settings.strobes);
+  aircraft.setNavigationLights(settings.navigation);
   for(const [key,id]of Object.entries(lightSwitchIds)){
     const button=$(id),available=lightSwitchAvailable(key);
-    button.disabled=!available;button.setAttribute('aria-pressed',String(available&&lightSettings[key]));button.querySelector('span').textContent=available?(lightSettings[key]?'ON':'OFF'):'N/A';
+    button.disabled=!available;button.setAttribute('aria-pressed',String(available&&settings[key]));button.querySelector('span').textContent=available?(settings[key]?'ON':'OFF'):'N/A';
   }
-  dashboard.setLighting(lightSettings,!!aircraft.landingLightRig);dashboard.update(model.state,cameraMode==='interior');
+  dashboard.setLighting(settings,!!aircraft.landingLightRig);dashboard.update(model.state,cameraMode==='interior');
 }
 function toggleLightSwitch(key){lightSettings[key]=!lightSettings[key];applyLightSettings();}
 for(const [key,id]of Object.entries(lightSwitchIds)){
@@ -125,7 +148,9 @@ for(const [key,id]of Object.entries(lightSwitchIds)){
 }
 
 const CHASE_CAMERA_GROUND_CLEARANCE=.65;
-let cameraYaw=0,cameraPitch=0,cameraZoom=1,cameraDrag=null;
+const CAMERA_TAP_TRAVEL=10,CAMERA_TAP_DURATION=250,CAMERA_DOUBLE_TAP_DELAY=350;
+const cameraPointers=new Map();
+let cameraYaw=0,cameraPitch=0,cameraZoom=1,cameraDrag=null,lastCameraTap=null;
 let masterVolume=+$('sound-volume').defaultValue/100,masterAudioGain=null;
 let stallHorn=null,audioContext=null,engine=null,wind=null,soundOn=false,soundChosen=false,crashSound=null,enginePlayPending=false;
 let perimeterWarning=null,perimeterWarned=false;
@@ -158,7 +183,7 @@ function landingCrashTips(state){
 
 function setDialog(kind){
   dialogKind=kind;const s=model.state;$('dialog').dataset.kind=kind;$('dialog').hidden=false;
-  const content={paused:['FLIGHT PAUSED','Take a breath.','Press any key or click to continue flying.','KEEP FLYING ↗'],crashed:['A LITTLE MORE PRACTICE','Every pilot starts here.',s.reason,'TRY AGAIN ↗']}[kind];
+  const content={paused:['FLIGHT PAUSED','Take a breath.',compactViewport.matches?'Tap to continue flying.':'Press any key or click to continue flying.','KEEP FLYING ↗'],crashed:['A LITTLE MORE PRACTICE','Every pilot starts here.',s.reason,'TRY AGAIN ↗']}[kind];
   $('dialog-label').textContent=content[0];$('dialog-title').textContent=content[1];$('dialog-text').textContent=content[2];$('dialog-primary').textContent=content[3];
   const tips=kind==='crashed'&&s.landingFailure?landingCrashTips(s):[];
   $('landing-coaching').hidden=tips.length===0;
@@ -177,25 +202,21 @@ function positionPauseMessage(){
   for(const [name,value] of Object.entries({left,top,width,height}))$('dialog').style.setProperty('--pause-'+name,value+'px');
 }
 function formatTime(seconds){return Math.floor(seconds/60)+':'+Math.floor(seconds%60).toString().padStart(2,'0');}
-function startFlight(){centerControls();model.start();if(!soundChosen&&(navigator.userActivation?.isActive??true))setSoundEnabled(true);$('welcome').hidden=true;document.body.classList.remove('ready');clearFlightKeys();snapCamera();$('start').blur();}
+function startFlight(){
+  if(model.state.mode==='ready'){setCameraMode('chase');resetCameraView();}
+  centerControls();model.start();if(!soundChosen&&(navigator.userActivation?.isActive??true))setSoundEnabled(true);$('welcome').hidden=true;document.body.classList.remove('ready');clearFlightKeys();snapCamera();$('start').blur();
+}
 function resetFlight(mission, playing=true){
   clearTimeout(deliveryReceiptTimer);
   deliveryReceiptTimer=undefined;
+  deliverySuccess.textContent='';
   if(crashSound){crashSound.pause();crashSound.currentTime=0;}
   deliveryRun=mission?createDeliveryRun(mission):null;
   const lastFlightHome=mission?.id==='home';
   world.homePickup.visible=lastFlightHome;
   world.hangarLighting.homeFill.visible=lastFlightHome;
   destinationIndex=mission?LANDING_SITES.indexOf(mission.airport):1;
-  const missionScenery=mission?.scenery;
-  if(missionScenery)sceneryBeforeMission??=scenery.current.id;
-  const sceneryId=missionScenery??sceneryBeforeMission;
-  if(!missionScenery)sceneryBeforeMission=null;
-  if(sceneryId&&scenery.current.id!==sceneryId)scenery.set(sceneryId);
-  for(const button of $('scenery-picker').children){
-    button.disabled=Boolean(missionScenery);
-    button.setAttribute('aria-pressed',String(button.dataset.scenery===scenery.current.id));
-  }
+  syncScenery();
   $('flight-mode').textContent=mission?mission.title.toUpperCase():'CLOUDREST VALLEY · FREE FLIGHT';
   $('destination').disabled=Boolean(mission);
   document.querySelector('[data-aircraft="jet"]').disabled=Boolean(mission);
@@ -206,7 +227,7 @@ function resetFlight(mission, playing=true){
       for(const button of $('aircraft-picker').children)button.setAttribute('aria-pressed',String(button.dataset.aircraft==='silver-red'));
     }
   }
-  lightSettings=lastFlightHome?{runway:true,landing:true,strobes:true,navigation:true}:freeFlightLightSettings;
+  lightSettings=lastFlightHome?{...allLightsOn}:freeFlightLightSettings;
   applyLightSettings();
   observedLandings=0;
   resetCameraView();centerControls();model.reset();
@@ -245,7 +266,7 @@ const cameraModes=['chase','cockpit','interior'];
 let cleanViewFraming=null;
 function setCameraMode(mode){if(mode===cameraMode)return;resetCameraView();cameraMode=mode;$('camera').textContent={chase:'CHASE CAM',cockpit:'PILOT CAM',interior:'COCKPIT CAM'}[cameraMode];updateAircraft();snapCamera();}
 function toggleCamera(){
-  if(cleanViewFraming!==null)return;
+  if(cleanViewFraming!==null||compactViewport.matches)return;
   setCameraMode(cameraModes[(cameraModes.indexOf(cameraMode)+1)%cameraModes.length]);
 }
 function updateViewportProjection(){
@@ -315,11 +336,13 @@ for(const button of handlingPresets)button.addEventListener('click',event=>{
 
 $('dialog-primary').onclick=()=>dialogKind==='paused'?pause():restart();
 $('power').addEventListener('input',event=>{if(model.state.mode==='ready')startFlight();model.state.throttle=+event.target.value/100;});$('power').addEventListener('pointerup',event=>event.target.blur());
+function stepPower(direction){model.state.throttle=clamp(model.state.throttle+direction*.05,0,1);}
+function stepTrim(direction){model.state.elevatorTrim=clamp(model.state.elevatorTrim+direction*trimIncrement,-trimLimit,trimLimit);}
 const controlKeys=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','w','s',' ','e','r','t','g','b','c','h','n','x',trimDownKey,trimUpKey];
 const flightKey=event=>({KeyW:'w',KeyS:'s',KeyE:'e',KeyR:'r',Digit0:trimDownKey,KeyP:trimUpKey}[event.code]||(event.key.length===1?event.key.toLowerCase():event.key));
 // Consume the resume key, including repeats until release, before focused controls see it.
 window.addEventListener('keydown',event=>{
-  if(deliveryMenu.dialog.open||flightHelp.open)return;
+  if(flightModalIsOpen())return;
   if(event.target.closest('#games-from-flight,#flight-resolution')&&['Enter',' '].includes(event.key))return;
   const code=event.code||event.key;
   if((code==='Backslash'||event.key==='\\')&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey){
@@ -340,7 +363,7 @@ window.addEventListener('keyup',event=>resumeKeys.delete(event.code||event.key),
 let resumePointerId=null,suppressResumeClick=false;
 window.addEventListener('pointerdown',event=>{
   suppressResumeClick=false;
-  if(deliveryMenu.dialog.open||flightHelp.open||model.state.mode!=='playing'||!model.state.paused||event.target.closest('#restart,#games-from-flight,#flight-resolution'))return;
+  if(flightModalIsOpen()||model.state.mode!=='playing'||!model.state.paused||event.target.closest('#restart,#games-from-flight,#flight-resolution'))return;
   event.preventDefault();event.stopImmediatePropagation();
   resumePointerId=event.pointerId;suppressResumeClick=true;pause();
 },true);
@@ -354,7 +377,7 @@ window.addEventListener('click',event=>{
 },true);
 
 window.addEventListener('keydown',event=>{
-  if(deliveryMenu.dialog.open||flightHelp.open)return;
+  if(flightModalIsOpen())return;
   if(event.target.matches('button')&&['Enter',' '].includes(event.key))return;
   if(event.ctrlKey||event.metaKey||event.altKey||event.target.isContentEditable||event.target.matches('textarea,select,input:not([type="range"])'))return;
   const k=flightKey(event);
@@ -369,12 +392,12 @@ window.addEventListener('keydown',event=>{
       const opposite=k===trimDownKey?trimUpKey:trimDownKey;
       const clearingTrim=controlMode.value==='sticky'&&keys.has('ArrowUp')&&keys.has('ArrowDown');
       if(!keys.has(opposite)&&!clearingTrim){
-        model.state.elevatorTrim=clamp(model.state.elevatorTrim+(k===trimUpKey?trimIncrement:-trimIncrement),-trimLimit,trimLimit);
+        stepTrim(k===trimUpKey?1:-1);
       }
       trimDelay=trimHoldDelay;
     }
     if(k==='w'&&model.state.mode==='ready')startFlight();
-    if((k==='w'||k==='s')&&model.state.mode==='playing'&&!model.state.paused)model.state.throttle=clamp(model.state.throttle+(k==='w'?.05:-.05),0,1);
+    if((k==='w'||k==='s')&&model.state.mode==='playing'&&!model.state.paused)stepPower(k==='w'?1:-1);
     if(k==='Escape'&&cleanViewFraming===null)pause();if(k==='t')model.adjustFlaps(-1);if(k==='g')model.adjustFlaps(1);if(k==='c')toggleCamera();if(k==='h')toggleGuide();if(k==='n')toggleDestination();if(k==='Enter'&&model.state.mode==='ready')startFlight();
   }
   setFlightKey(k,true);
@@ -386,6 +409,75 @@ document.querySelectorAll('[data-control]').forEach(button=>{
   const key=touchMap[button.dataset.control];button.addEventListener('pointerdown',e=>{e.preventDefault();button.setPointerCapture(e.pointerId);setFlightKey(key,true);});
   for(const event of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(event,()=>setFlightKey(key,false));
 });
+
+const joystick=$('flight-joystick'),joystickThumb=joystick.firstElementChild;
+const stick={pointer:null,x:0,y:0};
+const mobileButtons=document.querySelectorAll('[data-mobile-control]');
+const heldMobileButtons=new Set();
+const canUseMobileControls=()=>compactViewport.matches&&model.state.mode==='playing'&&!model.state.paused;
+function resetJoystick(){
+  const pointer=stick.pointer;
+  stick.pointer=null;stick.x=stick.y=0;
+  joystickThumb.style.transform='';
+  if(pointer!==null&&joystick.hasPointerCapture(pointer))joystick.releasePointerCapture(pointer);
+}
+function resetMobileControls(){
+  resetJoystick();heldMobileButtons.clear();
+  for(const button of mobileButtons)button.classList.remove('is-held');
+}
+function moveJoystick(event){
+  if(event.pointerId!==stick.pointer)return;
+  const rect=joystick.getBoundingClientRect();
+  const x=event.clientX-rect.left-rect.width/2,y=event.clientY-rect.top-rect.height/2;
+  const travel=(rect.width-joystickThumb.offsetWidth)/2;
+  const scale=1/Math.max(travel,Math.hypot(x,y));
+  stick.x=x*scale;stick.y=y*scale;
+  joystickThumb.style.transform=`translate(${stick.x*travel}px,${stick.y*travel}px)`;
+}
+joystick.addEventListener('pointerdown',event=>{
+  if(event.button!==0||stick.pointer!==null||!canUseMobileControls())return;
+  event.preventDefault();
+  stick.pointer=event.pointerId;
+  heldControls.steer=heldControls.pitch=0;
+  joystick.setPointerCapture(event.pointerId);
+  moveJoystick(event);
+});
+joystick.addEventListener('pointermove',moveJoystick);
+for(const type of ['pointerup','pointercancel','lostpointercapture']){
+  joystick.addEventListener(type,event=>{if(event.pointerId===stick.pointer)resetJoystick();});
+}
+
+const mobileSteps={
+  powerUp:()=>stepPower(1),powerDown:()=>stepPower(-1),
+  flapsUp:()=>model.adjustFlaps(-1),flapsDown:()=>model.adjustFlaps(1),
+  trimUp:()=>{stepTrim(-1);trimDelay=trimHoldDelay;},
+  trimDown:()=>{stepTrim(1);trimDelay=trimHoldDelay;},
+};
+for(const button of mobileButtons){
+  const control=button.dataset.mobileControl;
+  let pointer=null;
+  function press(){
+    if(!canUseMobileControls()||heldMobileButtons.has(control))return;
+    heldMobileButtons.add(control);button.classList.add('is-held');
+    mobileSteps[control]?.();
+  }
+  function release(){heldMobileButtons.delete(control);button.classList.remove('is-held');}
+  button.addEventListener('pointerdown',event=>{
+    if(event.button!==0||pointer!==null||!canUseMobileControls())return;
+    event.preventDefault();pointer=event.pointerId;
+    button.setPointerCapture(pointer);press();
+  });
+  for(const type of ['pointerup','pointercancel','lostpointercapture']){
+    button.addEventListener(type,event=>{if(event.pointerId===pointer){pointer=null;release();}});
+  }
+  button.addEventListener('keydown',event=>{
+    if([' ','Enter'].includes(event.key)){event.preventDefault();if(!event.repeat)press();}
+  });
+  button.addEventListener('keyup',event=>{if([' ','Enter'].includes(event.key))release();});
+  button.addEventListener('blur',()=>{if(pointer===null)release();});
+  button.addEventListener('click',event=>{if(event.detail===0&&canUseMobileControls())mobileSteps[control]?.();});
+}
+const mobileDirection=(negative,positive)=>Number(heldMobileButtons.has(positive))-Number(heldMobileButtons.has(negative));
 
 function isJetSelected(){
   return aircraft?.group.userData.livery==='jet';
@@ -555,36 +647,85 @@ function selectAircraft(livery){
   const panelPose=aircraft.dashboardPose||dashboard.group.userData.cessnaPose;dashboard.group.position.fromArray(panelPose.position);dashboard.group.scale.fromArray(panelPose.scale);
   scene.remove(previous.group);if(previous.landingLightRig)scene.remove(previous.landingLightRig);aircraft.group.add(dashboard.group);scene.add(aircraft.group);if(aircraft.landingLightRig)scene.add(aircraft.landingLightRig);world.setParkedLivery(livery==='classic'?'silver-red':'classic');scenery?.refreshMaterials();applyLightSettings();updateAircraft();updateHUD();
 }
-function resetCameraView(){cameraYaw=0;cameraPitch=0;cameraZoom=1;cameraDrag=null;}
-function bindMouseCamera(){
+function clearCameraGesture(){
+  const surface=renderer?.domElement,pointerIds=[...cameraPointers.keys()];
+  cameraPointers.clear();
+  cameraDrag=null;
+  lastCameraTap=null;
+  surface?.classList.remove('camera-dragging');
+  for(const id of pointerIds)if(surface?.hasPointerCapture(id))surface.releasePointerCapture(id);
+}
+function resetCameraView(){cameraYaw=0;cameraPitch=0;cameraZoom=1;clearCameraGesture();}
+function cameraPinchDistance(first,second){return Math.max(1,Math.hypot(first.x-second.x,first.y-second.y));}
+function rebaseCameraGesture(){
+  const [first,second]=cameraPointers.values();
+  cameraDrag=first?{
+    x:first.x,y:first.y,yaw:cameraYaw,pitch:cameraPitch,
+    distance:second?cameraPinchDistance(first,second):0,
+  }:null;
+}
+function bindCameraInput(){
   const surface=renderer.domElement;
   surface.title='Drag to look around; scroll to zoom; double-click to reset camera';
   surface.addEventListener('contextmenu',event=>event.preventDefault());
   surface.addEventListener('pointerdown',event=>{
-    if(event.pointerType!=='mouse'||![0,2].includes(event.button))return;
+    const mouse=event.pointerType==='mouse',touch=event.pointerType==='touch';
+    if(mouse){
+      if(cameraPointers.size||![0,2].includes(event.button))return;
+    }else if(!touch||!compactViewport.matches||cameraMode!=='chase'||cameraPointers.size===2||[...cameraPointers.values()].some(point=>point.mouse))return;
     event.preventDefault();
-    if(cameraMode==='interior'&&event.button===0){
+    if(mouse&&cameraMode==='interior'&&event.button===0){
       const rect=surface.getBoundingClientRect(),ray=new THREE.Raycaster();scene.updateMatrixWorld(true);
       ray.setFromCamera(new THREE.Vector2((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1),camera);
       const hit=ray.intersectObject(dashboard.face,false)[0],key=hit&&dashboard.lightSwitchAt(hit.uv);
       if(key==='gear'){toggleGear();return;}
       if(key&&lightSwitchAvailable(key)){toggleLightSwitch(key);return;}
     }
-    cameraDrag={id:event.pointerId,x:event.clientX,y:event.clientY,yaw:cameraYaw,pitch:cameraPitch};
+    const first=cameraPointers.values().next().value;
+    if(first){first.tap=null;lastCameraTap=null;}
+    const tap=touch&&!first?{x:event.clientX,y:event.clientY,time:event.timeStamp}:null;
+    cameraPointers.set(event.pointerId,{x:event.clientX,y:event.clientY,mouse,tap});
+    rebaseCameraGesture();
     surface.setPointerCapture(event.pointerId);surface.classList.add('camera-dragging');
   });
   surface.addEventListener('pointermove',event=>{
-    if(!cameraDrag||event.pointerId!==cameraDrag.id)return;
-    const dx=event.clientX-cameraDrag.x,dy=event.clientY-cameraDrag.y;
-    if(Math.abs(dx)+Math.abs(dy)<3)return;
-    cameraYaw=wrap(cameraDrag.yaw-dx*.006);
-    cameraPitch=clamp(cameraDrag.pitch+dy*.006,cameraMode==='chase'?-1.85:-1.35,1.2);
+    const point=cameraPointers.get(event.pointerId);
+    if(!point)return;
+    point.x=event.clientX;point.y=event.clientY;
+    if(point.tap&&Math.hypot(point.x-point.tap.x,point.y-point.tap.y)>CAMERA_TAP_TRAVEL){
+      point.tap=null;lastCameraTap=null;
+    }
+    if(cameraDrag.distance){
+      const distance=cameraPinchDistance(...cameraPointers.values());
+      cameraZoom=clamp(cameraZoom*cameraDrag.distance/distance,.45,4);
+      cameraDrag.distance=distance;
+    }else{
+      const dx=point.x-cameraDrag.x,dy=point.y-cameraDrag.y;
+      if(Math.abs(dx)+Math.abs(dy)<3)return;
+      cameraYaw=wrap(cameraDrag.yaw-dx*.006);
+      cameraPitch=clamp(cameraDrag.pitch+dy*.006,cameraMode==='chase'?-1.85:-1.35,1.2);
+    }
     snapCamera();
   });
   const finish=event=>{
-    if(!cameraDrag||event.pointerId!==cameraDrag.id)return;
-    cameraDrag=null;surface.classList.remove('camera-dragging');
+    const point=cameraPointers.get(event.pointerId);
+    if(!point)return;
+    cameraPointers.delete(event.pointerId);
+    // Rebase on the remaining finger so it can continue orbiting without a jump.
+    rebaseCameraGesture();
+    if(!cameraPointers.size)surface.classList.remove('camera-dragging');
     if(surface.hasPointerCapture(event.pointerId))surface.releasePointerCapture(event.pointerId);
+    if(point.mouse)return;
+    const tap=point.tap;
+    if(event.type!=='pointerup'||!tap||event.timeStamp-tap.time>CAMERA_TAP_DURATION
+      ||Math.hypot(event.clientX-tap.x,event.clientY-tap.y)>CAMERA_TAP_TRAVEL){
+      lastCameraTap=null;
+      return;
+    }
+    if(lastCameraTap&&event.timeStamp-lastCameraTap.time<=CAMERA_DOUBLE_TAP_DELAY
+      &&Math.hypot(event.clientX-lastCameraTap.x,event.clientY-lastCameraTap.y)<=32){
+      resetCameraView();snapCamera();
+    }else lastCameraTap={x:event.clientX,y:event.clientY,time:event.timeStamp};
   };
   for(const type of ['pointerup','pointercancel','lostpointercapture'])surface.addEventListener(type,finish);
   surface.addEventListener('wheel',event=>{
@@ -594,8 +735,11 @@ function bindMouseCamera(){
     cameraZoom=clamp(cameraZoom*Math.exp(clamp(delta,-1000,1000)*.001),.45,4);
     snapCamera();
   },{passive:false});
-  surface.addEventListener('dblclick',()=>{resetCameraView();surface.classList.remove('camera-dragging');snapCamera();});
-  window.addEventListener('blur',()=>{cameraDrag=null;surface.classList.remove('camera-dragging');});
+  surface.addEventListener('dblclick',event=>{
+    if(event.pointerType==='touch'||event.sourceCapabilities?.firesTouchEvents)return;
+    resetCameraView();snapCamera();
+  });
+  window.addEventListener('blur',clearCameraGesture);
 }
 function cameraPositions(){
   const s=model.state,forward=new THREE.Vector3(Math.sin(s.heading),0,-Math.cos(s.heading));
@@ -610,7 +754,8 @@ function cameraPositions(){
   }else{
     const ready=s.mode==='ready',targetHeight=ready?.95:(aircraft.chaseTargetHeight??-3.97);
     // Frame the wings just inside the visible gauge row, including after a resize.
-    const elevation=Math.atan2(6.15,10.65),gaugeWidth=Math.max(160,cleanViewFraming?.gaugeWidth||instrumentStrip.clientWidth);
+    const compactFlight=compactViewport.matches&&!ready;
+    const elevation=compactFlight?.32:Math.atan2(6.15,10.65),gaugeWidth=Math.max(160,cleanViewFraming?.gaugeWidth||instrumentStrip.clientWidth);
     const framingHeight=cleanViewFraming?.height??innerHeight;
     const focalLength=framingHeight/(2*Math.tan(camera.fov*Math.PI/360));
     const radius=(aircraft.cameraSpan||12.48)*focalLength/(gaugeWidth*.92)+(.29-targetHeight)*Math.sin(elevation)-.58*Math.cos(elevation);
@@ -632,6 +777,8 @@ function cameraPositions(){
       const inspectionHeight=terrainHeight(lookAt.x,lookAt.z)+1.25;
       lookAt.y=THREE.MathUtils.lerp(lookAt.y,Math.max(lookAt.y,inspectionHeight),lowOrbit);
     }
+    // On phones, center the aircraft in the space above the instrument panel.
+    if(compactFlight)lookAt.y-=desiredCamera.distanceTo(lookAt)*.12;
   }
 }
 function snapCamera(){if(!camera||!aircraft)return;cameraPositions();camera.position.copy(desiredCamera);cameraTarget.copy(lookAt);cameraAnchor.set(model.state.x,model.state.y,model.state.z);camera.lookAt(cameraTarget);}
@@ -712,11 +859,48 @@ function drawMapNorthArrow(ctx){
   ctx.restore();
 }
 function applyInterfaceScenery(preset){
-  aircraft.setLandingLightTint?.(world.sun.color);
+  if(!deliveryRun?.mission.scenery){
+    if(compactViewport.matches)mobileScenery=preset.id;
+    else desktopScenery=preset.id;
+  }
   nightInterface=preset.id==='night';document.body.classList.toggle('night-ui',nightInterface);
   cabinFloorColor.value.setHex(preset.cabinFloor);
-  instruments.setNightMode(nightInterface);dashboard.setNightMode(nightInterface);buildMap();drawMap();
-  instruments.update(model.state);dashboard.update(model.state,cameraMode==='interior');
+  instruments.setNightMode(nightInterface);dashboard.setNightMode(nightInterface);applyLightSettings();buildMap();drawMap();
+  instruments.update(model.state);
+}
+function syncScenery(){
+  const missionScenery=deliveryRun?.mission.scenery;
+  const id=missionScenery??(compactViewport.matches?mobileScenery:desktopScenery);
+  if(scenery.current.id!==id)scenery.set(id);
+  else applyLightSettings();
+  $('mobile-scene-lock').hidden=!missionScenery;
+  for(const button of $('scenery-picker').children){
+    button.disabled=Boolean(missionScenery);
+    button.setAttribute('aria-pressed',String(button.dataset.scenery===id));
+  }
+}
+function syncViewportLayout(){
+  const compact=compactViewport.matches;
+  clearCameraGesture();
+  resetMobileControls();
+  instruments.setCompactLayout(compact);
+  instruments.update(model.state);
+  if(compact){
+    $('mobile-scene-settings').append($('scenery-picker'));
+    $('mobile-aircraft-settings').append($('aircraft-picker'));
+    $('mobile-resolution-settings').append($('flight-resolution'));
+    instrumentPanel.append(mapPanel);
+    instrumentStrip.scrollLeft=0;
+    setCameraMode('chase');
+  }else{
+    if(mobileSettings.open)mobileSettings.close();
+    document.querySelector('.header-controls').append($('scenery-picker'),$('aircraft-picker'));
+    document.querySelector('header .brand').append($('flight-resolution'));
+    document.body.insertBefore(mapPanel,flightControls);
+  }
+  layoutMap();
+  syncScenery();
+  if(model.state.paused)positionPauseMessage();
 }
 function drawMap(){
   const ctx=mapContext,s=model.state;ctx.clearRect(0,0,240,240);
@@ -750,6 +934,7 @@ function updateJetReadout(s){
 }
 function updateHUD(){
   if(cameraMode!=='interior')instruments.update(model.state);
+  const compact=compactViewport.matches,addPower=compact?'Add throttle':'Add power with W',brakePrompt=compact?'Hold Brake to slow down':'Hold B or Space to brake';
   const s=model.state,knots=s.indicatedAirspeed*1.94384,agl=Math.max(0,heightAboveGround(s)),destination=LANDING_SITES[destinationIndex],range=Math.hypot(s.x-destination.x,s.z-destination.z);
   $('speed').innerHTML=Math.round(knots)+'<small>KTS</small>';$('altitude').innerHTML=Math.round(agl*3.28084)+'<small>FT</small>';$('heading').innerHTML=(((s.heading*180/Math.PI)+360)%360).toFixed(0).padStart(3,'0')+'<small>°</small>';
   $('flaps').textContent='FLAPS '+s.flapSetting+'°';$('flaps').setAttribute('aria-label','Flaps '+s.flapSetting+' degrees. Click to cycle settings; T raises and G lowers flaps.');$('flaps').disabled=s.mode!=='playing'||s.paused||(s.airframe==='jet'&&knots>JET.flapLimit&&s.flapSetting===0);
@@ -760,79 +945,90 @@ function updateHUD(){
   const engineReadout=s.airframe==='jet'?Math.round(s.engineRPM/27.5)+'% SPOOL':Math.round(s.engineRPM)+' RPM';
   document.querySelector('.power-note').textContent=engineReadout+' / TRIM '+(s.elevatorTrim*180/Math.PI).toFixed(1);
   $('distance-flown').textContent=(s.distance/1000).toFixed(1)+' KM FLOWN';$('map-coordinates').textContent=visited.size?'SCENIC GATES '+visited.size+' / 3':'CLOUDREST';
-  $('destination').textContent='TO: '+airportLabel(destination)+(deliveryRun?'':' / N');
+  $('destination').textContent='TO: '+airportLabel(destination)+(deliveryRun||compact?'':' / N');
   $('home-distance').textContent=s.mode==='ready'?'CLOUDREST AIRFIELD':(range/1000).toFixed(1)+' KM TO '+airportLabel(destination);
   const groundAirport=airportSurfaceAt(s.x,s.z)||LANDING_SITES.find(a=>a.id===s.landingAirport)||AIRPORT;
   const groundName=airportLabel(groundAirport);
-  $('phase').textContent=s.mode==='ready'?'CLEAR FOR TAKEOFF':s.onGround?s.phase==='rollout'?'TOUCHDOWN / B TO BRAKE':s.phase==='taxi'?(!airportSurfaceAt(s.x,s.z)?'GRASS TAXI / 5 KT MAX':(s.speed<.1?'PARKED AT ':'TAXI / ')+groundName):'RUNWAY 36 / CLEARED':s.explored?'EXPLORE / LAND / FLY AGAIN':'THE VALLEY IS YOURS';
+  $('phase').textContent=s.mode==='ready'?'CLEAR FOR TAKEOFF':s.onGround?s.phase==='rollout'?(compact?'TOUCHDOWN / BRAKE':'TOUCHDOWN / B TO BRAKE'):s.phase==='taxi'?(!airportSurfaceAt(s.x,s.z)?'GRASS TAXI / 5 KT MAX':(s.speed<.1?'PARKED AT ':'TAXI / ')+groundName):'RUNWAY 36 / CLEARED':s.explored?'EXPLORE / LAND / FLY AGAIN':'THE VALLEY IS YOURS';
   const jet=isJetSelected();
   const jetApproach=jet&&!s.onGround&&agl<150&&(s.verticalSpeed<0||(s.explored&&s.airborneTime>=12))
     ?LANDING_SITES.find(airport=>Math.hypot(s.x-airport.x,s.z-airport.z)<1800):undefined;
-  const jetTakeoff='Jet takeoff: add power with W. Rotate near '+Math.round(s.rotationKias)+' KIAS.';
+  const jetTakeoff=(compact?'Jet takeoff: add throttle.':'Jet takeoff: add power with W.')+' Rotate near '+Math.round(s.rotationKias)+' KIAS.';
   let tip=jet?jetTakeoff:'A little power. A little courage. A whole valley to discover.';
   if(s.mode==='playing'){
     if(s.onGround){
-      if(s.phase==='rollout')tip='Touchdown at '+groundAirport.name+'. Hold B or Space to brake, then use low power to taxi.';
+      if(s.phase==='rollout')tip='Touchdown at '+groundAirport.name+'. '+brakePrompt+', then use low power to taxi.';
+      else if(s.phase==='taxi'&&compact)tip='Use low throttle, steer with the joystick, and hold Brake to slow down.';
       else if(s.phase==='taxi'&&!airportSurfaceAt(s.x,s.z))tip='Grass taxi: walking pace, 5 knots maximum. W/S: power. Left/Right: steer. B or Space: brakes. Return to the runway for takeoff.';
       else if(s.phase==='taxi'&&groundAirport.surface==='dirt')tip='Southdell dirt strip: use low power with W/S, steer with Left/Right, and brake with B or Space.';
       else if(s.phase==='taxi')tip='W/S: low taxi power. Left/Right: steer. B or Space: brakes. Follow the yellow lines to parking or back to the runway for takeoff.';
-      else if(jet)tip=knots<s.rotationKias?jetTakeoff:'Jet rotation: pull back smoothly with Down.';
+      else if(jet)tip=knots<s.rotationKias?jetTakeoff:(compact?'Pull the joystick down smoothly to rotate.':'Jet rotation: pull back smoothly with Down.');
+      else if(compact)tip=knots<50?'Add throttle. Near 50 knots, pull the joystick down gently.':'Pull the joystick down gently to take off.';
       else tip=knots<50?'Add power with W. Rotate gently near 50 knots, then trim the climb with '+trimKeyHint+'.':'Pull back with Down to take off.';
     }
     else if(jet&&s.stalled)tip='JET STALL \u00b7 Ease the nose down to unload the wing.';
-    else if(!jet&&s.speed<s.stallSpeed*1.2)tip='LOW AIRSPEED · Add power with W and keep the nose level.';
+    else if(!jet&&s.speed<s.stallSpeed*1.2)tip='LOW AIRSPEED · '+addPower+' and keep the nose level.';
     else if(jet&&knots>JET.flapLimit&&s.flapSetting<0)tip='FLAPS EXTENDED \u00b7 Raise flaps above 220 KIAS.';
     else if(jetApproach){
       tip=agl<12&&s.verticalSpeed<0
         ?'Jet landing: keep the wings level, flare gently, then hold the nose up briefly on rollout.'
         :'Jet approach to '+jetApproach.name+': lower the gear from the cockpit and aim for '+jetApproachSpeedRange()+'.'+(model.jetHandling===1?' Look for a green AOA circle.':'');
     }
-    else if(jet&&model.jetHandling<1)tip=jetLevelFlightTip()+' Use '+trimKeyHint+' for trim.';
+    else if(jet&&model.jetHandling<1)tip=jetLevelFlightTip()+(compact?' Use the trim buttons.':' Use '+trimKeyHint+' for trim.');
     else if(jet&&s.airborneTime<12)tip='Jet climb: raise flaps and trim for 300\u2013350 KIAS. Gear retracts after '+JET.gearRetractDelay+' seconds.';
     else if(jet)tip=jetLevelFlightTip()+' Jet cruise: Mach 0.80. The final 12% of throttle engages afterburner.';
-    else if(agl<25&&s.airTime<12)tip='Climb gently. Use '+trimKeyHint+' to trim, and E / R to coordinate the rudder.';
+    else if(agl<25&&s.airTime<12)tip=compact?'Climb gently. Use the trim and rudder buttons to steady the climb.':'Climb gently. Use '+trimKeyHint+' to trim, and E / R to coordinate the rudder.';
     else if(!jet&&s.explored&&range<1800)tip='Approaching '+destination.name+': line up, reduce power, and descend gently. Aim for 45–65 knots.';
-    else tip=s.explored?'Follow the selected airport marker whenever you’re ready. Your runway is waiting.':'Follow the river north to Ridgeview, or press N to switch airport guidance.';
+    else tip=s.explored?'Follow the selected airport marker whenever you’re ready. Your runway is waiting.':compact?'Follow the river north to Ridgeview. Use the map to select a destination.':'Follow the river north to Ridgeview, or press N to switch airport guidance.';
   }
   if(deliveryRun){
     if(deliveryRun.landed){
-      if(deliveryRun.mission.hangar)tip=s.phase==='rollout'?'Hold B or Space to brake, then take the taxiway to Hangar 02.':'Follow the yellow marker through the open doors of Hangar 02 and stop inside.';
-      else tip=s.phase==='rollout'?'Hold B or Space to brake, then taxi to the yellow handoff marker.':'Stop in the yellow handoff bay beside the truck.';
+      if(deliveryRun.mission.hangar)tip=s.phase==='rollout'?brakePrompt+', then take the taxiway to Hangar 02.':'Follow the yellow marker through the open doors of Hangar 02 and stop inside.';
+      else tip=s.phase==='rollout'?brakePrompt+', then taxi to the yellow handoff marker.':'Stop in the yellow handoff bay beside the truck.';
     }
     else if(s.onGround&&s.landingAirport&&s.landingAirport!==deliveryRun.mission.airport.id)tip='Continue to '+destination.name+' to finish the mission.';
     else if(!s.onGround&&range>=1800)tip=(deliveryRun.mission.hangar?'Passenger flight to ':'Delivery to ')+destination.name+'. Follow the destination marker on the valley chart.';
     if(deliveryRun.landed)$('home-distance').textContent=Math.round(Math.hypot(s.x-deliveryRun.mission.bay.x,s.z-deliveryRun.mission.bay.z))+(deliveryRun.mission.hangar?' M TO HANGAR 02':' M TO HANDOFF');
   }
-  const instruction=s.paused&&deliveryReceiptTimer===undefined?'Flight paused. Press any key or click to continue.':tip;
+  const instruction=s.paused&&deliveryReceiptTimer===undefined?(compact?'Flight paused. Tap to continue.':'Flight paused. Press any key or click to continue.'):tip;
   if(instruction!==displayedTip){
     displayedTip=instruction;
     const end=instruction.lastIndexOf(' ')+1;
     flightTipText.textContent=instruction.slice(0,end);
     flightTipEnding.textContent=instruction.slice(end);
   }
-  drawMap();
+  if(!compact||mapPanel.classList.contains('mobile-map-open'))drawMap();
 }
 
 try{
   window.AlpineBoot?.progress('Starting the flight engine…');
-  renderer=new THREE.WebGLRenderer({antialias:true,logarithmicDepthBuffer:true,powerPreference:'high-performance'});renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;renderer.outputColorSpace=THREE.SRGBColorSpace;$('world').append(renderer.domElement);bindMouseCamera();
+  renderer=new THREE.WebGLRenderer({antialias:true,logarithmicDepthBuffer:true,powerPreference:'high-performance'});renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;renderer.outputColorSpace=THREE.SRGBColorSpace;$('world').append(renderer.domElement);bindCameraInput();
   scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(61,innerWidth/innerHeight,.3,48000);world=buildWorld(scene);aircraft=makeAircraft({livery:'silver-red'});
   const renderAircraftReflection=createHangarReflections(renderer,world.hangars);
-  const renderFlight=createFlightResolution(renderer,$('flight-resolution'));
+  const renderFlight=createFlightResolution(renderer,$('flight-resolution'),compactViewport);
   const cockpitGlass=new Set();aircraft.group.traverse(part=>{if(part.isMesh&&part.userData.glazing)cockpitGlass.add(part.material);});aircraft.group.userData.cockpitGlass=[...cockpitGlass];prepareCockpitShell();
   dashboard=makeCockpitPanel();const panelOrigin=aircraft.bodyPoint([0,-.05,-1.3]),panelYScale=aircraft.bodyPoint([0,1,-1.3])[1]-aircraft.bodyPoint([0,0,-1.3])[1];dashboard.group.position.set(0,panelOrigin[1]+.10,-.73);dashboard.group.scale.set(.9,panelYScale,1);dashboard.group.userData.cessnaPose={position:dashboard.group.position.toArray(),scale:dashboard.group.scale.toArray()};aircraft.group.add(dashboard.group);
-  scene.add(aircraft.group);if(aircraft.landingLightRig)scene.add(aircraft.landingLightRig);applyLightSettings();updateAircraft();snapCamera();buildMap();scenery=createSceneryController(scene,world,renderer,applyInterfaceScenery);createSceneryPicker(scenery);createAircraftPicker(selectAircraft);document.body.classList.add('ready');
-  window.addEventListener('resize',()=>{updateViewportProjection();renderer.setSize(innerWidth,innerHeight);if(model.state.paused)positionPauseMessage();});
+  scene.add(aircraft.group);if(aircraft.landingLightRig)scene.add(aircraft.landingLightRig);applyLightSettings();updateAircraft();snapCamera();buildMap();scenery=createSceneryController(scene,world,renderer,applyInterfaceScenery,compactViewport.matches?mobileScenery:desktopScenery);createSceneryPicker(scenery);createAircraftPicker(selectAircraft);document.body.classList.add('ready');
+  syncViewportLayout();
+  compactViewport.addEventListener('change',syncViewportLayout);
+  window.addEventListener('resize',()=>{updateViewportProjection();renderer.setSize(innerWidth,innerHeight);layoutMap();if(model.state.paused)positionPauseMessage();});
   let previous=performance.now(),frames=0;
   function animate(now){
     const dt=Math.min((now-previous)/1000,.1);previous=now;
-    const input={power:(keys.has('w')?1:0)-(keys.has('s')?1:0),brake:keys.has(' ')||keys.has('b'),trim:(keys.has(trimUpKey)?1:0)-(keys.has(trimDownKey)?1:0)};
+    const input={
+      power:clamp(Number(keys.has('w'))-Number(keys.has('s'))+mobileDirection('powerDown','powerUp'),-1,1),
+      brake:keys.has(' ')||keys.has('b')||heldMobileButtons.has('brake'),
+      trim:clamp(Number(keys.has(trimUpKey))-Number(keys.has(trimDownKey))+mobileDirection('trimUp','trimDown'),-1,1),
+    };
     const substeps=Math.max(1,Math.ceil(dt/.016)),step=dt/substeps;
     let deliveryResult=null;
     for(let n=0;n<substeps;n++){
       const controls={...input};
       if(model.state.mode==='playing'&&!model.state.paused)updateFlightInput(step,controls);
-      model.update(step,Object.assign(controls,heldControls));
+      Object.assign(controls,heldControls);
+      if(stick.pointer!==null){controls.steer=stick.x;controls.pitch=stick.y;}
+      if(heldMobileButtons.has('rudderLeft')||heldMobileButtons.has('rudderRight'))controls.rudder=mobileDirection('rudderLeft','rudderRight');
+      model.update(step,controls);
       deliveryResult=deliveryRun?.update(model.state);
       if(deliveryResult)break;
     }
@@ -841,8 +1037,10 @@ try{
     if(deliveryResult){
       s.paused=true;clearFlightKeys();
       const mission=deliveryRun.mission;
+      deliverySuccess.textContent='Success!';
       deliveryReceiptTimer=setTimeout(()=>{
         deliveryReceiptTimer=undefined;
+        deliverySuccess.textContent='';
         deliveryMenu.showReceipt(mission,deliveryResult);
       },DELIVERY_RECEIPT_DELAY);
     }

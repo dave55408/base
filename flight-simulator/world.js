@@ -717,12 +717,72 @@ export function buildWorld(scene){
     camera.updateMatrixWorld();
     runwayFocusDepth.value=Math.max(0,-focusInCamera.copy(designatorPosition).applyMatrix4(camera.matrixWorldInverse).z);
   }
+  function paintPavement(context,widthMeters,lengthMeters,seed,tiled=false){
+    const {width,height}=context.canvas;
+    const noise=randomGenerator(seed);
+    const patches=document.createElement('canvas');
+    patches.width=Math.ceil(widthMeters/3);
+    patches.height=Math.ceil(lengthMeters/5);
+    const patchContext=patches.getContext('2d');
+    const patchPixels=patchContext.createImageData(patches.width,patches.height);
+    for(let i=0;i<patchPixels.data.length;i+=4){
+      const shade=Math.round((noise()-.5)*20);
+      patchPixels.data.set([77+shade,88+shade,81+shade,255],i);
+    }
+    if(tiled){
+      const rowBytes=patches.width*4;
+      for(let row=0;row<patchPixels.data.length;row+=rowBytes){
+        patchPixels.data.copyWithin(row+rowBytes-4,row,row+4);
+      }
+      patchPixels.data.copyWithin(patchPixels.data.length-rowBytes,0,rowBytes);
+    }
+    patchContext.putImageData(patchPixels,0,0);
+    context.drawImage(patches,0,0,width,height);
+
+    const grain=document.createElement('canvas');
+    grain.width=grain.height=128;
+    const grainContext=grain.getContext('2d');
+    const grainPixels=grainContext.createImageData(grain.width,grain.height);
+    for(let i=0;i<grainPixels.data.length;i+=4){
+      const variation=noise()-.5;
+      const color=variation>0?255:0;
+      const opacity=Math.abs(variation)*(variation>0?20:40);
+      grainPixels.data.set([color,color,color,opacity],i);
+    }
+    grainContext.putImageData(grainPixels,0,0);
+    // Bake both scales into the same map so moving lights reveal a fixed surface.
+    context.save();
+    context.scale(2,2);
+    context.fillStyle=context.createPattern(grain,'repeat');
+    context.fillRect(0,0,width/2,height/2);
+    context.restore();
+  }
+  const tarmacTileSize=128;
+  const tarmacCanvas=document.createElement('canvas');
+  tarmacCanvas.width=tarmacCanvas.height=1024;
+  paintPavement(tarmacCanvas.getContext('2d'),tarmacTileSize,tarmacTileSize,8741,true);
+  const tarmacMap=new THREE.CanvasTexture(tarmacCanvas);
+  tarmacMap.name='Apron and taxiway asphalt';
+  tarmacMap.colorSpace=THREE.SRGBColorSpace;
+  tarmacMap.wrapS=tarmacMap.wrapT=THREE.RepeatWrapping;
+  tarmacMap.anisotropy=8;
+  const tarmac=standard(0xffffff,{map:tarmacMap});
+  function pavedTarmac(parent,name,w,h,d,x,y,z){
+    const pavement=box(parent,w,h,d,tarmac,x,y,z);
+    const {position,normal,uv}=pavement.geometry.attributes;
+    // Use the same airport coordinates for adjacent pieces so the grain lines up.
+    for(let i=0;i<uv.count;i++){
+      if(normal.getY(i)===1)uv.setXY(i,(x+position.getX(i))/tarmacTileSize,-(z+position.getZ(i))/tarmacTileSize);
+    }
+    pavement.name=name;
+    pavement.receiveShadow=true;
+  }
   function pavedRunway(parent,airport,x,y,z){
     const {width,length}=airport,featured=airport===AIRPORT;
     const canvas=document.createElement('canvas');
     canvas.width=featured?512:256;canvas.height=featured?8192:4096;
     const context=canvas.getContext('2d');
-    context.fillStyle='#4d5851';context.fillRect(0,0,canvas.width,canvas.height);
+    paintPavement(context,width,length,featured?8727:8731);
     context.translate(canvas.width/2,canvas.height/2);
     context.scale(canvas.width/width,canvas.height/length);
     context.fillStyle='#f3f1e7';
@@ -783,7 +843,8 @@ export function buildWorld(scene){
   const cloudrestZ=AIRPORT.z,apron=AIRPORT_APRONS[0];
   pavedRunway(scene,AIRPORT,AIRPORT.x,20.13,cloudrestZ);
   box(scene,83,.04,1140,grass,AIRPORT.x,20.02,cloudrestZ).receiveShadow=true;
-  box(scene,apron.w,.12,apron.d,asphalt,apron.x,20.12,apron.z).receiveShadow=true;box(scene,30,.22,apron.taxiD,asphalt,-343,20.13,apron.taxiZ).receiveShadow=true;
+  pavedTarmac(scene,'Cloudrest apron',apron.w,.12,apron.d,apron.x,20.12,apron.z);
+  pavedTarmac(scene,'Cloudrest taxiway',30,.22,apron.taxiD,-343,20.13,apron.taxiZ);
   // Yellow taxi centerlines connect the runway, apron, and marked parking bays.
   box(scene,118,.04,.35,taxiPaint,-359,20.27,apron.taxiZ);box(scene,.35,.04,170,taxiPaint,apron.x,20.27,apron.z);
   for(const offset of [205,265,375]){const z=cloudrestZ+offset;box(scene,34,.04,.3,taxiPaint,-433,20.28,z);box(scene,.3,.04,16,taxiPaint,-447,20.28,z);}
@@ -982,8 +1043,8 @@ export function buildWorld(scene){
   const remote=new THREE.Group(),a=SECOND_AIRPORT;remote.name=a.name;remote.position.set(a.x,a.elevation,a.z);scene.add(remote);
   box(remote,a.width+24,.04,a.length+40,grass,0,.02,0).receiveShadow=true;
   pavedRunway(remote,a,0,.13,0);
-  box(remote,140,.12,230,asphalt,100,.12,100).receiveShadow=true;
-  box(remote,5,.22,20,asphalt,27.5,.13,80).receiveShadow=true;
+  pavedTarmac(remote,'Ridgeview apron',140,.12,230,100,.12,100);
+  pavedTarmac(remote,'Ridgeview taxiway',5,.22,20,27.5,.13,80);
   box(remote,100,.04,.35,taxiPaint,50,.26,80);box(remote,.35,.04,180,taxiPaint,100,.26,100);
   const remoteHangar=hangars[0].clone(true);remoteHangar.name='Ridgeview Hangar';remoteHangar.position.set(a.x+175,a.elevation+.2,a.z+100);remoteHangar.rotation.y=Math.PI;scene.add(remoteHangar);
   const remoteFinish=remoteHangar.getObjectByName('Polished hangar concrete');

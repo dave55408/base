@@ -34,6 +34,8 @@ const {createServer}=require('./server.cjs');
  assert.equal(await page.evaluate(()=>Object.hasOwn(AlpineFlight.state,'fuel')),false);
  assert.equal(await page.locator('#gear-toggle').count(),0);
  const handling=page.getByRole('slider',{name:'Jet Flight Dynamics'});
+ assert(await handling.isHidden());assert(await page.locator('.light-switch-buttons').isHidden());
+ await page.setViewportSize({width:480,height:844});
  await handling.waitFor({state:'visible'});
  assert.equal(await handling.inputValue(),'50');
  assert.equal(await page.locator('[data-handling="50"]').getAttribute('aria-pressed'),'true');

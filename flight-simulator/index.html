@@ -14,21 +14,23 @@
           </div>
           <span id="flight-resolution-tooltip" role="tooltip">Lower settings draw fewer 3D pixels for smoother flight. The HUD and cockpit gauges stay sharp.</span>
         </div>
-      </div><div class="flight-tip-group"><span id="flight-tip" role="status"><span id="flight-tip-text">A little power. A little courage. A whole valley to </span><span class="flight-tip-ending"><span id="flight-tip-ending">discover.</span> <button id="flight-help-link" type="button" aria-haspopup="dialog" aria-controls="flight-help">More Help</button></span></span></div></div><div class="header-controls"><div class="top-buttons"><div class="sound-control"><button id="sound" aria-pressed="false">SOUND OFF</button><label class="volume-control" title="Sound volume"><input id="sound-volume" type="range" min="0" max="100" value="50" aria-label="Sound volume"><output id="sound-volume-value" for="sound-volume">50%</output></label></div><button id="camera">CHASE CAM</button><button id="flaps" title="T: flaps up / G: flaps down" disabled>FLAPS 0°</button><button id="pause" aria-keyshortcuts="Escape">PAUSE <kbd>Esc</kbd></button></div><nav id="scenery-picker" class="scenery-picker" aria-label="Scenery"></nav><nav id="aircraft-picker" class="aircraft-picker" aria-label="Aircraft"></nav>
+      </div><div class="flight-tip-group"><span id="flight-tip" role="status"><span id="flight-tip-text">A little power. A little courage. A whole valley to </span><span class="flight-tip-ending"><span id="flight-tip-ending">discover.</span> <button id="flight-help-link" type="button" aria-haspopup="dialog" aria-controls="flight-help">More Help</button></span></span></div></div><div class="header-controls"><div class="top-buttons"><div class="sound-control"><button id="sound" aria-pressed="false">SOUND OFF</button><label class="volume-control" title="Sound volume"><input id="sound-volume" type="range" min="0" max="100" value="50" aria-label="Sound volume"><output id="sound-volume-value" for="sound-volume">50%</output></label></div><button id="camera">CHASE CAM</button><button id="flaps" title="T: flaps up / G: flaps down" disabled>FLAPS 0°</button><button id="mobile-settings-button" type="button" aria-label="Settings" aria-haspopup="dialog" aria-controls="mobile-settings"><span class="settings-glyph" aria-hidden="true">&#9881;</span><span class="settings-label" aria-hidden="true">SETTINGS</span></button><button id="pause" aria-keyshortcuts="Escape">PAUSE <kbd>Esc</kbd></button></div><nav id="scenery-picker" class="scenery-picker" aria-label="Scenery"></nav><nav id="aircraft-picker" class="aircraft-picker" aria-label="Aircraft"></nav>
   </div><div class="navigation"><span class="nav-dot"></span><span id="phase">CLEAR FOR TAKEOFF</span><span class="nav-separator">/</span><span id="home-distance">CLOUDREST AIRFIELD</span></div></header>
   <div class="flight-reticle" aria-hidden="true"><i></i><span>⌄</span><i></i></div>
   <section id="welcome" class="welcome">
-    <div class="welcome-brand">
-      <span class="welcome-glyph" aria-hidden="true">&#10022;</span>
+    <div class="welcome-brand screen-brand">
+      <span class="screen-brand-glyph" aria-hidden="true">&#10022;</span>
       <div>
-        <h1 class="welcome-title">Alpine <b>Flight</b></h1>
-        <p class="welcome-subtitle">CloudRest Valley</p>
+        <h1 class="welcome-title screen-brand-title">Alpine <b>Flight</b></h1>
+        <p class="welcome-subtitle screen-brand-subtitle">CloudRest Valley</p>
       </div>
     </div>
-    <button class="primary" id="start" type="button">Free Flight</button>
-    <button class="delivery-action welcome-games" id="games" type="button">Games</button>
+    <div class="welcome-actions">
+      <button class="primary" id="start" type="button">Free Flight</button>
+      <button class="delivery-action" id="games" type="button">Games</button>
+    </div>
   </section>
-  <section class="map-panel">
+  <section id="flight-map" class="map-panel" aria-label="Valley chart">
     <div class="map-heading">
       <span>VALLEY CHART</span>
       <div class="map-actions">
@@ -73,9 +75,34 @@
             </div>
           </div>
         </div>
+        <button id="mobile-map-toggle" type="button" aria-controls="flight-map" aria-expanded="false">Show map</button>
       </div>
     </section>
   </div>
+  <section id="mobile-flight-controls" class="mobile-flight-controls" aria-label="Touch flight controls">
+    <div id="flight-joystick" aria-label="Aileron and pitch joystick" role="group"><span aria-hidden="true"></span></div>
+    <div class="mobile-control-pair" role="group" aria-label="Throttle">
+      <span>Throttle</span>
+      <button type="button" data-mobile-control="powerUp" aria-label="Increase throttle">▲</button>
+      <button type="button" data-mobile-control="powerDown" aria-label="Decrease throttle">▼</button>
+    </div>
+    <div class="mobile-control-pair" role="group" aria-label="Flaps">
+      <span>Flaps</span>
+      <button type="button" data-mobile-control="flapsUp" aria-label="Raise flaps">▲</button>
+      <button type="button" data-mobile-control="flapsDown" aria-label="Lower flaps">▼</button>
+    </div>
+    <div class="mobile-control-pair" role="group" aria-label="Trim">
+      <span>Trim</span>
+      <button type="button" data-mobile-control="trimUp" aria-label="Trim nose down">▲</button>
+      <button type="button" data-mobile-control="trimDown" aria-label="Trim nose up">▼</button>
+    </div>
+    <button class="mobile-brake" type="button" data-mobile-control="brake">Brake</button>
+    <div class="mobile-rudder" role="group" aria-label="Rudder">
+      <span>Rudder</span>
+      <button type="button" data-mobile-control="rudderLeft" aria-label="Left rudder">◀</button>
+      <button type="button" data-mobile-control="rudderRight" aria-label="Right rudder">▶</button>
+    </div>
+  </section>
   <aside id="keyboard-guide" class="keyboard-guide" aria-labelledby="keyboard-guide-title">
     <div class="keyboard-guide-heading"><h2 id="keyboard-guide-title">Flight keys</h2><select id="control-mode" aria-label="Flight control mode"><option value="spring">Spring-centered</option><option value="sticky">Sticky</option></select></div>
     <div class="keyboard-layout" aria-hidden="true">
@@ -101,7 +128,9 @@
   <div class="touch-controls" aria-label="Touch flight controls"><button data-control="left" aria-label="Bank left">←</button><div><button data-control="up" aria-label="Push forward: pitch down">↑</button><button data-control="down" aria-label="Pull back: pitch up">↓</button></div><button data-control="right" aria-label="Bank right">→</button><button data-control="brake" aria-label="Brake (B or Space)">BRAKE</button><div class="touch-rudder"><button data-control="rudderLeft" aria-label="Left rudder (E)">RUD L</button><button data-control="rudderRight" aria-label="Right rudder (R)">RUD R</button></div></div>
   <div id="dialog" class="dialog" hidden><div class="dialog-card"><div class="overline" id="dialog-label">FLIGHT PAUSED</div><h2 id="dialog-title">Take a breath.</h2><p id="dialog-text">Your valley will be right here.</p><div id="landing-coaching" hidden><h3>Next approach</h3><ul id="landing-tips"></ul></div><div class="flight-stats" id="flight-stats"></div><button class="primary" id="dialog-primary">KEEP FLYING ↗</button><button class="secondary" id="restart">BACK TO THE RUNWAY</button><button class="secondary" id="games-from-flight" type="button">GAMES</button></div></div>
   <dialog id="flight-help" class="flight-help-dialog" aria-labelledby="flight-help-title">
-    <h2 id="flight-help-title">Flight screen overview</h2>
+    <h2 id="flight-help-title" tabindex="-1" autofocus>Alpine Flight @ Cloudrest Valley</h2>
+    <p class="flight-help-credit">Vibe-coded by David Granholm.</p>
+    <h3>Flight screen overview</h3>
     <div class="flight-help-schematic" aria-hidden="true">
       <div class="schematic-panel schematic-resolution">
         <span>Resolution</span>
@@ -139,9 +168,23 @@
       <li>Real-time flying tips appear near the top of the screen.</li>
       <li>Use the upper-right buttons to change the scenery or choose your aircraft.</li>
       <li>Camera shortcuts and other flight hints are along the bottom edge.</li>
+      <li class="flight-help-mobile-camera">Drag to look around, pinch to zoom, and double-tap the flight view to reset the camera.</li>
     </ul>
-    <form method="dialog"><button type="submit" autofocus>Back to flight</button></form>
+    <form method="dialog"><button type="submit">Back to flight</button></form>
   </dialog>
+  <dialog id="mobile-settings" class="mobile-settings-dialog" aria-labelledby="mobile-settings-title">
+    <h2 id="mobile-settings-title" tabindex="-1" autofocus>Settings</h2>
+    <section id="mobile-scene-settings" aria-labelledby="mobile-scene-settings-title">
+      <h3 id="mobile-scene-settings-title">Scenery</h3>
+      <p id="mobile-scene-lock" hidden>This mission sets the scene.</p>
+    </section>
+    <section id="mobile-aircraft-settings" aria-labelledby="mobile-aircraft-settings-title">
+      <h3 id="mobile-aircraft-settings-title">Aircraft</h3>
+    </section>
+    <section id="mobile-resolution-settings" aria-labelledby="flight-resolution-title"></section>
+    <form method="dialog"><button type="submit">Done</button></form>
+  </dialog>
+  <div class="delivery-success" role="status"><span id="delivery-success"></span></div>
   <dialog id="delivery-dialog" class="delivery-dialog" aria-labelledby="delivery-title">
     <h2 id="delivery-title" tabindex="-1">Games</h2>
     <div id="delivery-menu" class="delivery-choices"></div>
@@ -179,6 +222,16 @@
     </section>
     <div id="delivery-actions" class="delivery-actions"></div>
   </dialog>
-  <div id="loading"><span>✦</span><strong>Opening up the valley…</strong><small>Building the mountains, planting the pines.</small></div>
+  <div id="loading">
+    <div class="screen-brand">
+      <span class="screen-brand-glyph" aria-hidden="true">&#10022;</span>
+      <div>
+        <p class="screen-brand-title">Alpine <b>Flight</b></p>
+        <p class="screen-brand-subtitle">CloudRest Valley</p>
+      </div>
+    </div>
+    <strong class="loading-message">Opening up the valley…</strong>
+    <small>Building the mountains, planting the pines.</small>
+  </div>
   <script src="boot.js"></script>
 </body></html>

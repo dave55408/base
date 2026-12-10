@@ -12,7 +12,7 @@ export function createAircraftPicker(onSelect){
     shape('M30 8H34V36H30ZM4 18H9V24H4ZM55 18H60V24H55ZM21 41 31 39 33 39 43 41 43 43 33 41 31 41 21 43Z',color);
     }
     button.append(icon,document.createTextNode(label));
-    button.addEventListener('click',()=>{onSelect(id);for(const b of nav.children)b.setAttribute('aria-pressed',String(b===button));button.blur();});
+    button.addEventListener('click',()=>{onSelect(id);for(const b of nav.children)b.setAttribute('aria-pressed',String(b===button));if(!nav.closest('dialog'))button.blur();});
     button.addEventListener('keydown',event=>{if(event.key===' '||event.key==='Enter')event.stopPropagation();});nav.append(button);
   }
 }
