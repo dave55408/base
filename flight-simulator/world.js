@@ -710,7 +710,9 @@ export function buildWorld(scene){
   }
   rippleGeometry.setAttribute('position',new THREE.Float32BufferAttribute(ripples,3));scene.add(new THREE.LineSegments(rippleGeometry,new THREE.LineBasicMaterial({color:0xe7ead4,transparent:true,opacity:.18})));
   // Fields and landing strip. Airport buildings and the town sit on the same flat apron.
-  const taxiPaint=standard(0xe2c34b,{polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),asphalt=standard(0x525458),paint=standard(0xe8e3ce,{polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),grass=standard(0x9fae70),road=standard(0x77797b),roof=standard(0x9f6751),stone=standard(0xd9c4a0),glass=standard(0x446c70,{roughness:.3});
+  const taxiPaint=standard(0xffda54,{emissive:0xffc33e,emissiveIntensity:.16,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+  const taxiLineWidth=.55,parkingLineWidth=.45;
+  const asphalt=standard(0x525458),paint=standard(0xe8e3ce,{polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),grass=standard(0x9fae70),road=standard(0x77797b),roof=standard(0x9f6751),stone=standard(0xd9c4a0),glass=standard(0x446c70,{roughness:.3});
   function shadeAsphalt(shader){
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
       // Keep asphalt mostly gray under colored lighting and retain the baked runway markings.
@@ -863,8 +865,13 @@ export function buildWorld(scene){
   pavedTarmac(scene,'Cloudrest apron',apron.w,.12,apron.d,apron.x,20.12,apron.z);
   pavedTarmac(scene,'Cloudrest taxiway',30,.22,apron.taxiD,-343,20.13,apron.taxiZ);
   // Yellow taxi centerlines connect the runway, apron, and marked parking bays.
-  box(scene,118,.04,.35,taxiPaint,-359,20.27,apron.taxiZ);box(scene,.35,.04,170,taxiPaint,apron.x,20.27,apron.z);
-  for(const offset of [205,265,375]){const z=cloudrestZ+offset;box(scene,34,.04,.3,taxiPaint,-433,20.28,z);box(scene,.3,.04,16,taxiPaint,-447,20.28,z);}
+  box(scene,118,.04,taxiLineWidth,taxiPaint,-359,20.27,apron.taxiZ);
+  box(scene,taxiLineWidth,.04,170,taxiPaint,apron.x,20.27,apron.z);
+  for(const offset of [205,265,375]){
+    const z=cloudrestZ+offset;
+    box(scene,34,.04,parkingLineWidth,taxiPaint,-433,20.28,z);
+    box(scene,parkingLineWidth,.04,16,taxiPaint,-447,20.28,z);
+  }
   // Hangars, terminal, and watchtower.
   const hangars=[],metal=standard(0x8b9c98,{metalness:.35,roughness:.6}),trim=standard(0xd9dccb),roofMetal=standard(0x49635f,{metalness:.45}),safetyYellow=standard(0xe8b34f),lamp=standard(0xffe6ab,{emissive:0xffc66d,emissiveIntensity:.8});
   function hangarWallMaterial(source){
@@ -1087,7 +1094,8 @@ export function buildWorld(scene){
   pavedRunway(remote,a,0,.13,0);
   pavedTarmac(remote,'Ridgeview apron',140,.12,230,100,.12,100);
   pavedTarmac(remote,'Ridgeview taxiway',5,.22,20,27.5,.13,80);
-  box(remote,100,.04,.35,taxiPaint,50,.26,80);box(remote,.35,.04,180,taxiPaint,100,.26,100);
+  box(remote,100,.04,taxiLineWidth,taxiPaint,50,.26,80);
+  box(remote,taxiLineWidth,.04,180,taxiPaint,100,.26,100);
   const remoteHangar=hangars[0].clone(true);remoteHangar.name='Ridgeview Hangar';remoteHangar.position.set(a.x+175,a.elevation+.2,a.z+100);remoteHangar.rotation.y=Math.PI;scene.add(remoteHangar);
   const remoteFinish=remoteHangar.getObjectByName('Polished hangar concrete');
   remoteFinish.material=polishedConcrete.clone();

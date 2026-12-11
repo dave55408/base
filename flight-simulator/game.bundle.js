@@ -34531,6 +34531,7 @@ ${fade}`);
     {
       id: "mail",
       title: "Ridgeview Mail Run",
+      thumbnail: "mail-v2.png",
       description: "Fly the morning mail from Cloudrest to Ridgeview and park beside the post office truck.",
       airport: SECOND_AIRPORT,
       intro: "The morning mail is loaded at Cloudrest. Take off, follow the valley north to Ridgeview, then taxi to the marked bay beside the white post office truck.",
@@ -36542,7 +36543,9 @@ ${windshieldOpeningShader(-8e-3)}
     }
     rippleGeometry.setAttribute("position", new Float32BufferAttribute(ripples, 3));
     scene2.add(new LineSegments(rippleGeometry, new LineBasicMaterial({ color: 15198932, transparent: true, opacity: 0.18 })));
-    const taxiPaint = standard(14861131, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), asphalt = standard(5395544), paint = standard(15262670, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), grass = standard(10464880), road = standard(7829883), roof = standard(10446673), stone = standard(14271648), glass = standard(4484208, { roughness: 0.3 });
+    const taxiPaint = standard(16767572, { emissive: 16761662, emissiveIntensity: 0.16, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const taxiLineWidth = 0.55, parkingLineWidth = 0.45;
+    const asphalt = standard(5395544), paint = standard(15262670, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), grass = standard(10464880), road = standard(7829883), roof = standard(10446673), stone = standard(14271648), glass = standard(4484208, { roughness: 0.3 });
     function shadeAsphalt(shader) {
       shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
       // Keep asphalt mostly gray under colored lighting and retain the baked runway markings.
@@ -36699,12 +36702,12 @@ ${windshieldOpeningShader(-8e-3)}
     box2(scene2, 83, 0.04, 1140, grass, AIRPORT.x, 20.02, cloudrestZ).receiveShadow = true;
     pavedTarmac(scene2, "Cloudrest apron", apron.w, 0.12, apron.d, apron.x, 20.12, apron.z);
     pavedTarmac(scene2, "Cloudrest taxiway", 30, 0.22, apron.taxiD, -343, 20.13, apron.taxiZ);
-    box2(scene2, 118, 0.04, 0.35, taxiPaint, -359, 20.27, apron.taxiZ);
-    box2(scene2, 0.35, 0.04, 170, taxiPaint, apron.x, 20.27, apron.z);
+    box2(scene2, 118, 0.04, taxiLineWidth, taxiPaint, -359, 20.27, apron.taxiZ);
+    box2(scene2, taxiLineWidth, 0.04, 170, taxiPaint, apron.x, 20.27, apron.z);
     for (const offset of [205, 265, 375]) {
       const z = cloudrestZ + offset;
-      box2(scene2, 34, 0.04, 0.3, taxiPaint, -433, 20.28, z);
-      box2(scene2, 0.3, 0.04, 16, taxiPaint, -447, 20.28, z);
+      box2(scene2, 34, 0.04, parkingLineWidth, taxiPaint, -433, 20.28, z);
+      box2(scene2, parkingLineWidth, 0.04, 16, taxiPaint, -447, 20.28, z);
     }
     const hangars = [], metal = standard(9149592, { metalness: 0.35, roughness: 0.6 }), trim = standard(14277835), roofMetal = standard(4809567, { metalness: 0.45 }), safetyYellow = standard(15250255), lamp = standard(16770731, { emissive: 16762477, emissiveIntensity: 0.8 });
     function hangarWallMaterial(source) {
@@ -36979,8 +36982,8 @@ ${windshieldOpeningShader(-8e-3)}
     pavedRunway(remote, a, 0, 0.13, 0);
     pavedTarmac(remote, "Ridgeview apron", 140, 0.12, 230, 100, 0.12, 100);
     pavedTarmac(remote, "Ridgeview taxiway", 5, 0.22, 20, 27.5, 0.13, 80);
-    box2(remote, 100, 0.04, 0.35, taxiPaint, 50, 0.26, 80);
-    box2(remote, 0.35, 0.04, 180, taxiPaint, 100, 0.26, 100);
+    box2(remote, 100, 0.04, taxiLineWidth, taxiPaint, 50, 0.26, 80);
+    box2(remote, taxiLineWidth, 0.04, 180, taxiPaint, 100, 0.26, 100);
     const remoteHangar = hangars[0].clone(true);
     remoteHangar.name = "Ridgeview Hangar";
     remoteHangar.position.set(a.x + 175, a.elevation + 0.2, a.z + 100);
@@ -37464,6 +37467,9 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   var KNOTS2 = 1.94384449;
   var FEET = 3.2808399;
   var clamp5 = (v, a, b) => Math.max(a, Math.min(b, v));
+  var COMPACT_DIAL_ROW_HEIGHT = 176;
+  var COMPACT_DIAL_ROW_GAP = 12;
+  var COMPACT_DIAL_LABEL_SIZE = 28;
   var AIRSPEED_MARKS = Object.freeze({ white: [42, 85], green: [47, 107], yellow: [107, 141], red: 141 });
   function instrumentReadings(s, baro = 29.92) {
     const pitch = s.pitch || 0, bank = s.bank || 0, cos = Math.cos(pitch);
@@ -37497,13 +37503,19 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   function createFlightInstruments(canvas) {
     const c = canvas.getContext("2d");
     let baro = 29.92, readings, compactLayout;
+    let compactLabelSize = COMPACT_DIAL_LABEL_SIZE;
     function setCompactLayout(compact) {
       if (compactLayout === compact) return;
       compactLayout = compact;
       canvas.width = compact ? 720 : 1920;
-      canvas.height = compact ? 352 : 318;
+      canvas.height = compact ? 2 * COMPACT_DIAL_ROW_HEIGHT + COMPACT_DIAL_ROW_GAP : 318;
     }
     setCompactLayout(false);
+    new ResizeObserver(([{ contentRect: { width, height } }]) => {
+      const scale = Math.min(width / canvas.width, height / canvas.height);
+      const style = getComputedStyle(canvas);
+      compactLabelSize = compactLayout && scale > 0 && style.getPropertyValue("--compact-label-size") ? Math.min(38, parseFloat(style.fontSize) / scale) : COMPACT_DIAL_LABEL_SIZE;
+    }).observe(canvas);
     let night = false, white = "#e4e6de", muted = "#9ca8a7", gold = "#efc781";
     function setNightMode(enabled) {
       night = !!enabled;
@@ -37511,12 +37523,12 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       muted = night ? "#8e7964" : "#9ca8a7";
       gold = night ? "#df9a51" : "#efc781";
     }
-    function text(s, x, y, size = 17, color = white, weight = 400) {
+    function text(s, x, y, size = 17, color = white, weight = 400, maxWidth = canvas.width) {
       c.font = `${weight} ${size}px Arial`;
       c.fillStyle = color;
       c.textAlign = "center";
       c.textBaseline = "middle";
-      c.fillText(s, x, y);
+      c.fillText(s, x, y, maxWidth);
     }
     function line(x1, y1, x2, y2, color = white, width = 2) {
       c.strokeStyle = color;
@@ -37741,12 +37753,12 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
         ["VERTICAL SPEED", signed(Math.round(r.vsi / 10) * 10), "FT/MIN"]
       ];
       readouts.forEach(([label, value, unit], i) => {
-        const x = 120 + 240 * (i % 3), y = 176 * Math.floor(i / 3);
+        const x = 120 + 240 * (i % 3), y = (COMPACT_DIAL_ROW_HEIGHT + COMPACT_DIAL_ROW_GAP) * Math.floor(i / 3);
         const numberSize = Math.min(52, 205 / String(value).length);
         circle(x, y + 103, 66, night ? "#090f16" : "#121f26", night ? "#76604a" : "#6d858e");
         if (i === 1) compactHorizon(x, y + 103, r);
         if (i === 3) compactTurnPlane(x, y + 95, r.turnRate);
-        text(label, x, y + 13, 28, muted, 700);
+        text(label, x, y + Math.max(13, compactLabelSize * 0.45), compactLabelSize, muted, 700, 240);
         text(value, x, y + (i === 4 ? 103 : 91), numberSize, white, 700);
         if (unit) text(unit, x, y + (i === 3 ? 125 : 131), 22, muted);
         if (i === 3) {
@@ -39504,7 +39516,7 @@ ${SIDE_WINDOW_SHADER}  return false;
         const inspectionHeight = terrainHeight(lookAt.x, lookAt.z) + 1.25;
         lookAt.y = MathUtils.lerp(lookAt.y, Math.max(lookAt.y, inspectionHeight), lowOrbit);
       }
-      if (compactFlight) lookAt.y -= desiredCamera.distanceTo(lookAt) * 0.12;
+      if (compactFlight) lookAt.y -= desiredCamera.distanceTo(lookAt) * 0.06;
       else if (ready && compactViewport.matches) lookAt.y += 1.4;
     }
   }

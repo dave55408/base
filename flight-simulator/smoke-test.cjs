@@ -109,13 +109,18 @@ const {createServer}=require('./server.cjs');
     await page.evaluate(()=>AlpineFlight.model.crash('Crash audio test'));await page.waitForFunction(()=>testAudio.some(a=>a.src.endsWith('explosion.mp3')&&a.testPlayCount===1));await page.waitForTimeout(150);assert.equal(await page.evaluate(()=>testAudio[1].testPlayCount),1);
     await page.keyboard.press('Shift+r');await page.locator('#sound').click();assert(await page.evaluate(()=>testAudio.every(a=>a.paused)));
     await page.setViewportSize({width:390,height:844});await page.waitForFunction(()=>AlpineFlight.scenery.current.id==='sunrise');assert.equal(await page.locator('body').evaluate(el=>el.scrollWidth>innerWidth),false);assert(await page.locator('#flight-joystick').isVisible());
-    assert.equal(await page.locator('#six-pack').getAttribute('height'),'352');
+    assert.equal(await page.locator('#six-pack').getAttribute('height'),'364');
     const panel=await page.locator('.flight-instruments').boundingBox(),pad=await page.locator('#mobile-flight-controls').boundingBox();
     assert(Math.abs(panel.x+panel.width/2-page.viewportSize().width/2)<1);
     assert(Math.abs(panel.x-pad.x)<1&&Math.abs(panel.y+panel.height+4-pad.y)<1);
     assert(Math.abs(pad.y+pad.height-await page.evaluate(()=>visualViewport.pageTop+visualViewport.height))<1);
     assert(Math.abs(panel.height-pad.height)<1);
-    assert(Math.abs(panel.height+pad.height+4-await page.evaluate(()=>visualViewport.height/3))<1);
+    assert(Math.abs(panel.height+pad.height+4-await page.evaluate(()=>visualViewport.height*.4))<1);
+    const divider=await page.locator('.mobile-controls-divider').boundingBox();
+    const trim=await page.locator('.mobile-control-pair[aria-label="Trim"]').boundingBox();
+    const brake=await page.locator('.mobile-brake').boundingBox(),rudderGroup=await page.locator('.mobile-rudder').boundingBox();
+    assert(divider.height===1&&divider.y-(trim.y+trim.height)>=5);
+    assert(brake.y-(divider.y+divider.height)>=5&&rudderGroup.y-(divider.y+divider.height)>=5);
     assert(await page.locator('.baro-controls').isHidden());
     const dials=await page.locator('#six-pack').boundingBox(),power=await page.locator('.flight-instruments .power-metric').boundingBox();
     const flaps=await page.locator('#mobile-flaps-indicator').boundingBox(),mapToggle=await page.locator('#mobile-map-toggle').boundingBox();
@@ -141,7 +146,7 @@ const {createServer}=require('./server.cjs');
     const touchSession=await page.context().newCDPSession(page);
     await touchSession.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:2});
     await page.setViewportSize({width:520,height:844});
-    await page.waitForFunction(()=>document.getElementById('six-pack').height===352);
+    await page.waitForFunction(()=>document.getElementById('six-pack').height===364);
     assert(await page.locator('#flight-joystick').isVisible());
     assert(await page.locator('#mobile-settings-button').isVisible());
     await page.setViewportSize({width:540,height:1260});
@@ -150,12 +155,22 @@ const {createServer}=require('./server.cjs');
       const gauges=document.querySelector('.flight-instruments').getBoundingClientRect();
       const pad=document.querySelector('#mobile-flight-controls').getBoundingClientRect();
       const dials=document.querySelector('#six-pack').getBoundingClientRect();
-      return Math.abs(dock.height-visualViewport.height/3)<1
+      return Math.abs(dock.height-visualViewport.height*.4)<1
         &&Math.abs(dock.bottom-(visualViewport.pageTop+visualViewport.height))<1
         &&Math.abs(gauges.height-pad.height)<1
         &&gauges.bottom<pad.top&&dials.bottom<=gauges.bottom;
     });
+    await page.setViewportSize({width:844,height:390});
+    await page.waitForFunction(()=>{
+      const dock=document.querySelector('.flight-controls').getBoundingClientRect();
+      const gauges=document.querySelector('.flight-instruments').getBoundingClientRect();
+      const pad=document.querySelector('#mobile-flight-controls').getBoundingClientRect();
+      return Math.abs(dock.height-visualViewport.height*.4)<1
+        &&Math.abs(gauges.width-pad.width)<1
+        &&gauges.top===pad.top&&gauges.height===pad.height&&gauges.right<pad.left;
+    });
     await page.setViewportSize({width:390,height:844});
+    await page.evaluate(()=>AlpineFlight.snapCamera());
     const touch=(type,...touchPoints)=>touchSession.send('Input.dispatchTouchEvent',{type,touchPoints});
     const cameraPosition=()=>page.evaluate(()=>AlpineFlight.camera.position.toArray());
     const beforeSwipe=await cameraPosition();

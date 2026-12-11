@@ -823,8 +823,7 @@ function cameraPositions(){
       const inspectionHeight=terrainHeight(lookAt.x,lookAt.z)+1.25;
       lookAt.y=THREE.MathUtils.lerp(lookAt.y,Math.max(lookAt.y,inspectionHeight),lowOrbit);
     }
-    // On phones, center the aircraft in the space above the instrument panel.
-    if(compactFlight)lookAt.y-=desiredCamera.distanceTo(lookAt)*.12;
+    if(compactFlight)lookAt.y-=desiredCamera.distanceTo(lookAt)*.06;
     else if(ready&&compactViewport.matches)lookAt.y+=1.4;
   }
 }

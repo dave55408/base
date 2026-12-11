@@ -1,6 +1,8 @@
 import {JET} from './jet-flight.js';
 
 const D=Math.PI/180,KNOTS=1.94384449,FEET=3.2808399,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const COMPACT_DIAL_ROW_HEIGHT=176,COMPACT_DIAL_ROW_GAP=12;
+const COMPACT_DIAL_LABEL_SIZE=28;
 // Cessna 150M POH figure 2-2 (KIAS); indications only, not flight-model limits.
 export const AIRSPEED_MARKS=Object.freeze({white:[42,85],green:[47,107],yellow:[107,141],red:141});
 export function instrumentReadings(s,baro=29.92){
@@ -30,16 +32,25 @@ export function jetInstrumentReadings(state){
 
 export function createFlightInstruments(canvas){
   const c=canvas.getContext('2d');let baro=29.92,readings,compactLayout;
+  let compactLabelSize=COMPACT_DIAL_LABEL_SIZE;
   function setCompactLayout(compact){
     if(compactLayout===compact)return;
     compactLayout=compact;
     canvas.width=compact?720:1920;
-    canvas.height=compact?352:318;
+    canvas.height=compact?2*COMPACT_DIAL_ROW_HEIGHT+COMPACT_DIAL_ROW_GAP:318;
   }
   setCompactLayout(false);
+  new ResizeObserver(([{contentRect:{width,height}}])=>{
+    const scale=Math.min(width/canvas.width,height/canvas.height);
+    const style=getComputedStyle(canvas);
+    // Convert the shared CSS font size to canvas pixels after object-fit scaling.
+    compactLabelSize=compactLayout&&scale>0&&style.getPropertyValue('--compact-label-size')
+      ?Math.min(38,parseFloat(style.fontSize)/scale)
+      :COMPACT_DIAL_LABEL_SIZE;
+  }).observe(canvas);
   let night=false,white='#e4e6de',muted='#9ca8a7',gold='#efc781';
   function setNightMode(enabled){night=!!enabled;white=night?'#c99868':'#e4e6de';muted=night?'#8e7964':'#9ca8a7';gold=night?'#df9a51':'#efc781';}
-  function text(s,x,y,size=17,color=white,weight=400){c.font=`${weight} ${size}px Arial`;c.fillStyle=color;c.textAlign='center';c.textBaseline='middle';c.fillText(s,x,y);}
+  function text(s,x,y,size=17,color=white,weight=400,maxWidth=canvas.width){c.font=`${weight} ${size}px Arial`;c.fillStyle=color;c.textAlign='center';c.textBaseline='middle';c.fillText(s,x,y,maxWidth);}
   function line(x1,y1,x2,y2,color=white,width=2){c.strokeStyle=color;c.lineWidth=width;c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();}
   function circle(x,y,r,fill,stroke){c.beginPath();c.arc(x,y,r,0,Math.PI*2);if(fill){c.fillStyle=fill;c.fill();}if(stroke){c.strokeStyle=stroke;c.lineWidth=3;c.stroke();}}
   function bezel(x,y,title){circle(x,y,133,night?'#060b10':'#0a1012',night?'#303034':'#4c595b');circle(x,y,125,night?'#090f16':'#121b1f',night?'#24262b':'#26373b');text(title,x,y+155,24,night?'#deb78c':'#f1f4ed',700);}
@@ -132,12 +143,12 @@ export function createFlightInstruments(canvas){
       ['VERTICAL SPEED',signed(Math.round(r.vsi/10)*10),'FT/MIN'],
     ];
     readouts.forEach(([label,value,unit],i)=>{
-      const x=120+240*(i%3),y=176*Math.floor(i/3);
+      const x=120+240*(i%3),y=(COMPACT_DIAL_ROW_HEIGHT+COMPACT_DIAL_ROW_GAP)*Math.floor(i/3);
       const numberSize=Math.min(52,205/String(value).length);
       circle(x,y+103,66,night?'#090f16':'#121f26',night?'#76604a':'#6d858e');
       if(i===1)compactHorizon(x,y+103,r);
       if(i===3)compactTurnPlane(x,y+95,r.turnRate);
-      text(label,x,y+13,28,muted,700);
+      text(label,x,y+Math.max(13,compactLabelSize*.45),compactLabelSize,muted,700,240);
       text(value,x,y+(i===4?103:91),numberSize,white,700);
       if(unit)text(unit,x,y+(i===3?125:131),22,muted);
 

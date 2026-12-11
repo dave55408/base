@@ -22,7 +22,7 @@
       <span class="screen-brand-glyph" aria-hidden="true">&#10022;</span>
       <div>
         <h1 class="welcome-title screen-brand-title">Alpine <b>Flight</b></h1>
-        <p class="welcome-subtitle screen-brand-subtitle">CloudRest Valley</p>
+        <p class="welcome-subtitle screen-brand-subtitle">@ Cloudrest Valley</p>
       </div>
     </div>
     <div class="welcome-actions">
@@ -100,6 +100,7 @@
       <button type="button" data-mobile-control="trimUp" aria-label="Trim nose down">▲</button>
       <button type="button" data-mobile-control="trimDown" aria-label="Trim nose up">▼</button>
     </div>
+    <hr class="mobile-controls-divider" aria-hidden="true">
     <button class="mobile-brake" type="button" data-mobile-control="brake">Brake</button>
     <div class="mobile-rudder" role="group" aria-label="Rudder">
       <span>Rudder</span>
@@ -133,7 +134,7 @@
   <div id="dialog" class="dialog" hidden><div class="dialog-card"><div class="overline" id="dialog-label">FLIGHT PAUSED</div><h2 id="dialog-title">Take a breath.</h2><p id="dialog-text">Your valley will be right here.</p><div id="landing-coaching" hidden><h3>Next approach</h3><ul id="landing-tips"></ul></div><div class="flight-stats" id="flight-stats"></div><button class="primary" id="dialog-primary">KEEP FLYING ↗</button><button class="secondary" id="restart">BACK TO THE RUNWAY</button><button class="secondary" id="games-from-flight" type="button">CHALLENGES</button></div></div>
   <dialog id="flight-help" class="flight-help-dialog" aria-labelledby="flight-help-title">
     <h2 id="flight-help-title" tabindex="-1" autofocus>Alpine Flight @ Cloudrest Valley</h2>
-    <p class="flight-help-credit">Vibe-coded by David Granholm.</p>
+    <p class="flight-help-credit">Vibe-coded by <a href="mailto:david.granholm@gmail.com?subject=Alpine%20Flight%20%40%20Cloudrest%20Valley">David Granholm</a>.</p>
     <section aria-labelledby="flight-help-desktop-title">
       <h3 id="flight-help-desktop-title">Desktop</h3>
       <div class="flight-help-schematic" aria-hidden="true">
@@ -180,6 +181,19 @@
         <li>Drag the flight view to look around and pinch to zoom. Double-tap the flight view to reset the camera, center pitch, roll, and rudder, and zero elevator trim.</li>
         <li>Open Settings to change scenery, aircraft, or resolution. Flying tips appear near the top of the screen.</li>
       </ul>
+    </section>
+    <section class="cessna-flight-guide" aria-labelledby="cessna-flight-guide-title">
+      <details>
+        <summary id="cessna-flight-guide-title">How to fly the Cessna 150</summary>
+        <ol>
+          <li><strong>Taxi and line up.</strong> Use a little throttle (W/S or the Throttle buttons) and steer with Left/Right or the joystick. Follow the yellow taxi line. Hold B, Space, or Brake to slow on the ground.</li>
+          <li><strong>Take off and climb.</strong> Line up with the runway centerline and add full throttle smoothly. Use small steering or rudder corrections to stay lined up. Near 50 knots indicated in the game, pull back gently with Down or pull the joystick down. Keep the climb shallow enough for airspeed to build.</li>
+          <li><strong>Set pitch, power, and trim.</strong> Pull back to raise the nose and push forward to lower it (Down/Up or the joystick). Use the horizon to judge attitude and glance at Airspeed, Altitude, and Vertical Speed to check the result. Pitch and throttle affect both speed and climb or descent. Once the plane is steady, use small trim adjustments (0 for nose down, P for nose up, or the Trim buttons) to ease off the pitch control.</li>
+          <li><strong>Turn with bank and rudder.</strong> Use Left/Right or the joystick to bank gently. As you roll into the turn, add a little rudder in the same direction (E/R or the Rudder buttons). Use the slip ball in the Turn Rate dial to check that the turn is coordinated. Bank back toward level as you reach the heading you want.</li>
+          <li><strong>Approach and land.</strong> Line up early, reduce power, and use small pitch and throttle changes to keep the descent steady. Lower flaps in steps with G or the Flaps controls to add lift at low speed and increase drag. A wing stalls when it meets the airflow at too steep an angle. If the stall horn sounds, ease the nose down and add power. If the approach becomes unstable, add power and climb away to try again. Just above the runway, ease the nose up slightly to soften touchdown. After landing, reduce power and brake gently.</li>
+        </ol>
+        <p><strong>How realistic is it?</strong> The simulator uses a physics-based approximation of a Cessna 150, including the effects of lift, drag, propeller thrust, flaps, trim, and stalls. The aerodynamic values are estimates, and the game simplifies ground handling and cockpit systems. It is an introduction to the principles of flight. Real-world procedures and speeds come from the handbook for the specific airplane and instruction from a qualified flight instructor.</p>
+      </details>
     </section>
     <form method="dialog"><button type="submit">Back to flight</button></form>
   </dialog>
@@ -241,15 +255,17 @@
     <div id="delivery-actions" class="delivery-actions"></div>
   </dialog>
   <div id="loading">
-    <div class="screen-brand">
-      <span class="screen-brand-glyph" aria-hidden="true">&#10022;</span>
-      <div>
-        <p class="screen-brand-title">Alpine <b>Flight</b></p>
-        <p class="screen-brand-subtitle">CloudRest Valley</p>
+    <div class="loading-content">
+      <div class="screen-brand">
+        <span class="screen-brand-glyph" aria-hidden="true">&#10022;</span>
+        <div>
+          <p class="screen-brand-title">Alpine <b>Flight</b></p>
+          <p class="screen-brand-subtitle">@ Cloudrest Valley</p>
+        </div>
       </div>
+      <strong class="loading-message">Opening up the valley…</strong>
+      <small hidden></small>
     </div>
-    <strong class="loading-message">Opening up the valley…</strong>
-    <small>Building the mountains, planting the pines.</small>
   </div>
   <script src="boot.js"></script>
 </body></html>

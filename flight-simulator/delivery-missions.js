@@ -14,6 +14,7 @@ export const deliveryMissions = [
   {
     id: 'mail',
     title: 'Ridgeview Mail Run',
+    thumbnail: 'mail-v2.png',
     description: 'Fly the morning mail from Cloudrest to Ridgeview and park beside the post office truck.',
     airport: SECOND_AIRPORT,
     intro: 'The morning mail is loaded at Cloudrest. Take off, follow the valley north to Ridgeview, then taxi to the marked bay beside the white post office truck.',
