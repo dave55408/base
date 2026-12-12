@@ -1,4 +1,7 @@
 import {C150,engineRPMTarget,trimForSpeed} from './aerodynamics.js';
+import {southdellLakeShore,southdellStreams,southdellLakeLevel} from './southdell-water.js';
+import {FLOAT_CLEARANCE,FLOAT_LAKE_DATUM,floatWaterAt,lakeDock,lakeScout,lakeTarget,lakeWind,lakeWindHud} from './water-landing.js';
+import {setFloatGear} from './floatplane.js';
 import {JET,JET_CESSNA_SPEED_FACTOR,KNOTS} from './jet-flight.js';
 import {SIDE_WINDOW_SHADER,WINDSHIELD_SHADER,WINDSHIELD_SILL_GLSL} from './rear-window-shape.js';
 import {createAircraftPicker} from './aircraft-picker.js';
@@ -251,23 +254,35 @@ function resetFlight(mission, playing=true){
       for(const button of $('aircraft-picker').children)button.setAttribute('aria-pressed',String(button.dataset.aircraft==='silver-red'));
     }
   }
+  model.floatplane=Boolean(mission?.floatplane);
+  model.setWind(model.floatplane?lakeWind:0);
+  setFloatGear(aircraft,model.floatplane,world.water.material.color);
+  world.waterLanding.hazards.visible=model.floatplane;
   lightSettings=lastFlightHome?{...allLightsOn}:freeFlightLightSettings;
   observedLandings=0;
   resetCameraView();centerControls();model.reset();
+  model.state.altitudeDatum=model.floatplane?FLOAT_LAKE_DATUM:undefined;
+  for(const id of ['baro-down','baro-up','baro-knob'])$(id).disabled=model.floatplane;
+  if(model.floatplane)$('baro-value').textContent='LAKE ZERO';
+  else setBarometer(instruments.baro);
+  world.floatWaterEffects.reset();
   if(playing)model.start();
   applyLightSettings();
   if(mission?.approach){
     const {airport,approach}=mission;
-    const altitude=airport.elevation+approach.altitude;
-    const x=airport.x+approach.eastOffset,z=airport.z+approach.zOffset;
+    const altitude=(model.floatplane?southdellLakeLevel:airport.elevation)+approach.altitude;
+    const x=approach.x??airport.x+approach.eastOffset,z=approach.z??airport.z+approach.zOffset;
     const trim=trimForSpeed(approach.speed,{altitude,height:altitude-terrainHeight(x,z),flaps:approach.flaps??0});
+    const throttle=approach.throttle??trim.throttle;
     const descent=approach.verticalSpeed===undefined?{}:{
       verticalSpeed:approach.verticalSpeed,
       pitch:trim.pitch+Math.asin(approach.verticalSpeed/approach.speed),
-      throttle:approach.throttle,
-      engineRPM:engineRPMTarget(approach.throttle,approach.speed),
+      throttle,
+      engineRPM:engineRPMTarget(throttle,approach.speed),
     };
-    model.setState({...trim,...descent,x,y:altitude,z,heading:approach.heading,phase:'airborne',wasAirborne:true,explored:true});
+    const groundSpeed=model.floatplane?{velocity:[Math.sin(approach.heading)*approach.speed+lakeWind.x,
+      approach.verticalSpeed,-Math.cos(approach.heading)*approach.speed+lakeWind.z]}:{};
+    model.setState({...trim,...descent,...groundSpeed,x,y:altitude,z,heading:approach.heading,phase:'airborne',wasAirborne:true,explored:true});
   }
   if(mission?.challenge)setCameraMode('chase');
   visited.clear();trail.length=0;trailTime=0;clearFlightKeys();
@@ -276,6 +291,15 @@ function resetFlight(mission, playing=true){
   updateDeliveryParking();updateAircraft();snapCamera();updateHUD();
 }
 function restart(){resetFlight(deliveryRun?.mission);}
+function jumpToRunway(index){
+  if(deliveryRun)resetFlight(null);
+  if(crashSound){crashSound.pause();crashSound.currentTime=0;}
+  model.placeAtRunway(LANDING_SITES[index]);
+  destinationIndex=index;
+  $('dialog').hidden=true;dialogKind='';
+  trail.length=0;trailTime=0;
+  resetCameraView();startFlight();updateAircraft();updateHUD();
+}
 function startDelivery(mission){
   resetFlight(mission);
   if(!soundChosen&&(navigator.userActivation?.isActive??true))setSoundEnabled(true);
@@ -290,6 +314,7 @@ function openStartScreen(showGames){
   if(showGames)deliveryMenu.showMenu();
 }
 function updateDeliveryParking(){
+  world.waterLanding.berth.visible=world.waterLanding.marker.visible=model.floatplane&&deliveryRun?.landed&&cleanViewFraming===null;
   for(const [id,bay] of world.deliveryParking)bay.visible=deliveryRun?.mission.id===id&&deliveryRun.landed&&cleanViewFraming===null;
 }
 function pause(){if(model.state.mode!=='playing'||deliveryReceiptTimer!==undefined)return;model.state.paused=!model.state.paused;clearFlightKeys();if(model.state.paused)setDialog('paused');else{$('dialog').hidden=true;dialogKind='';}}
@@ -331,7 +356,11 @@ function toggleDestination(){if(deliveryRun)return;destinationIndex=(destination
 function toggleGuide(){guide=!guide;$('guide').setAttribute('aria-pressed',guide);}
 $('start').onclick=startFlight;$('games').onclick=deliveryMenu.showMenu;$('games-from-flight').onclick=()=>{if(deliveryReceiptTimer===undefined)deliveryMenu.showMenu();};$('restart').onclick=restart;$('pause').onclick=pause;$('camera').onclick=toggleCamera;$('guide').onclick=toggleGuide;$('destination').onclick=toggleDestination;
 $('flaps').onclick=()=>{const s=model.state;if(s.airframe==='jet'&&s.indicatedAirspeed*KNOTS>JET.flapLimit)model.adjustFlaps(-1);else if(s.flapSetting<=-40){for(let step=0;step<3;step++)model.adjustFlaps(-1);}else model.adjustFlaps(1);$('flaps').blur();};
-function heightAboveGround(s){return s.y-terrainHeight(s.x,s.z)-GROUND_CLEARANCE;}
+function heightAboveGround(s){
+  const ground=terrainHeight(s.x,s.z);
+  if(!model.floatplane)return s.y-ground-GROUND_CLEARANCE;
+  return s.y-(floatWaterAt(s.x,s.z,ground)?southdellLakeLevel:ground)-FLOAT_CLEARANCE;
+}
 function gearConditions(s){return [s.onGround,heightAboveGround(s),s.verticalSpeed,s.airborneTime,s.indicatedAirspeed*KNOTS];}
 function updateGearControl(s){
   const gear=aircraft.gearControl?.(...gearConditions(s));
@@ -372,11 +401,19 @@ function stepPower(direction){model.state.throttle=clamp(model.state.throttle+di
 function stepTrim(direction){model.state.elevatorTrim=clamp(model.state.elevatorTrim+direction*trimIncrement,-trimLimit,trimLimit);}
 const controlKeys=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','w','s',' ','e','r','t','g','b','c','h','n','x',trimDownKey,trimUpKey];
 const flightKey=event=>({KeyW:'w',KeyS:'s',KeyE:'e',KeyR:'r',Digit0:trimDownKey,KeyP:trimUpKey}[event.code]||(event.key.length===1?event.key.toLowerCase():event.key));
+const runwayShortcuts={Numpad1:0,Numpad2:1,Numpad3:2};
 // Consume the resume key, including repeats until release, before focused controls see it.
 window.addEventListener('keydown',event=>{
   if(flightModalIsOpen())return;
   if(event.target.closest('#games-from-flight,#flight-resolution')&&['Enter',' '].includes(event.key))return;
   const code=event.code||event.key;
+  const runwayIndex=runwayShortcuts[event.code];
+  if(runwayIndex!==undefined&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey
+    &&!event.target.isContentEditable&&!event.target.matches('textarea,select,input:not([type="range"])')){
+    event.preventDefault();event.stopImmediatePropagation();
+    if(!event.repeat&&aircraft)jumpToRunway(runwayIndex);
+    return;
+  }
   if((code==='Backslash'||event.key==='\\')&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey){
     event.preventDefault();event.stopImmediatePropagation();
     if(!event.repeat&&aircraft)toggleCleanView();
@@ -633,6 +670,10 @@ function updateAircraft(){
   }
   for(const elevator of aircraft.elevators)elevator.rotation.x=-state.elevator;
   aircraft.rudder.quaternion.setFromAxisAngle(aircraft.rudderAxis,state.rudder);
+  if(model.floatplane)for(const rudder of aircraft.floatGear.rudders){
+    rudder.rotation.y=(state.onGround?state.waterSteer:0)*.55;
+    rudder.userData.blade.rotation.x=state.onGround?0:-1.1;
+  }
 }
 function prepareCockpitShell(){
   // Render the inside of the existing skin, opening only the fitted window areas.
@@ -674,6 +715,7 @@ function selectAircraft(livery){
   }
   aircraft.propeller.rotation.z=previous.propeller.rotation.z;
   model.setAirframe(livery==='jet'?'jet':'cessna');
+  setFloatGear(aircraft,model.floatplane,world.water.material.color);
   if(livery==='jet')model.setJetGearPosition(aircraft.gearPosition);
   syncEngineSource();
   const panelPose=aircraft.dashboardPose||dashboard.group.userData.cessnaPose;dashboard.group.position.fromArray(panelPose.position);dashboard.group.scale.fromArray(panelPose.scale);
@@ -823,8 +865,8 @@ function cameraPositions(){
       const inspectionHeight=terrainHeight(lookAt.x,lookAt.z)+1.25;
       lookAt.y=THREE.MathUtils.lerp(lookAt.y,Math.max(lookAt.y,inspectionHeight),lowOrbit);
     }
-    if(compactFlight)lookAt.y-=desiredCamera.distanceTo(lookAt)*.06;
-    else if(ready&&compactViewport.matches)lookAt.y+=1.4;
+    if(!ready)lookAt.y+=compactFlight?1-desiredCamera.distanceTo(lookAt)*.06:1.6;
+    else if(compactViewport.matches)lookAt.y+=1.4;
   }
 }
 function snapCamera(){if(!camera||!aircraft)return;cameraPositions();camera.position.copy(desiredCamera);cameraTarget.copy(lookAt);cameraAnchor.set(model.state.x,model.state.y,model.state.z);camera.lookAt(cameraTarget);}
@@ -854,12 +896,14 @@ function updateScene(dt){
   }
   camera.lookAt(cameraTarget);
   world.airportLighting.update(dt,camera.position,pilotEyePosition);
+  world.lakeSurface.update(dt);
   world.sky.position.copy(camera.position);
   world.sun.position.set(s.x+scenery.sunOffset.x,s.y+scenery.sunOffset.y,s.z+scenery.sunOffset.z);world.sun.target.position.set(s.x,0,s.z);world.sun.target.updateMatrixWorld();
   updateDeliveryParking();
-  if(deliveryRun?.landed)world.deliveryParking.get(deliveryRun.mission.id).getObjectByName('Handoff marker').rotation.y+=dt;
+  if(world.waterLanding.marker.visible)world.waterLanding.marker.rotation.y+=dt;
+  if(deliveryRun?.landed&&!model.floatplane)world.deliveryParking.get(deliveryRun.mission.id).getObjectByName('Handoff marker').rotation.y+=dt;
   world.airportMarkers.forEach((marker,i)=>{
-    marker.visible=cleanViewFraming===null&&guide&&i===destinationIndex&&s.mode!=='ready'&&!deliveryRun?.landed&&!deliveryRun?.gate;
+    marker.visible=cleanViewFraming===null&&guide&&i===destinationIndex&&s.mode!=='ready'&&!model.floatplane&&!deliveryRun?.landed&&!deliveryRun?.gate;
     const airport=LANDING_SITES[i];marker.material.opacity=clamp(Math.hypot(s.x-airport.x,s.z-airport.z)/700,.25,.9);
   });
   world.courseHoops.forEach((hoop,index)=>{hoop.visible=deliveryRun?.cleared===index;});
@@ -897,6 +941,27 @@ function buildMap(){
       ctx.fillRect(x,y,1,1);
     }
   }
+  ctx.save();
+  ctx.fillStyle=ctx.strokeStyle=colors[0];
+  ctx.lineCap=ctx.lineJoin='round';
+  for(const stream of southdellStreams){
+    const averageWidth=stream.reduce((total,point)=>total+point[3],0)/stream.length;
+    ctx.lineWidth=Math.max(1.2,2*averageWidth*mapSize/Math.sqrt(chartWidth*chartLength));
+    ctx.beginPath();
+    for(const [x,z] of stream){
+      const point=mapPoint(x,z);
+      ctx.lineTo(point.x,point.y);
+    }
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  for(const [x,z] of southdellLakeShore){
+    const point=mapPoint(x,z);
+    ctx.lineTo(point.x,point.y);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
   ctx.strokeStyle=nightInterface?'#7f8b9829':'#dbe0b72b';ctx.lineWidth=.7;for(let n=0;n<=mapSize;n+=40){ctx.beginPath();ctx.moveTo(n,0);ctx.lineTo(n,mapSize);ctx.moveTo(0,n);ctx.lineTo(mapSize,n);ctx.stroke();}
   ctx.strokeStyle=nightInterface?'#a88255':'#f9e7c1';ctx.lineWidth=2;
   for(const airport of LANDING_SITES){
@@ -983,14 +1048,14 @@ function drawMap(){
   ctx.drawImage(mapBase,mapView.x,mapView.y,mapBase.width/mapView.zoom,mapBase.height/mapView.zoom,0,0,mapSize,mapSize);
   if(trail.length>1){ctx.strokeStyle=nightInterface?'#b8865077':'#ffe2a0a6';ctx.lineWidth=1;ctx.beginPath();trail.forEach((p,i)=>{const q=mapScreenPoint(p.x,p.z);if(i===0)ctx.moveTo(q.x,q.y);else ctx.lineTo(q.x,q.y);});ctx.stroke();}
   if(guide)world.gates.forEach((g,i)=>{const p=mapScreenPoint(g.position.x,g.position.z);ctx.strokeStyle=visited.has(i)?(nightInterface?'#63886b':'#bfeec1'):(nightInterface?'#a58a63':'#fae0a2');ctx.lineWidth=1.4;ctx.beginPath();ctx.arc(p.x,p.y,3.5,0,Math.PI*2);ctx.stroke();});
-  const destination=LANDING_SITES[destinationIndex],goal=deliveryRun?.gate??(deliveryRun?.landed?deliveryRun.mission.bay:destination);
+  const destination=LANDING_SITES[destinationIndex],goal=model.floatplane?(deliveryRun.landed?lakeDock:deliveryRun.scouted?lakeTarget:lakeScout):deliveryRun?.gate??(deliveryRun?.landed?deliveryRun.mission.bay:destination);
   const target=mapScreenPoint(goal.x,goal.z),plane=mapScreenPoint(s.x,s.z);
   if(deliveryRun?.gate){
     ctx.strokeStyle='#ffc969';ctx.lineWidth=2;ctx.beginPath();ctx.arc(target.x,target.y,5,0,Math.PI*2);ctx.stroke();
   }
   if(guide){ctx.strokeStyle=nightInterface?'#b8865055':'#ffe2a088';ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(plane.x,plane.y);ctx.lineTo(target.x,target.y);ctx.stroke();ctx.setLineDash([]);}
   LANDING_SITES.forEach((a,i)=>{const p=mapScreenPoint(a.x,a.z);ctx.fillStyle=i===destinationIndex?(nightInterface?'#dfad73':'#fff3bd'):(nightInterface?'#a58c6b':'#e0dcc5');ctx.font='bold 8px Arial';ctx.textAlign='center';ctx.fillText(airportLabel(a),p.x,p.y-21);ctx.beginPath();ctx.arc(p.x,p.y,4,0,Math.PI*2);ctx.strokeStyle=ctx.fillStyle;ctx.stroke();});
-  if(deliveryRun?.landed){ctx.fillStyle='#ffd87a';ctx.save();ctx.translate(target.x,target.y);ctx.rotate(Math.PI/4);ctx.fillRect(-2.5,-2.5,5,5);ctx.restore();}
+  if(deliveryRun?.landed||model.floatplane){ctx.fillStyle='#ffd87a';ctx.save();ctx.translate(target.x,target.y);ctx.rotate(Math.PI/4);ctx.fillRect(-2.5,-2.5,5,5);ctx.restore();}
   if(mapView.zoom===1||plane.x>=0&&plane.x<=mapSize&&plane.y>=0&&plane.y<=mapSize){
     ctx.save();ctx.translate(clamp(plane.x,7,mapSize-7),clamp(plane.y,7,mapSize-7));ctx.rotate(Math.atan2(Math.sin(s.heading)/chartWidth,Math.cos(s.heading)/chartLength));ctx.fillStyle=nightInterface?'#e8b16c':'#fff7df';ctx.shadowColor='#193a3c';ctx.shadowBlur=3*mapScale;ctx.beginPath();ctx.moveTo(0,-7);ctx.lineTo(-5,5);ctx.lineTo(0,2);ctx.lineTo(5,5);ctx.closePath();ctx.fill();ctx.restore();
   }
@@ -1021,7 +1086,7 @@ function checkAirborneObstacles(s){
 function updateHUD(){
   if(cameraMode!=='interior')instruments.update(model.state);
   const compact=compactViewport.matches,addPower=compact?'Add throttle':'Add power with W',brakePrompt=compact?'Hold Brake to slow down':'Hold B or Space to brake';
-  const s=model.state,knots=s.indicatedAirspeed*1.94384,agl=Math.max(0,heightAboveGround(s)),destination=LANDING_SITES[destinationIndex],range=Math.hypot(s.x-destination.x,s.z-destination.z);
+  const s=model.state,knots=s.indicatedAirspeed*1.94384,agl=Math.max(0,model.floatplane?s.y-FLOAT_LAKE_DATUM:heightAboveGround(s)),destination=LANDING_SITES[destinationIndex],range=Math.hypot(s.x-destination.x,s.z-destination.z);
   $('speed').innerHTML=Math.round(knots)+'<small>KTS</small>';$('altitude').innerHTML=Math.round(agl*3.28084)+'<small>FT</small>';$('heading').innerHTML=(((s.heading*180/Math.PI)+360)%360).toFixed(0).padStart(3,'0')+'<small>°</small>';
   const flapAngle=s.flapSetting+'°';
   $('flaps').textContent='FLAPS '+flapAngle;$('flaps').setAttribute('aria-label','Flaps '+s.flapSetting+' degrees. Click to cycle settings; T raises and G lowers flaps.');$('flaps').disabled=s.mode!=='playing'||s.paused||(s.airframe==='jet'&&knots>JET.flapLimit&&s.flapSetting===0);
@@ -1077,6 +1142,12 @@ function updateHUD(){
       const {x,z,label}=deliveryRun.gate;
       $('home-distance').textContent=Math.round(Math.hypot(s.x-x,s.z-z))+' M TO '+label.toUpperCase();
       $('destination').textContent='HOOP '+(deliveryRun.cleared+1)+' / 6';
+    }else if(model.floatplane){
+      const target=deliveryRun.landed?lakeDock:deliveryRun.scouted?lakeTarget:lakeScout;
+      const label=deliveryRun.landed?'WEST DOCK':deliveryRun.scouted?'SOUTHDELL LAKE':'SHORE WINDSOCK';
+      $('destination').textContent='TO: '+label;
+      $('home-distance').textContent=Math.round(Math.hypot(s.x-target.x,s.z-target.z))+' M TO '+label;
+      if(deliveryRun.scouted)$('map-coordinates').textContent=lakeWindHud;
     }else if(deliveryRun.mission.id==='obstacle-course'){
       $('destination').textContent='LAND AT CLOUDREST';
     }
@@ -1155,6 +1226,7 @@ try{
       trailTime+=dt;if(trailTime>.7){trailTime=0;trail.push({x:s.x,z:s.z});if(trail.length>500)trail.shift();}
     }
     if(s.mode==='crashed'&&dialogKind!==s.mode){playCrashSound();setDialog(s.mode);}
+    world.floatWaterEffects.update(s,s.paused&&s.mode!=='crashed'?0:dt,model.floatplane);
     updateScene(s.paused?0:dt);updateSound(s.paused?0:dt);if(now-lastHUD>90){updateHUD();lastHUD=now;}
     world.updateRunwayFocus(camera,s.mode==='ready'&&cameraMode==='chase');
     renderAircraftReflection(camera,aircraft.group,dashboard.group);flightResolution.renderFlight(scene,camera,cameraMode==='interior'?dashboard.face:null);frames++;

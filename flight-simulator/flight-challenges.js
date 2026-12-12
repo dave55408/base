@@ -1,4 +1,6 @@
-import { AIRPORT, GROUND_CLEARANCE, runwayAt } from './flight.js';
+import { AIRPORT, GROUND_CLEARANCE, SOUTH_STRIP, runwayAt, wrap } from './flight.js';
+import { WATER_LANDING_ID, FLOAT_CLEARANCE, lakeApproach, lakeDock, lakeScout, lakeTarget, lakeWindHeading } from './water-landing.js';
+import { southdellLakeLevel } from './southdell-water.js';
 
 const radians = Math.PI / 180;
 export const courseHangar = { x: -475, z: AIRPORT.z + 230, doorOffset: 26, doorHalfWidth: 12 };
@@ -34,6 +36,15 @@ export const flightChallenges = [
     bonusRule: 'Earn up to 10 bonus points by finishing within 220 seconds.',
     documentTitle: 'Obstacle Course score',
     approach: { eastOffset: -870, zOffset: 1100, altitude: 64, speed: 32, heading: 0 },
+  },
+  {
+    id: WATER_LANDING_ID, challenge: true, floatplane: true, airport: SOUTH_STRIP, title: 'Water Landing',
+    description: 'Land a floatplane on Southdell Lake and taxi to the cabin dock on the west shore.',
+    intro: 'You are north of Southdell Lake in a Cessna on twin floats. Fly by the west-shore cabin first and read the windsock beside the dock. Check for the skiff, log, and buoys, then choose your landing direction.',
+    goal: '15 pts scout the water, 20 pts land into the wind, 20 pts fly a shallow approach, 25 pts flare and touch down level, and 20 pts taxi to the dock.',
+    bonusRule: 'Aim for 46 to 66 knots of indicated airspeed on final approach. After landing, use low throttle and steer with the water rudders. Stop inside the gold square beneath the rotating diamond at the west dock.',
+    documentTitle: 'Water Landing score',
+    approach: lakeApproach,
   },
 ];
 
@@ -139,4 +150,72 @@ function createObstacleCourse(mission) {
   };
 }
 
-export const createChallengeRun = mission => mission.id === 'touch-and-go' ? createTouchAndGo(mission) : createObstacleCourse(mission);
+function createWaterLanding(mission) {
+  let scouted = false, shallow = false, approachTime = 0, previousTime = 0;
+  let touchdown = null, atDockSince = null, finished = false;
+  const intoWind = heading => Math.abs(wrap(heading - lakeWindHeading)) <= 25 * radians;
+  function finish(state, detail, docked = false) {
+    finished = true;
+    const flare = touchdown
+      ? (touchdown.sink <= 1.6 ? 10 : 0)
+        + (touchdown.pitch >= .012 && touchdown.pitch <= .15 ? 8 : 0)
+        + (Math.abs(touchdown.bank) <= .105 ? 7 : 0)
+      : 0;
+    return score(state, [
+      { label: 'Scout the water', points: scouted ? 15 : 0, max: 15 },
+      { label: 'Land into the wind', points: touchdown && intoWind(touchdown.heading) && intoWind(touchdown.track) ? 20 : 0, max: 20 },
+      { label: 'Shallow, controlled approach', points: shallow ? 20 : 0, max: 20 },
+      { label: 'Flare and level float contact', points: flare, max: 25 },
+      { label: 'Taxi to the west dock', points: docked ? 20 : 0, max: 20 },
+    ], detail, docked);
+  }
+
+  return {
+    mission,
+    get landed() { return touchdown !== null; },
+    get scouted() { return scouted; },
+    get progress() {
+      if (touchdown) return 'WATER LANDING / WEST DOCK';
+      return scouted ? 'PLAN YOUR WATER LANDING' : 'FLY PAST THE CABIN';
+    },
+    get tip() {
+      if (touchdown) return 'Let the floats settle, then use low power and steer to the gold square beneath the rotating diamond. Cut power to stop alongside the west dock.';
+      if (!scouted) return 'Fly past the cabin on the west shore. Read the windsock and look for obstructions.';
+      return 'Use the windsock to pick a direction. Aim for 46 to 66 knots of indicated airspeed on a shallow glide and flare just above the water.';
+    },
+    fail(state) { return finished ? null : finish(state, state.reason); },
+    update(state) {
+      if (finished || state.mode !== 'playing' || state.paused) return null;
+      const elapsed = state.time - previousTime;
+      previousTime = state.time;
+      if (!state.onGround) {
+        const height = state.y - southdellLakeLevel - FLOAT_CLEARANCE;
+        const nearby = Math.hypot(state.x - lakeTarget.x, state.z - lakeTarget.z) < 1500;
+        const nearCabin = Math.hypot(state.x - lakeScout.x, state.z - lakeScout.z) <= lakeScout.range;
+        if (height >= 15 && height <= 90 && nearCabin) scouted = true;
+        const shallowNow = scouted && nearby && height >= 7 && height <= 40 && state.verticalSpeed < -.25 && state.verticalSpeed > -2.7
+          && state.indicatedAirspeed >= 46 / 1.94384 && state.indicatedAirspeed <= 66 / 1.94384
+          && state.pitch >= -.035 && state.pitch <= .17;
+        approachTime = shallowNow ? approachTime + elapsed : 0;
+        shallow ||= approachTime >= 2;
+        return null;
+      }
+      if (state.landingAirport === 'southdell-lake') touchdown ??= state.touchdown;
+      if (!touchdown) return null;
+      if (!scouted) return finish(state, 'Fly by the cabin and inspect the windsock before landing.');
+      const atDock = state.phase === 'water-taxi' && state.groundSpeed < .65
+        && Math.hypot(state.x - lakeDock.x, state.z - lakeDock.z) <= lakeDock.radius;
+      atDockSince = atDock ? (atDockSince ?? state.time) : null;
+      if (atDockSince !== null && state.time - atDockSince >= .8) {
+        return finish(state, 'Southdell Lake landing complete. The floatplane is alongside the cabin dock.', true);
+      }
+      return null;
+    },
+  };
+}
+
+export function createChallengeRun(mission) {
+  if (mission.id === 'touch-and-go') return createTouchAndGo(mission);
+  if (mission.id === WATER_LANDING_ID) return createWaterLanding(mission);
+  return createObstacleCourse(mission);
+}

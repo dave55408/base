@@ -103,7 +103,8 @@ export function makeCockpitPanel(){
     if(!force)return;
     for(const yoke of yokes){yoke.wheel.rotation.z=-state.aileron/C150.aileronLimit*.85;yoke.assembly.position.z=-1.2+state.elevator/C150.elevatorLimit*.075;}
     if(Math.abs(state.time-last)<.10&&last!==-Infinity)return;last=state.time;
-    c.drawImage(base,0,0);const speed=(state.indicatedAirspeed??state.speed)*1.943844,alt=state.y*3.28084,heading=(state.heading*180/Math.PI+360)%360;
+    const lakeAltitude=Number.isFinite(state.altitudeDatum);
+    c.drawImage(base,0,0);const speed=(state.indicatedAirspeed??state.speed)*1.943844,alt=(state.y-(state.altitudeDatum??0))*3.28084,heading=(state.heading*180/Math.PI+360)%360;
     const jet=state.airframe==='jet';
     if(jet){
       const readings=jetInstrumentReadings(state);
@@ -122,6 +123,11 @@ export function makeCockpitPanel(){
       dial(c,130,205,69,'AIRSPEED',['0','200','400','600','800']);
       dial(c,490,390,69,'VSI ×1000',['-20','-10','0','10','20']);
       dial(c,1130,235,70,'SPOOL %',['0','25','50','75','100']);
+    }
+    if(lakeAltitude){
+      rect(c,674,543,305,42,'#1e2729',2);
+      text(c,'LAKE ALT   '+Math.round(alt)+' FT',830,557,22,'#c4d78a');
+      text(c,'LAKE ZERO',490,246,8,'#e6b95a');
     }
     // Banked artificial horizon, clipped inside the original round bezel.
     c.save();c.beginPath();c.arc(310,205,62,0,Math.PI*2);c.clip();c.translate(310,205);c.rotate(state.bank);const pitch=Math.max(-70,Math.min(70,state.pitch*180/Math.PI))*2;

@@ -144,96 +144,179 @@
     return { speed, pitch: alpha, alpha, throttle, engineRPM: rpm, elevator, elevatorTrim: elevator, flaps, flapSetting: flaps, onGround: false, aileronInput: aileron / (C150.aileronLimit * 0.875), rudderInput: rudder / C150.rudderLimit };
   }
 
-  // jet-flight.js
-  var DEG = Math.PI / 180;
-  var clamp2 = (value, min, max) => Math.max(min, Math.min(max, value));
-  var KNOTS = 1.94384449;
-  var JET_CESSNA_SPEED_FACTOR = 2;
-  var JET = Object.freeze({
-    area: 17.3,
-    span: 8.1,
-    chord: 2.3,
-    mass: 5600,
-    rotationKias: 161,
-    inertia: Object.freeze({ x: 8300, y: 28500, z: 32800 }),
-    elevatorLimit: 19 * DEG,
-    aileronLimit: 20 * DEG,
-    rudderLimit: 23 * DEG,
-    flapLimit: 220,
-    gearLimit: 240,
-    gearRetractDelay: 10,
-    afterburnerDetent: 0.88,
-    onSpeedAoA: 15.8,
-    clMax: 1.03,
-    clAlpha: 4.25,
-    alphaZero: -1.5 * DEG,
-    flapLift: 0.234,
-    flapShift: 0.021
-  });
-  var jetAoA = (alpha) => 8.7 + alpha / DEG;
-  function jetThrust(throttle, mach, sigma) {
-    const militaryPower = clamp2(throttle / JET.afterburnerDetent, 0, 1);
-    const reheat = clamp2((throttle - JET.afterburnerDetent) / (1 - JET.afterburnerDetent), 0, 1);
-    const available = 36e3 * (0.012 + 0.988 * militaryPower) + 22e3 * reheat;
-    return available * Math.pow(sigma, 0.68) * (1 + 0.24 * Math.min(mach, 1.5)) / (1 + 0.5 * Math.max(0, mach - 1.1));
+  // southdell-water.js
+  var lake = { x: 2820, z: 14200, radiusX: 480, radiusZ: 950, level: 106 };
+  var southdellLakeLevel = lake.level;
+  var southdellLakeCenter = [lake.x, lake.level, lake.z];
+  var southdellBridgeZ = 12100;
+  var streamRoutes = [
+    [
+      [4220, 12780, 590, 12],
+      [3900, 13020, 460, 34],
+      [3550, 13060, 352, 45],
+      [3280, 13240, 276, 50],
+      [3130, 13550, 181, 51],
+      [2930, 13780, lake.level, 57]
+    ],
+    [
+      [4280, 15380, 480, 12],
+      [3990, 15190, 427, 32],
+      [3700, 15325, 369, 41],
+      [3410, 15260, 305, 48],
+      [3160, 15060, 206, 52],
+      [3070, 14860, 145, 57],
+      [2900, 14750, lake.level, 62]
+    ],
+    [
+      [2730, 14720, lake.level, 66],
+      [2640, 15290, lake.level, 67],
+      [2290, 15650, 86, 63],
+      [2380, 16140, 68, 62],
+      [1990, 16270, 56, 67],
+      [1750, 16590, 42, 63],
+      [1830, 16920, 31, 59],
+      [1550, 17360, 23, 60],
+      [1330, 17500, 21, 68],
+      [1080, 17290, 20.8, 65],
+      [920, 17580, 20.5, 65],
+      [1040, 17910, 20.2, 63],
+      [760, 18180, 19.8, 72],
+      [850, 18540, 19.4, 72],
+      [665, 18765, 19, 78],
+      [535, 18940, 18.25, 78]
+    ],
+    [
+      [2710, 13520, lake.level, 55],
+      [2520, 13388, lake.level, 57],
+      [2280, 13290, 84, 60],
+      [2070, 13320, 32, 62],
+      [1820, 13500, 26, 60],
+      [1570, 13620, 24, 63],
+      [1360, 13785, 23, 64],
+      [1110, 13970, 21, 62],
+      [965, 14070, 18.6, 66],
+      [823, 14130, 18.25, 72]
+    ]
+  ];
+  var lerp = (a, b, t) => a + (b - a) * t;
+  var clamp01 = (t) => Math.max(0, Math.min(1, t));
+  var smoothstep = (t) => t * t * (3 - 2 * t);
+  function curvedCoordinate(a, b, c, d, t) {
+    return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
   }
-  function evaluateJet({ u, v, w, p, q, r, elevator, aileron, rudder, flaps, throttle, altitude, height, mass, gear, time = 0 }) {
-    const { rho, sigma } = atmosphere(altitude);
-    const speed = Math.hypot(u, v, w), alpha = speed > 1e-3 ? Math.atan2(w, u) : 0;
-    const beta = speed > 1e-3 ? Math.asin(clamp2(v / speed, -1, 1)) : 0;
-    const temperature = 288.15 - 65e-4 * clamp2(altitude, -500, 11e3);
-    const mach = speed / Math.sqrt(1.4 * 287.05 * temperature);
-    const curve = liftCurve(alpha, flaps, JET);
-    const { flap, separation } = curve, gearDown = 1 - gear, qbar = 0.5 * rho * speed * speed;
-    const aspectRatio = JET.span ** 2 / JET.area, phi = groundEffect(height, JET.span);
-    const induced = curve.cl ** 2 / (Math.PI * aspectRatio * 0.78) * phi;
-    const waveDrag = 0.022 * Math.exp(-(((mach - 1.08) / 0.2) ** 2)) + 0.016 * clamp2((mach - 0.86) / 0.72, 0, 1);
-    const cd = 0.018 + induced + 0.09 * flap ** 1.5 + 0.027 * gearDown + waveDrag + 0.45 * beta ** 2 + separation * (0.19 + 1.4 * Math.sin(alpha) ** 2) + Math.max(0, -Math.cos(alpha)) ** 2;
-    const scale = qbar * JET.area, lift = scale * curve.cl, drag = scale * cd;
-    const velocity = Math.max(10, speed), phat = p * JET.span / (2 * velocity);
-    const qhat = q * JET.chord / (2 * velocity), rhat = r * JET.span / (2 * velocity);
-    const controlFactor = clamp2(Math.sqrt(16500 / Math.max(16500, qbar)), 0.28, 1);
-    const rollAuthority = (1 - 0.7 * separation) * controlFactor, tailAuthority = 1 - 0.42 * separation;
-    const wingRock = separation * 0.036 * Math.sin(time * 8.5) * Math.min(1, Math.abs(alpha) / 0.2);
-    const cl = -0.07 * beta - 0.62 * phat + 0.12 * rhat + 0.26 * aileron * rollAuthority + 0.022 * rudder + wingRock;
-    const pitchBias = 0.038 * (1 + flap);
-    const levelCL = Math.min(mass * C150.gravity / Math.max(scale, 1), 0.8 * curve.clMax);
-    const levelAlpha = JET.alphaZero - JET.flapShift * flap + levelCL / JET.clAlpha;
-    const speedTrim = 0.7 * (1 - separation) * (0.82 * Math.sin(levelAlpha) - pitchBias);
-    const cm = pitchBias - 0.82 * Math.sin(alpha) - 15 * qhat - 0.13 * separation * Math.sign(alpha) + speedTrim + 1.22 * elevator * tailAuthority * controlFactor;
-    const cn = 0.13 * beta - 0.29 * rhat - 0.03 * phat - 9e-3 * aileron + 0.11 * rudder * tailAuthority;
-    const cy = -0.56 * beta - 0.2 * rudder * tailAuthority;
-    const thrust = jetThrust(throttle, mach, sigma), inverseSpeed = speed > 1e-3 ? 1 / speed : 0;
-    return {
-      fx: -drag * u * inverseSpeed + lift * Math.sin(alpha) + thrust,
-      fy: -drag * v * inverseSpeed + scale * cy,
-      fz: -drag * w * inverseSpeed - lift * Math.cos(alpha),
-      l: scale * JET.span * cl,
-      m: scale * JET.chord * cm,
-      n: scale * JET.span * cn,
-      alpha,
-      beta,
-      speed,
-      rho,
-      sigma,
-      mach,
-      qbar,
-      lift,
-      drag,
-      CL: curve.cl,
-      CD: cd,
-      Cm: cm,
-      separation,
-      rollAuthority,
-      groundEffect: phi,
-      inducedDragCoefficient: induced,
-      stallMargin: curve.stallMargin,
-      criticalAlpha: curve.criticalAlpha,
-      stallSpeed: Math.sqrt(2 * mass * 9.80665 / (rho * JET.area * curve.clMax)),
-      prop: { thrust },
-      aoaUnits: jetAoA(alpha),
-      loadFactor: lift / (mass * 9.80665)
-    };
+  function sampleStream(route) {
+    const samples = [];
+    for (let i = 0; i < route.length - 1; i++) {
+      const prev = route[Math.max(0, i - 1)];
+      const start = route[i];
+      const end = route[i + 1];
+      const next = route[Math.min(i + 2, route.length - 1)];
+      const count = Math.ceil(Math.hypot(end[0] - start[0], end[1] - start[1]) / 75);
+      for (let step = 0; step < count; step++) {
+        const t = step / count;
+        samples.push([
+          curvedCoordinate(prev[0], start[0], end[0], next[0], t),
+          curvedCoordinate(prev[1], start[1], end[1], next[1], t),
+          lerp(start[2], end[2], t),
+          lerp(start[3], end[3], t)
+        ]);
+      }
+    }
+    samples.push(route.at(-1));
+    return samples;
+  }
+  var southdellStreams = streamRoutes.map(sampleStream);
+  function shoreRadius(angle) {
+    return 1 + 0.09 * Math.sin(3 * angle + 0.8) + 0.045 * Math.cos(5 * angle - 0.5);
+  }
+  var southdellLakeShore = Array.from({ length: 64 }, (_, i) => {
+    const angle = 2 * Math.PI * i / 64;
+    const radius = shoreRadius(angle);
+    return [
+      lake.x + lake.radiusX * radius * Math.cos(angle),
+      lake.z + lake.radiusZ * radius * Math.sin(angle)
+    ];
+  });
+  function lakeDistance(x, z) {
+    const dx = (x - lake.x) / lake.radiusX;
+    const dz = (z - lake.z) / lake.radiusZ;
+    return Math.hypot(dx, dz) / shoreRadius(Math.atan2(dz, dx));
+  }
+  function isSouthdellLake(x, z, margin = 0) {
+    return lakeDistance(x, z) <= 1 - margin;
+  }
+  function southdellWaterSurface(x, z, streamLevel) {
+    const shoreBlend = smoothstep(clamp01((lakeDistance(x, z) - 0.99) / 0.17));
+    return lerp(lake.level - 0.6, streamLevel, shoreBlend);
+  }
+  var streamSegments = southdellStreams.flatMap((stream) => stream.slice(1).map((end, i) => {
+    const start = stream[i];
+    const dx = end[0] - start[0], dz = end[1] - start[1];
+    return { start, end, dx, dz, lengthSquared: dx * dx + dz * dz };
+  }));
+  function nearestStream(x, z, reach) {
+    let closestDistance = Infinity, level = 0, width = 0;
+    for (const { start, end, dx, dz, lengthSquared } of streamSegments) {
+      const offsetX = x - start[0], offsetZ = z - start[1];
+      if (Math.abs(offsetX) > reach || Math.abs(offsetZ) > reach) continue;
+      const t = clamp01((offsetX * dx + offsetZ * dz) / lengthSquared);
+      const distance = Math.hypot(offsetX - t * dx, offsetZ - t * dz);
+      if (distance >= closestDistance) continue;
+      closestDistance = distance;
+      level = lerp(start[2], end[2], t);
+      width = lerp(start[3], end[3], t);
+    }
+    return { distance: closestDistance, level, width };
+  }
+  function nearSouthdellWater(x, z) {
+    return x > 265 && x < 4600 && z > 12300 && z < 19300;
+  }
+  function shapeSouthdellWaterTerrain(x, z, height) {
+    if (!nearSouthdellWater(x, z)) return height;
+    const shore = lakeDistance(x, z);
+    const lakeBlend = 1 - smoothstep(clamp01((shore - 1.04) / 0.75));
+    const lakeBed = lake.level + Math.max(-24, Math.min(30, (shore - 1) * 115));
+    const bank = lerp(height, lakeBed, lakeBlend);
+    const { distance, level, width } = nearestStream(x, z, 300);
+    const channelBlend = 1 - smoothstep(clamp01((distance - width - 35) / 125));
+    if (channelBlend === 0) return bank;
+    const channelBed = southdellWaterSurface(x, z, level) - 10 + Math.max(0, distance - width - 25) * 0.55;
+    return lerp(bank, Math.min(bank, channelBed), channelBlend);
+  }
+  function nearSouthdellWaterBank(x, z) {
+    if (!nearSouthdellWater(x, z)) return false;
+    if (lakeDistance(x, z) < 1.09) return true;
+    const { distance, width } = nearestStream(x, z, 160);
+    return distance < width + 18;
+  }
+
+  // water-landing.js
+  var WATER_LANDING_ID = "water-landing";
+  var FLOAT_CLEARANCE = 2.16;
+  var FLOAT_HALF_SPAN = 1.51;
+  var FLOAT_LAKE_DATUM = southdellLakeLevel + FLOAT_CLEARANCE;
+  var FLOAT_TAXI_SPEED = 8;
+  var lakeWindHeading = Math.PI / 4;
+  var lakeWindSpeed = 3.087;
+  var lakeWindHud = "WIND NE / 6 KT";
+  var lakeWind = { x: -lakeWindSpeed * Math.sin(lakeWindHeading), y: 0, z: lakeWindSpeed * Math.cos(lakeWindHeading) };
+  var lakeApproach = { x: 2410, z: 13655, altitude: 60, speed: 30, heading: 186 * Math.PI / 180, flaps: -15, verticalSpeed: 0 };
+  var lakeTarget = { x: southdellLakeCenter[0], y: southdellLakeLevel, z: southdellLakeCenter[2] };
+  var lakeDock = { x: 2457, z: 14200, radius: 8, shoreX: 2396, endX: 2446, length: 28, cabinX: 2338, cabinZ: 14216 };
+  var lakeScout = { x: lakeDock.shoreX - 9, z: lakeDock.z - 9, range: 115 };
+  var lakeHazards = [
+    { kind: "moored skiff", x: 2590, z: 14585, radius: 5 },
+    { kind: "floating log", x: 3070, z: 14305, radius: 5 },
+    { kind: "buoy", x: 2735, z: 14755, radius: 1.3 },
+    { kind: "buoy", x: 2950, z: 14755, radius: 1.3 }
+  ];
+  function lakeObstructionAt(x, z) {
+    const dock = lakeDock;
+    if (x > dock.shoreX - 1.5 && x < dock.endX + 2 && Math.abs(z - dock.z) < dock.length / 2 + 1.5) return "dock";
+    return lakeHazards.find((hazard) => Math.hypot(hazard.x - x, hazard.z - z) < hazard.radius + 1.6)?.kind;
+  }
+  function floatWaterAt(x, z, terrain) {
+    return terrain < southdellLakeLevel - 0.25 && isSouthdellLake(x, z, 9e-3);
   }
 
   // vendor/three.core.js
@@ -388,6 +471,7 @@
   var GreaterEqualCompare = 518;
   var AlwaysCompare = 519;
   var StaticDrawUsage = 35044;
+  var DynamicDrawUsage = 35048;
   var GLSL3 = "300 es";
   var WebGLCoordinateSystem = 2e3;
   var WebGPUCoordinateSystem = 2001;
@@ -468,7 +552,7 @@
     const uuid = _lut[d0 & 255] + _lut[d0 >> 8 & 255] + _lut[d0 >> 16 & 255] + _lut[d0 >> 24 & 255] + "-" + _lut[d1 & 255] + _lut[d1 >> 8 & 255] + "-" + _lut[d1 >> 16 & 15 | 64] + _lut[d1 >> 24 & 255] + "-" + _lut[d2 & 63 | 128] + _lut[d2 >> 8 & 255] + "-" + _lut[d2 >> 16 & 255] + _lut[d2 >> 24 & 255] + _lut[d3 & 255] + _lut[d3 >> 8 & 255] + _lut[d3 >> 16 & 255] + _lut[d3 >> 24 & 255];
     return uuid.toLowerCase();
   }
-  function clamp3(value, min, max) {
+  function clamp2(value, min, max) {
     return Math.max(min, Math.min(max, value));
   }
   function euclideanModulo(n, m) {
@@ -484,16 +568,16 @@
       return 0;
     }
   }
-  function lerp(x, y, t) {
+  function lerp2(x, y, t) {
     return (1 - t) * x + t * y;
   }
   function damp(x, y, lambda, dt) {
-    return lerp(x, y, 1 - Math.exp(-lambda * dt));
+    return lerp2(x, y, 1 - Math.exp(-lambda * dt));
   }
   function pingpong(x, length = 1) {
     return length - Math.abs(euclideanModulo(x, length * 2) - length);
   }
-  function smoothstep(x, min, max) {
+  function smoothstep2(x, min, max) {
     if (x <= min) return 0;
     if (x >= max) return 1;
     x = (x - min) / (max - min);
@@ -632,7 +716,7 @@
      * @param {number} max - The max value.
      * @return {number} The clamped value.
      */
-    clamp: clamp3,
+    clamp: clamp2,
     /**
      * Computes the Euclidean modulo of the given parameters that
      * is `( ( n % m ) + m ) % m`.
@@ -681,7 +765,7 @@
      * @param {number} t - The interpolation factor in the closed interval `[0, 1]`.
      * @return {number} The interpolated value.
      */
-    lerp,
+    lerp: lerp2,
     /**
      * Smoothly interpolate a number from `x` to `y` in  a spring-like manner using a delta
      * time to maintain frame rate independent movement. For details, see
@@ -721,7 +805,7 @@
      * @param {number} max - The max value. Any x value above max will be `1`.
      * @return {number} The alternated value.
      */
-    smoothstep,
+    smoothstep: smoothstep2,
     /**
      * A [variation on smoothstep]{@link https://en.wikipedia.org/wiki/Smoothstep#Variations}
      * that has zero 1st and 2nd order derivatives at x=0 and x=1.
@@ -1157,8 +1241,8 @@
      * @return {Vector2} A reference to this vector.
      */
     clamp(min, max) {
-      this.x = clamp3(this.x, min.x, max.x);
-      this.y = clamp3(this.y, min.y, max.y);
+      this.x = clamp2(this.x, min.x, max.x);
+      this.y = clamp2(this.y, min.y, max.y);
       return this;
     }
     /**
@@ -1172,8 +1256,8 @@
      * @return {Vector2} A reference to this vector.
      */
     clampScalar(minVal, maxVal) {
-      this.x = clamp3(this.x, minVal, maxVal);
-      this.y = clamp3(this.y, minVal, maxVal);
+      this.x = clamp2(this.x, minVal, maxVal);
+      this.y = clamp2(this.y, minVal, maxVal);
       return this;
     }
     /**
@@ -1188,7 +1272,7 @@
      */
     clampLength(min, max) {
       const length = this.length();
-      return this.divideScalar(length || 1).multiplyScalar(clamp3(length, min, max));
+      return this.divideScalar(length || 1).multiplyScalar(clamp2(length, min, max));
     }
     /**
      * The components of this vector are rounded down to the nearest integer value.
@@ -1313,7 +1397,7 @@
       const denominator = Math.sqrt(this.lengthSq() * v.lengthSq());
       if (denominator === 0) return Math.PI / 2;
       const theta = this.dot(v) / denominator;
-      return Math.acos(clamp3(theta, -1, 1));
+      return Math.acos(clamp2(theta, -1, 1));
     }
     /**
      * Computes the distance from the given vector to this instance.
@@ -1804,7 +1888,7 @@
      * @return {number} The angle in radians.
      */
     angleTo(q) {
-      return 2 * Math.acos(Math.abs(clamp3(this.dot(q), -1, 1)));
+      return 2 * Math.acos(Math.abs(clamp2(this.dot(q), -1, 1)));
     }
     /**
      * Rotates this quaternion by a given angular step to the given quaternion.
@@ -2519,9 +2603,9 @@
      * @return {Vector3} A reference to this vector.
      */
     clamp(min, max) {
-      this.x = clamp3(this.x, min.x, max.x);
-      this.y = clamp3(this.y, min.y, max.y);
-      this.z = clamp3(this.z, min.z, max.z);
+      this.x = clamp2(this.x, min.x, max.x);
+      this.y = clamp2(this.y, min.y, max.y);
+      this.z = clamp2(this.z, min.z, max.z);
       return this;
     }
     /**
@@ -2535,9 +2619,9 @@
      * @return {Vector3} A reference to this vector.
      */
     clampScalar(minVal, maxVal) {
-      this.x = clamp3(this.x, minVal, maxVal);
-      this.y = clamp3(this.y, minVal, maxVal);
-      this.z = clamp3(this.z, minVal, maxVal);
+      this.x = clamp2(this.x, minVal, maxVal);
+      this.y = clamp2(this.y, minVal, maxVal);
+      this.z = clamp2(this.z, minVal, maxVal);
       return this;
     }
     /**
@@ -2552,7 +2636,7 @@
      */
     clampLength(min, max) {
       const length = this.length();
-      return this.divideScalar(length || 1).multiplyScalar(clamp3(length, min, max));
+      return this.divideScalar(length || 1).multiplyScalar(clamp2(length, min, max));
     }
     /**
      * The components of this vector are rounded down to the nearest integer value.
@@ -2763,7 +2847,7 @@
       const denominator = Math.sqrt(this.lengthSq() * v.lengthSq());
       if (denominator === 0) return Math.PI / 2;
       const theta = this.dot(v) / denominator;
-      return Math.acos(clamp3(theta, -1, 1));
+      return Math.acos(clamp2(theta, -1, 1));
     }
     /**
      * Computes the distance from the given vector to this instance.
@@ -4617,10 +4701,10 @@
      * @return {Vector4} A reference to this vector.
      */
     clamp(min, max) {
-      this.x = clamp3(this.x, min.x, max.x);
-      this.y = clamp3(this.y, min.y, max.y);
-      this.z = clamp3(this.z, min.z, max.z);
-      this.w = clamp3(this.w, min.w, max.w);
+      this.x = clamp2(this.x, min.x, max.x);
+      this.y = clamp2(this.y, min.y, max.y);
+      this.z = clamp2(this.z, min.z, max.z);
+      this.w = clamp2(this.w, min.w, max.w);
       return this;
     }
     /**
@@ -4634,10 +4718,10 @@
      * @return {Vector4} A reference to this vector.
      */
     clampScalar(minVal, maxVal) {
-      this.x = clamp3(this.x, minVal, maxVal);
-      this.y = clamp3(this.y, minVal, maxVal);
-      this.z = clamp3(this.z, minVal, maxVal);
-      this.w = clamp3(this.w, minVal, maxVal);
+      this.x = clamp2(this.x, minVal, maxVal);
+      this.y = clamp2(this.y, minVal, maxVal);
+      this.z = clamp2(this.z, minVal, maxVal);
+      this.w = clamp2(this.w, minVal, maxVal);
       return this;
     }
     /**
@@ -4652,7 +4736,7 @@
      */
     clampLength(min, max) {
       const length = this.length();
-      return this.divideScalar(length || 1).multiplyScalar(clamp3(length, min, max));
+      return this.divideScalar(length || 1).multiplyScalar(clamp2(length, min, max));
     }
     /**
      * The components of this vector are rounded down to the nearest integer value.
@@ -5256,9 +5340,9 @@
      * @param {Box3} box - The box to copy.
      * @return {Box3} A reference to this bounding box.
      */
-    copy(box3) {
-      this.min.copy(box3.min);
-      this.max.copy(box3.max);
+    copy(box4) {
+      this.min.copy(box4.min);
+      this.max.copy(box4.max);
       return this;
     }
     /**
@@ -5401,8 +5485,8 @@
      * @param {Box3} box - The bounding box to test.
      * @return {boolean} Whether the bounding box contains the given bounding box or not.
      */
-    containsBox(box3) {
-      return this.min.x <= box3.min.x && box3.max.x <= this.max.x && this.min.y <= box3.min.y && box3.max.y <= this.max.y && this.min.z <= box3.min.z && box3.max.z <= this.max.z;
+    containsBox(box4) {
+      return this.min.x <= box4.min.x && box4.max.x <= this.max.x && this.min.y <= box4.min.y && box4.max.y <= this.max.y && this.min.z <= box4.min.z && box4.max.z <= this.max.z;
     }
     /**
      * Returns a point as a proportion of this box's width, height and depth.
@@ -5424,8 +5508,8 @@
      * @param {Box3} box - The bounding box to test.
      * @return {boolean} Whether the given bounding box intersects with this bounding box.
      */
-    intersectsBox(box3) {
-      return box3.max.x >= this.min.x && box3.min.x <= this.max.x && box3.max.y >= this.min.y && box3.min.y <= this.max.y && box3.max.z >= this.min.z && box3.min.z <= this.max.z;
+    intersectsBox(box4) {
+      return box4.max.x >= this.min.x && box4.min.x <= this.max.x && box4.max.y >= this.min.y && box4.min.y <= this.max.y && box4.max.z >= this.min.z && box4.min.z <= this.max.z;
     }
     /**
      * Returns `true` if the given bounding sphere intersects with this bounding box.
@@ -5570,9 +5654,9 @@
      * @param {Box3} box - The bounding box to intersect with.
      * @return {Box3} A reference to this bounding box.
      */
-    intersect(box3) {
-      this.min.max(box3.min);
-      this.max.min(box3.max);
+    intersect(box4) {
+      this.min.max(box4.min);
+      this.max.min(box4.max);
       if (this.isEmpty()) this.makeEmpty();
       return this;
     }
@@ -5584,9 +5668,9 @@
      * @param {Box3} box - The bounding box that will be unioned with this instance.
      * @return {Box3} A reference to this bounding box.
      */
-    union(box3) {
-      this.min.min(box3.min);
-      this.max.max(box3.max);
+    union(box4) {
+      this.min.min(box4.min);
+      this.max.max(box4.max);
       return this;
     }
     /**
@@ -5626,8 +5710,8 @@
      * @param {Box3} box - The box to test for equality.
      * @return {boolean} Whether this bounding box is equal with the given one.
      */
-    equals(box3) {
-      return box3.min.equals(this.min) && box3.max.equals(this.max);
+    equals(box4) {
+      return box4.min.equals(this.min) && box4.max.equals(this.max);
     }
     /**
      * Returns a serialized structure of the bounding box.
@@ -5807,8 +5891,8 @@
      * @param {Box3} box - The box to test.
      * @return {boolean} Whether this sphere intersects with the given box or not.
      */
-    intersectsBox(box3) {
-      return box3.intersectsSphere(this);
+    intersectsBox(box4) {
+      return box4.intersectsSphere(this);
     }
     /**
      * Returns `true` if this sphere intersects with the given plane.
@@ -6225,33 +6309,33 @@
      * @param {Vector3} target - The target vector that is used to store the method's result.
      * @return {?Vector3} The intersection point.
      */
-    intersectBox(box3, target) {
+    intersectBox(box4, target) {
       let tmin, tmax, tymin, tymax, tzmin, tzmax;
       const invdirx = 1 / this.direction.x, invdiry = 1 / this.direction.y, invdirz = 1 / this.direction.z;
       const origin = this.origin;
       if (invdirx >= 0) {
-        tmin = (box3.min.x - origin.x) * invdirx;
-        tmax = (box3.max.x - origin.x) * invdirx;
+        tmin = (box4.min.x - origin.x) * invdirx;
+        tmax = (box4.max.x - origin.x) * invdirx;
       } else {
-        tmin = (box3.max.x - origin.x) * invdirx;
-        tmax = (box3.min.x - origin.x) * invdirx;
+        tmin = (box4.max.x - origin.x) * invdirx;
+        tmax = (box4.min.x - origin.x) * invdirx;
       }
       if (invdiry >= 0) {
-        tymin = (box3.min.y - origin.y) * invdiry;
-        tymax = (box3.max.y - origin.y) * invdiry;
+        tymin = (box4.min.y - origin.y) * invdiry;
+        tymax = (box4.max.y - origin.y) * invdiry;
       } else {
-        tymin = (box3.max.y - origin.y) * invdiry;
-        tymax = (box3.min.y - origin.y) * invdiry;
+        tymin = (box4.max.y - origin.y) * invdiry;
+        tymax = (box4.min.y - origin.y) * invdiry;
       }
       if (tmin > tymax || tymin > tmax) return null;
       if (tymin > tmin || isNaN(tmin)) tmin = tymin;
       if (tymax < tmax || isNaN(tmax)) tmax = tymax;
       if (invdirz >= 0) {
-        tzmin = (box3.min.z - origin.z) * invdirz;
-        tzmax = (box3.max.z - origin.z) * invdirz;
+        tzmin = (box4.min.z - origin.z) * invdirz;
+        tzmax = (box4.max.z - origin.z) * invdirz;
       } else {
-        tzmin = (box3.max.z - origin.z) * invdirz;
-        tzmax = (box3.min.z - origin.z) * invdirz;
+        tzmin = (box4.max.z - origin.z) * invdirz;
+        tzmax = (box4.min.z - origin.z) * invdirz;
       }
       if (tmin > tzmax || tzmin > tmax) return null;
       if (tzmin > tmin || tmin !== tmin) tmin = tzmin;
@@ -6265,8 +6349,8 @@
      * @param {Box3} box - The box to intersect.
      * @return {boolean} Whether this ray intersects with the given box or not.
      */
-    intersectsBox(box3) {
-      return this.intersectBox(box3, _vector$a) !== null;
+    intersectsBox(box4) {
+      return this.intersectBox(box4, _vector$a) !== null;
     }
     /**
      * Intersects this ray with the given triangle, returning the intersection
@@ -7568,7 +7652,7 @@
       const m31 = te[2], m32 = te[6], m33 = te[10];
       switch (order) {
         case "XYZ":
-          this._y = Math.asin(clamp3(m13, -1, 1));
+          this._y = Math.asin(clamp2(m13, -1, 1));
           if (Math.abs(m13) < 0.9999999) {
             this._x = Math.atan2(-m23, m33);
             this._z = Math.atan2(-m12, m11);
@@ -7578,7 +7662,7 @@
           }
           break;
         case "YXZ":
-          this._x = Math.asin(-clamp3(m23, -1, 1));
+          this._x = Math.asin(-clamp2(m23, -1, 1));
           if (Math.abs(m23) < 0.9999999) {
             this._y = Math.atan2(m13, m33);
             this._z = Math.atan2(m21, m22);
@@ -7588,7 +7672,7 @@
           }
           break;
         case "ZXY":
-          this._x = Math.asin(clamp3(m32, -1, 1));
+          this._x = Math.asin(clamp2(m32, -1, 1));
           if (Math.abs(m32) < 0.9999999) {
             this._y = Math.atan2(-m31, m33);
             this._z = Math.atan2(-m12, m22);
@@ -7598,7 +7682,7 @@
           }
           break;
         case "ZYX":
-          this._y = Math.asin(-clamp3(m31, -1, 1));
+          this._y = Math.asin(-clamp2(m31, -1, 1));
           if (Math.abs(m31) < 0.9999999) {
             this._x = Math.atan2(m32, m33);
             this._z = Math.atan2(m21, m11);
@@ -7608,7 +7692,7 @@
           }
           break;
         case "YZX":
-          this._z = Math.asin(clamp3(m21, -1, 1));
+          this._z = Math.asin(clamp2(m21, -1, 1));
           if (Math.abs(m21) < 0.9999999) {
             this._x = Math.atan2(-m23, m22);
             this._y = Math.atan2(-m31, m11);
@@ -7618,7 +7702,7 @@
           }
           break;
         case "XZY":
-          this._z = Math.asin(-clamp3(m12, -1, 1));
+          this._z = Math.asin(-clamp2(m12, -1, 1));
           if (Math.abs(m12) < 0.9999999) {
             this._x = Math.atan2(m32, m22);
             this._y = Math.atan2(m13, m11);
@@ -9029,8 +9113,8 @@
      * @param {Box3} box - The box to intersect.
      * @return {boolean} Whether this triangle intersects with the given box or not.
      */
-    intersectsBox(box3) {
-      return box3.intersectsTriangle(this);
+    intersectsBox(box4) {
+      return box4.intersectsTriangle(this);
     }
     /**
      * Returns the closest point on the triangle to the given point.
@@ -9350,8 +9434,8 @@
      */
     setHSL(h, s, l, colorSpace = ColorManagement.workingColorSpace) {
       h = euclideanModulo(h, 1);
-      s = clamp3(s, 0, 1);
-      l = clamp3(l, 0, 1);
+      s = clamp2(s, 0, 1);
+      l = clamp2(l, 0, 1);
       if (s === 0) {
         this.r = this.g = this.b = l;
       } else {
@@ -9537,7 +9621,7 @@
      */
     getHex(colorSpace = SRGBColorSpace) {
       ColorManagement.workingToColorSpace(_color.copy(this), colorSpace);
-      return Math.round(clamp3(_color.r * 255, 0, 255)) * 65536 + Math.round(clamp3(_color.g * 255, 0, 255)) * 256 + Math.round(clamp3(_color.b * 255, 0, 255));
+      return Math.round(clamp2(_color.r * 255, 0, 255)) * 65536 + Math.round(clamp2(_color.g * 255, 0, 255)) * 256 + Math.round(clamp2(_color.b * 255, 0, 255));
     }
     /**
      * Returns the hexadecimal value of this color as a string (for example, 'FFFFFF').
@@ -9747,9 +9831,9 @@
     lerpHSL(color, alpha) {
       this.getHSL(_hslA);
       color.getHSL(_hslB);
-      const h = lerp(_hslA.h, _hslB.h, alpha);
-      const s = lerp(_hslA.s, _hslB.s, alpha);
-      const l = lerp(_hslA.l, _hslB.l, alpha);
+      const h = lerp2(_hslA.h, _hslB.h, alpha);
+      const s = lerp2(_hslA.s, _hslB.s, alpha);
+      const l = lerp2(_hslA.l, _hslB.l, alpha);
       this.setHSL(h, s, l);
       return this;
     }
@@ -14017,8 +14101,8 @@
      * @param {Box3} box - The bounding box to test.
      * @return {boolean} Whether the given bounding box intersects with the plane or not.
      */
-    intersectsBox(box3) {
-      return box3.intersectsPlane(this);
+    intersectsBox(box4) {
+      return box4.intersectsPlane(this);
     }
     /**
      * Returns `true` if the given bounding sphere intersects with the plane.
@@ -14228,13 +14312,13 @@
      * @param {Box3} box - The bounding box to test.
      * @return {boolean} Whether the bounding box is intersecting this frustum or not.
      */
-    intersectsBox(box3) {
+    intersectsBox(box4) {
       const planes = this.planes;
       for (let i = 0; i < 6; i++) {
         const plane = planes[i];
-        _vector$6.x = plane.normal.x > 0 ? box3.max.x : box3.min.x;
-        _vector$6.y = plane.normal.y > 0 ? box3.max.y : box3.min.y;
-        _vector$6.z = plane.normal.z > 0 ? box3.max.z : box3.min.z;
+        _vector$6.x = plane.normal.x > 0 ? box4.max.x : box4.min.x;
+        _vector$6.y = plane.normal.y > 0 ? box4.max.y : box4.min.y;
+        _vector$6.z = plane.normal.z > 0 ? box4.max.z : box4.min.z;
         if (plane.distanceToPoint(_vector$6) < 0) {
           return false;
         }
@@ -15375,13 +15459,13 @@
         vec.crossVectors(tangents[i - 1], tangents[i]);
         if (vec.length() > Number.EPSILON) {
           vec.normalize();
-          const theta = Math.acos(clamp3(tangents[i - 1].dot(tangents[i]), -1, 1));
+          const theta = Math.acos(clamp2(tangents[i - 1].dot(tangents[i]), -1, 1));
           normals[i].applyMatrix4(mat.makeRotationAxis(vec, theta));
         }
         binormals[i].crossVectors(tangents[i], normals[i]);
       }
       if (closed === true) {
-        let theta = Math.acos(clamp3(normals[0].dot(normals[segments]), -1, 1));
+        let theta = Math.acos(clamp2(normals[0].dot(normals[segments]), -1, 1));
         theta /= segments;
         if (tangents[0].dot(vec.crossVectors(normals[0], normals[segments])) > 0) {
           theta = -theta;
@@ -17528,6 +17612,133 @@
     if (options.extrudePath !== void 0) data.options.extrudePath = options.extrudePath.toJSON();
     return data;
   }
+  var IcosahedronGeometry = class _IcosahedronGeometry extends PolyhedronGeometry {
+    /**
+     * Constructs a new icosahedron geometry.
+     *
+     * @param {number} [radius=1] - Radius of the icosahedron.
+     * @param {number} [detail=0] - Setting this to a value greater than `0` adds vertices making it no longer a icosahedron.
+     */
+    constructor(radius = 1, detail = 0) {
+      const t = (1 + Math.sqrt(5)) / 2;
+      const vertices = [
+        -1,
+        t,
+        0,
+        1,
+        t,
+        0,
+        -1,
+        -t,
+        0,
+        1,
+        -t,
+        0,
+        0,
+        -1,
+        t,
+        0,
+        1,
+        t,
+        0,
+        -1,
+        -t,
+        0,
+        1,
+        -t,
+        t,
+        0,
+        -1,
+        t,
+        0,
+        1,
+        -t,
+        0,
+        -1,
+        -t,
+        0,
+        1
+      ];
+      const indices = [
+        0,
+        11,
+        5,
+        0,
+        5,
+        1,
+        0,
+        1,
+        7,
+        0,
+        7,
+        10,
+        0,
+        10,
+        11,
+        1,
+        5,
+        9,
+        5,
+        11,
+        4,
+        11,
+        10,
+        2,
+        10,
+        7,
+        6,
+        7,
+        1,
+        8,
+        3,
+        9,
+        4,
+        3,
+        4,
+        2,
+        3,
+        2,
+        6,
+        3,
+        6,
+        8,
+        3,
+        8,
+        9,
+        4,
+        9,
+        5,
+        2,
+        4,
+        11,
+        6,
+        2,
+        10,
+        8,
+        6,
+        7,
+        9,
+        8,
+        1
+      ];
+      super(vertices, indices, radius, detail);
+      this.type = "IcosahedronGeometry";
+      this.parameters = {
+        radius,
+        detail
+      };
+    }
+    /**
+     * Factory method for creating an instance of this class from the given
+     * JSON object.
+     *
+     * @param {Object} data - A JSON object representing the serialized geometry.
+     * @return {IcosahedronGeometry} A new instance.
+     */
+    static fromJSON(data) {
+      return new _IcosahedronGeometry(data.radius, data.detail);
+    }
+  };
   var LatheGeometry = class _LatheGeometry extends BufferGeometry {
     /**
      * Constructs a new lathe geometry.
@@ -17549,7 +17760,7 @@
         phiLength
       };
       segments = Math.floor(segments);
-      phiLength = clamp3(phiLength, 0, Math.PI * 2);
+      phiLength = clamp2(phiLength, 0, Math.PI * 2);
       const indices = [];
       const vertices = [];
       const uvs = [];
@@ -18362,7 +18573,7 @@
       this.ior = 1.5;
       Object.defineProperty(this, "reflectivity", {
         get: function() {
-          return clamp3(2.5 * (this.ior - 1) / (this.ior + 1), 0, 1);
+          return clamp2(2.5 * (this.ior - 1) / (this.ior + 1), 0, 1);
         },
         set: function(reflectivity) {
           this.ior = (1 + 0.4 * reflectivity) / (1 - 0.4 * reflectivity);
@@ -31156,6 +31367,338 @@ void main() {
     }
   };
 
+  // floatplane.js
+  function part(parent, name, geometry, material2, x = 0, y = 0, z = 0) {
+    const object = new Mesh(geometry, material2);
+    object.name = name;
+    object.position.set(x, y, z);
+    object.castShadow = object.receiveShadow = true;
+    parent.add(object);
+    return object;
+  }
+  function box(parent, name, material2, dimensions, x, y, z) {
+    return part(parent, name, new BoxGeometry(...dimensions), material2, x, y, z);
+  }
+  function brace(parent, material2, a, b, radius = 0.034) {
+    const from = new Vector3(...a), to = new Vector3(...b);
+    const middle = from.clone().lerp(to, 0.5);
+    const strut = part(parent, "Float strut", new CylinderGeometry(radius, radius, from.distanceTo(to), 8), material2, middle.x, middle.y, middle.z);
+    strut.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), to.sub(from).normalize());
+    return strut;
+  }
+  function floatGeometry() {
+    const keel = -2.81;
+    const stations2 = [
+      [-3.62, 0.035, -1.91, -2.05],
+      [-3.35, 0.23, -1.87, -2.2],
+      [-2.78, 0.35, -1.88, -2.45],
+      [-1.95, 0.39, -1.89, -2.7],
+      [-0.7, 0.4, -1.89, keel + 0.04],
+      [0.34, 0.39, -1.9, keel],
+      [0.37, 0.39, -1.9, keel + 0.2],
+      [1.2, 0.35, -1.91, -2.61],
+      [2.2, 0.26, -1.92, -2.46],
+      [2.86, 0.12, -1.96, -2.23],
+      [2.99, 0.035, -2, -2.12]
+    ];
+    const positions = [], colors = [], indices = [];
+    const shades = [15197913, 15790053, 15197913, 12961989, 5462359, 3422778, 5462359, 12961989].map((hex) => new Color(hex));
+    for (const [z, w, top2, bottom2] of stations2) {
+      const chine = top2 + (bottom2 - top2) * 0.75;
+      const crossSection = [
+        [-0.93 * w, top2],
+        [0, top2 + 0.035],
+        [0.93 * w, top2],
+        [w, chine + 0.07],
+        [0.78 * w, chine],
+        [0, bottom2],
+        [-0.78 * w, chine],
+        [-w, chine + 0.07]
+      ];
+      for (let i = 0; i < crossSection.length; i++) {
+        const [x, y] = crossSection[i];
+        positions.push(x, y, z);
+        colors.push(shades[i].r, shades[i].g, shades[i].b);
+      }
+    }
+    const count = shades.length;
+    for (let station = 0; station < stations2.length - 1; station++) {
+      for (let i = 0; i < count; i++) {
+        const a = station * count + i, b = station * count + (i + 1) % count;
+        indices.push(a, a + count, b, b, a + count, b + count);
+      }
+    }
+    const tail = (stations2.length - 1) * count;
+    for (let i = 1; i < count - 1; i++) indices.push(0, i, i + 1, tail, tail + i + 1, tail + i);
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("color", new Float32BufferAttribute(colors, 3));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    return geometry;
+  }
+  function shadeSubmergedParts(material2, lakeColor) {
+    material2.onBeforeCompile = (shader) => {
+      shader.uniforms.floatLakeColor = { value: lakeColor };
+      shader.uniforms.floatLakeLevel = { value: southdellLakeLevel };
+      shader.vertexShader = "varying float floatPartHeight;\n" + shader.vertexShader;
+      shader.vertexShader = shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nfloatPartHeight=(modelMatrix*vec4(transformed,1.0)).y;"
+      );
+      shader.fragmentShader = "varying float floatPartHeight;\nuniform vec3 floatLakeColor;\nuniform float floatLakeLevel;\n" + shader.fragmentShader;
+      shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
+      float immersed=smoothstep(0.0,0.045,floatLakeLevel-floatPartHeight);
+      vec3 submergedLight=mix(outgoingLight*0.57,floatLakeColor*0.50,0.63);
+      outgoingLight=mix(outgoingLight,submergedLight,immersed);
+      #include <opaque_fragment>`);
+    };
+  }
+  function setFloatGear(aircraft2, enabled, lakeColor = new Color(3911602)) {
+    if (!aircraft2.wheelGear) return;
+    if (enabled && !aircraft2.floatGear) {
+      const group = new Group();
+      group.name = "Twin floatplane pontoons";
+      const hull = new MeshStandardMaterial({ color: 16777215, vertexColors: true, metalness: 0.18, roughness: 0.46, side: DoubleSide });
+      const alloy = new MeshStandardMaterial({ color: 10594213, metalness: 0.38, roughness: 0.38 });
+      const stripe = new MeshStandardMaterial({ color: 4615537, roughness: 0.56 });
+      for (const surface of [hull, alloy, stripe]) shadeSubmergedParts(surface, lakeColor);
+      const geometry = floatGeometry();
+      const rudders = [];
+      for (const side of [-1, 1]) {
+        const x = side * FLOAT_HALF_SPAN;
+        part(group, side < 0 ? "Port pontoon" : "Starboard pontoon", geometry, hull, x);
+        box(group, "Pontoon side stripe", stripe, [0.023, 0.048, 2.27], x + side * 0.378, -2.09, -0.73);
+        for (const z of [-1.34, 0.84]) {
+          brace(group, alloy, [side * 0.43, -0.54, z + 0.19], [x, -1.88, z], 0.046);
+          box(group, "Float mounting plate", alloy, [0.27, 0.034, 0.22], x, -1.86, z);
+        }
+        brace(group, alloy, [side * 0.44, -0.53, -0.86], [x, -1.88, 0.84]);
+        brace(group, alloy, [side * 0.44, -0.55, 0.65], [x, -1.88, -1.34], 0.023);
+        const rudder = new Group();
+        rudder.position.set(x, -FLOAT_CLEARANCE - 0.03, 2.94);
+        const blade = new Group();
+        rudder.add(blade);
+        box(blade, "Water rudder", alloy, [0.055, 0.68, 0.41], 0, -0.31, 0.12);
+        rudder.userData.blade = blade;
+        group.add(rudder);
+        rudders.push(rudder);
+      }
+      for (const z of [-1.34, 0.84]) brace(group, alloy, [-FLOAT_HALF_SPAN, -1.82, z], [FLOAT_HALF_SPAN, -1.82, z], 0.053);
+      aircraft2.group.add(group);
+      aircraft2.floatGear = { group, rudders };
+    }
+    for (const part2 of aircraft2.wheelGear) part2.visible = !enabled;
+    if (aircraft2.floatGear) aircraft2.floatGear.group.visible = enabled;
+  }
+  function addLakeDock(scene2, groundHeight) {
+    const group = new Group();
+    group.name = "Southdell lake cabin and dock";
+    scene2.add(group);
+    const dock = lakeDock, level = southdellLakeLevel;
+    const wood = new MeshStandardMaterial({ color: 7823434, roughness: 0.91 });
+    const lightWood = new MeshStandardMaterial({ color: 11635813, roughness: 0.88 });
+    const darkWood = new MeshStandardMaterial({ color: 5587512, roughness: 0.91 });
+    const roof = new MeshStandardMaterial({ color: 4609872, roughness: 0.89 });
+    const window2 = new MeshStandardMaterial({ color: 12039323, emissive: 6374951, emissiveIntensity: 0.4, roughness: 0.4 });
+    const y = groundHeight(dock.cabinX, dock.cabinZ) + 0.22;
+    box(group, "Cabin foundation", darkWood, [8.6, 1.8, 7.6], dock.cabinX, y - 0.75, dock.cabinZ);
+    box(group, "Lakeside cabin", wood, [8, 4.2, 7], dock.cabinX, y + 2.1, dock.cabinZ);
+    for (let row = 1; row <= 7; row++) {
+      box(group, "Cabin log seam", darkWood, [0.11, 0.045, 7.06], dock.cabinX + 4, y + row * 0.52, dock.cabinZ);
+      for (const side of [-1, 1]) box(group, "Cabin log seam", darkWood, [8.06, 0.045, 0.11], dock.cabinX, y + row * 0.52, dock.cabinZ + side * 3.5);
+    }
+    for (const side of [-1, 1]) {
+      const panel = box(group, "Cabin roof", roof, [9.4, 0.24, 4.57], dock.cabinX, y + 5.04, dock.cabinZ + side * 1.96);
+      panel.rotation.x = side * 0.42;
+    }
+    box(group, "Cabin door", darkWood, [0.14, 2.55, 1.25], dock.cabinX + 4.06, y + 1.275, dock.cabinZ - 1.25);
+    box(group, "Cabin window surround", lightWood, [0.16, 1.45, 1.86], dock.cabinX + 4.07, y + 2.58, dock.cabinZ + 1.37);
+    box(group, "Cabin window", window2, [0.05, 1.21, 1.62], dock.cabinX + 4.17, y + 2.58, dock.cabinZ + 1.37);
+    box(group, "Cabin window mullion", darkWood, [0.07, 1.21, 0.08], dock.cabinX + 4.2, y + 2.58, dock.cabinZ + 1.37);
+    box(group, "Cabin chimney", darkWood, [0.9, 2.4, 0.9], dock.cabinX - 2.6, y + 5.3, dock.cabinZ);
+    const deckY = level + 1.15;
+    for (let x = dock.shoreX; x < dock.endX - 3; x += 1.15) {
+      box(group, "Dock plank", x % 3 < 1.4 ? wood : lightWood, [1.1, 0.22, 4.7], x, deckY, dock.z);
+    }
+    for (let z = -dock.length / 2 + 0.55; z < dock.length / 2; z += 1.1) {
+      box(group, "Dock head plank", z % 3 < 0.1 ? wood : lightWood, [5.6, 0.24, 1.05], dock.endX - 3, deckY, dock.z + z);
+    }
+    for (const x of [dock.shoreX + 7, dock.shoreX + 19, dock.shoreX + 31, dock.endX - 2]) {
+      for (const z of [dock.z - 2.3, dock.z + 2.3]) {
+        const bottom2 = groundHeight(x, z) - 0.3;
+        const height = Math.max(1, deckY + 0.8 - bottom2);
+        box(group, "Dock piling", darkWood, [0.56, height, 0.56], x, bottom2 + height / 2, z);
+      }
+    }
+    for (const z of [dock.z - 12.5, dock.z + 12.5]) {
+      const x = dock.endX - 1.1, bottom2 = groundHeight(x, z) - 0.3;
+      const height = deckY + 0.9 - bottom2;
+      box(group, "Dock head piling", darkWood, [0.65, height, 0.65], x, bottom2 + height / 2, z);
+    }
+    const rampStart = dock.shoreX - 26;
+    const rampTop = groundHeight(rampStart, dock.z) + 0.35;
+    const ramp = box(
+      group,
+      "Ramp to shore",
+      lightWood,
+      [Math.hypot(26, deckY - rampTop), 0.22, 4.35],
+      dock.shoreX - 13,
+      (rampTop + deckY) / 2,
+      dock.z
+    );
+    ramp.rotation.z = Math.atan2(deckY - rampTop, 26);
+    for (let x = dock.cabinX + 4.5; x < rampStart; x += 1.5) {
+      const z = MathUtils.lerp(dock.cabinZ - 1.25, dock.z, (x - dock.cabinX - 4.5) / (rampStart - dock.cabinX - 4.5));
+      box(group, "Cabin path stone", darkWood, [1.25, 0.19, 2.3], x, groundHeight(x, z) + 0.12, z);
+    }
+    const gold = new MeshBasicMaterial({ color: 16768913 });
+    const marker = part(group, "Gold dock diamond", new OctahedronGeometry(1.55), gold, dock.x, level + 4.7, dock.z);
+    const outline = new RingGeometry(dock.radius - 0.52, dock.radius, 4).rotateZ(Math.PI / 4).rotateX(-Math.PI / 2);
+    const berth = part(group, "Gold docking square", outline, gold, dock.x, level + 0.14, dock.z);
+    for (const target of [marker, berth]) target.castShadow = target.receiveShadow = false;
+    const sockBase = groundHeight(lakeScout.x, lakeScout.z);
+    const poleHeight = 7;
+    box(group, "Cabin windsock pole", darkWood, [0.18, poleHeight, 0.18], lakeScout.x, sockBase + poleHeight / 2, lakeScout.z);
+    const orange = new MeshStandardMaterial({ color: 16741916, side: DoubleSide });
+    const white = new MeshStandardMaterial({ color: 16774360, side: DoubleSide });
+    const downwind = new Vector3(lakeWind.x, -0.16, lakeWind.z).normalize();
+    const up = new Vector3(0, 1, 0);
+    const windsock = new Group();
+    windsock.name = "Cabin windsock";
+    windsock.position.set(lakeScout.x, sockBase + poleHeight - 0.25, lakeScout.z);
+    group.add(windsock);
+    for (let i = 0; i < 5; i++) {
+      const length = 0.72;
+      const inlet = 0.49 - i * 0.072, outlet = inlet - 0.072;
+      const center = downwind.clone().multiplyScalar((i + 0.5) * length);
+      const stripe = part(
+        windsock,
+        "Windsock stripe",
+        new CylinderGeometry(outlet, inlet, length, 16, 1, true),
+        i % 2 ? white : orange,
+        center.x,
+        center.y,
+        center.z
+      );
+      stripe.quaternion.setFromUnitVectors(up, downwind);
+    }
+    const hazards = new Group();
+    hazards.name = "Water landing visual hazards";
+    group.add(hazards);
+    const buoy = new MeshStandardMaterial({ color: 15233062, roughness: 0.54 });
+    const boat = new MeshStandardMaterial({ color: 7090994, roughness: 0.76 });
+    for (const hazard of lakeHazards) {
+      const { x, z, kind } = hazard;
+      if (kind === "buoy") {
+        part(hazards, "Lake approach buoy", new ConeGeometry(0.93, 1.5, 12), buoy, x, level + 0.45, z);
+      } else if (kind === "floating log") {
+        const log = part(hazards, "Floating log", new CylinderGeometry(0.38, 0.48, 8.4, 10), darkWood, x, level + 0.05, z);
+        log.rotation.z = Math.PI / 2;
+        log.rotation.y = 0.32;
+      } else {
+        const hull = part(hazards, "Moored skiff hull", new SphereGeometry(1, 20, 12), boat, x, level - 0.12, z);
+        hull.scale.set(1.6, 0.85, 4.3);
+        box(hazards, "Skiff gunwale", lightWood, [2.6, 0.15, 6.3], x, level + 0.38, z);
+        for (const offset of [-1.55, 1]) box(hazards, "Skiff seat", darkWood, [2.5, 0.16, 0.42], x, level + 0.54, z + offset);
+      }
+    }
+    marker.visible = berth.visible = hazards.visible = false;
+    return { marker, berth, hazards, x: dock.cabinX, z: dock.cabinZ, w: 9, d: 8, top: y + 7.1 };
+  }
+
+  // jet-flight.js
+  var DEG = Math.PI / 180;
+  var clamp3 = (value, min, max) => Math.max(min, Math.min(max, value));
+  var KNOTS = 1.94384449;
+  var JET_CESSNA_SPEED_FACTOR = 2;
+  var JET = Object.freeze({
+    area: 17.3,
+    span: 8.1,
+    chord: 2.3,
+    mass: 5600,
+    rotationKias: 161,
+    inertia: Object.freeze({ x: 8300, y: 28500, z: 32800 }),
+    elevatorLimit: 19 * DEG,
+    aileronLimit: 20 * DEG,
+    rudderLimit: 23 * DEG,
+    flapLimit: 220,
+    gearLimit: 240,
+    gearRetractDelay: 10,
+    afterburnerDetent: 0.88,
+    onSpeedAoA: 15.8,
+    clMax: 1.03,
+    clAlpha: 4.25,
+    alphaZero: -1.5 * DEG,
+    flapLift: 0.234,
+    flapShift: 0.021
+  });
+  var jetAoA = (alpha) => 8.7 + alpha / DEG;
+  function jetThrust(throttle, mach, sigma) {
+    const militaryPower = clamp3(throttle / JET.afterburnerDetent, 0, 1);
+    const reheat = clamp3((throttle - JET.afterburnerDetent) / (1 - JET.afterburnerDetent), 0, 1);
+    const available = 36e3 * (0.012 + 0.988 * militaryPower) + 22e3 * reheat;
+    return available * Math.pow(sigma, 0.68) * (1 + 0.24 * Math.min(mach, 1.5)) / (1 + 0.5 * Math.max(0, mach - 1.1));
+  }
+  function evaluateJet({ u, v, w, p, q, r, elevator, aileron, rudder, flaps, throttle, altitude, height, mass, gear, time = 0 }) {
+    const { rho, sigma } = atmosphere(altitude);
+    const speed = Math.hypot(u, v, w), alpha = speed > 1e-3 ? Math.atan2(w, u) : 0;
+    const beta = speed > 1e-3 ? Math.asin(clamp3(v / speed, -1, 1)) : 0;
+    const temperature = 288.15 - 65e-4 * clamp3(altitude, -500, 11e3);
+    const mach = speed / Math.sqrt(1.4 * 287.05 * temperature);
+    const curve = liftCurve(alpha, flaps, JET);
+    const { flap, separation } = curve, gearDown = 1 - gear, qbar = 0.5 * rho * speed * speed;
+    const aspectRatio = JET.span ** 2 / JET.area, phi = groundEffect(height, JET.span);
+    const induced = curve.cl ** 2 / (Math.PI * aspectRatio * 0.78) * phi;
+    const waveDrag = 0.022 * Math.exp(-(((mach - 1.08) / 0.2) ** 2)) + 0.016 * clamp3((mach - 0.86) / 0.72, 0, 1);
+    const cd = 0.018 + induced + 0.09 * flap ** 1.5 + 0.027 * gearDown + waveDrag + 0.45 * beta ** 2 + separation * (0.19 + 1.4 * Math.sin(alpha) ** 2) + Math.max(0, -Math.cos(alpha)) ** 2;
+    const scale = qbar * JET.area, lift = scale * curve.cl, drag = scale * cd;
+    const velocity = Math.max(10, speed), phat = p * JET.span / (2 * velocity);
+    const qhat = q * JET.chord / (2 * velocity), rhat = r * JET.span / (2 * velocity);
+    const controlFactor = clamp3(Math.sqrt(16500 / Math.max(16500, qbar)), 0.28, 1);
+    const rollAuthority = (1 - 0.7 * separation) * controlFactor, tailAuthority = 1 - 0.42 * separation;
+    const wingRock = separation * 0.036 * Math.sin(time * 8.5) * Math.min(1, Math.abs(alpha) / 0.2);
+    const cl = -0.07 * beta - 0.62 * phat + 0.12 * rhat + 0.26 * aileron * rollAuthority + 0.022 * rudder + wingRock;
+    const pitchBias = 0.038 * (1 + flap);
+    const levelCL = Math.min(mass * C150.gravity / Math.max(scale, 1), 0.8 * curve.clMax);
+    const levelAlpha = JET.alphaZero - JET.flapShift * flap + levelCL / JET.clAlpha;
+    const speedTrim = 0.7 * (1 - separation) * (0.82 * Math.sin(levelAlpha) - pitchBias);
+    const cm = pitchBias - 0.82 * Math.sin(alpha) - 15 * qhat - 0.13 * separation * Math.sign(alpha) + speedTrim + 1.22 * elevator * tailAuthority * controlFactor;
+    const cn = 0.13 * beta - 0.29 * rhat - 0.03 * phat - 9e-3 * aileron + 0.11 * rudder * tailAuthority;
+    const cy = -0.56 * beta - 0.2 * rudder * tailAuthority;
+    const thrust = jetThrust(throttle, mach, sigma), inverseSpeed = speed > 1e-3 ? 1 / speed : 0;
+    return {
+      fx: -drag * u * inverseSpeed + lift * Math.sin(alpha) + thrust,
+      fy: -drag * v * inverseSpeed + scale * cy,
+      fz: -drag * w * inverseSpeed - lift * Math.cos(alpha),
+      l: scale * JET.span * cl,
+      m: scale * JET.chord * cm,
+      n: scale * JET.span * cn,
+      alpha,
+      beta,
+      speed,
+      rho,
+      sigma,
+      mach,
+      qbar,
+      lift,
+      drag,
+      CL: curve.cl,
+      CD: cd,
+      Cm: cm,
+      separation,
+      rollAuthority,
+      groundEffect: phi,
+      inducedDragCoefficient: induced,
+      stallMargin: curve.stallMargin,
+      criticalAlpha: curve.criticalAlpha,
+      stallSpeed: Math.sqrt(2 * mass * 9.80665 / (rho * JET.area * curve.clMax)),
+      prop: { thrust },
+      aoaUnits: jetAoA(alpha),
+      loadFactor: lift / (mass * 9.80665)
+    };
+  }
+
   // aircraft-proportions.js
   var tailShift = 0.43;
   var FIN_HEIGHT_SCALE = 0.91;
@@ -31225,8 +31768,8 @@ void main() {
     const sourceHinge = rudder.position.clone(), sourceAxis = aircraft2.rudderAxis.clone();
     const wingRoots = /* @__PURE__ */ new Set([...flaps, ...ailerons]), tailRoots = /* @__PURE__ */ new Set([...elevators, group.getObjectByName("Horizontal stabilizer")]), records = [];
     group.updateMatrixWorld(true);
-    function contains(roots, part) {
-      for (let p = part; p && p !== group; p = p.parent) if (roots.has(p)) return true;
+    function contains(roots, part2) {
+      for (let p = part2; p && p !== group; p = p.parent) if (roots.has(p)) return true;
       return false;
     }
     function around(center, target, scale) {
@@ -31246,43 +31789,43 @@ void main() {
         return v.addScaledVector(oldDirection, -along).applyQuaternion(rotation).addScaledVector(newDirection, along * ratio).add(newMiddle).toArray();
       };
     }
-    group.traverse((part) => {
-      if (part === group) return;
-      const center = new Vector3().setFromMatrixPosition(part.matrixWorld).toArray();
+    group.traverse((part2) => {
+      if (part2 === group) return;
+      const center = new Vector3().setFromMatrixPosition(part2.matrixWorld).toArray();
       let map = bodyPoint;
-      if (contains(/* @__PURE__ */ new Set([propeller2]), part)) {
+      if (contains(/* @__PURE__ */ new Set([propeller2]), part2)) {
         const z = CESSNA_PROPELLER_Z, scale = CESSNA_PROPELLER_SCALE;
         map = around([0, 0.02, z], [0, NOSE_CENTER_HEIGHT, z], [scale, scale, scale]);
-      } else if (part.userData.rodEnds) map = rodMapper(part.userData.rodEnds, part.userData.wingStrut);
-      else if (contains(wingRoots, part) || ["Tapered high wing", "Left red wingtip", "Right red wingtip", "Wingtip light"].includes(part.name)) map = wingPoint;
-      else if (contains(tailRoots, part)) map = stabilizerPoint;
-      else if (contains(/* @__PURE__ */ new Set([rudder]), part) || ["Swept vertical tail", "Red vertical tail tip"].includes(part.name)) map = finPoint;
-      else if (wheels.includes(part) || part.name === "Wheel hub") map = around(center, [center[0], center[2] < 0 ? -1.85 : -1.8, center[2] < 0 ? -2.87 : -1.03], [0.6, 0.53, 0.53]);
-      else if (/wheel fairing/i.test(part.name)) map = around(center, [center[0], center[2] < 0 ? -1.76 : -1.69, center[2] < 0 ? -2.87 : -1.03], [0.6, 0.6, 0.6]);
-      else if (part.name === "Metal panel seams") map = (p) => Math.abs(p[0]) > 0.75 && p[1] > 1.25 ? wingPoint(p) : p[2] > 3.6 && p[1] > 0.3 ? finPoint(p) : bodyPoint(p);
-      records.push({ part, map, oldMatrix: part.matrixWorld.clone(), center });
+      } else if (part2.userData.rodEnds) map = rodMapper(part2.userData.rodEnds, part2.userData.wingStrut);
+      else if (contains(wingRoots, part2) || ["Tapered high wing", "Left red wingtip", "Right red wingtip", "Wingtip light"].includes(part2.name)) map = wingPoint;
+      else if (contains(tailRoots, part2)) map = stabilizerPoint;
+      else if (contains(/* @__PURE__ */ new Set([rudder]), part2) || ["Swept vertical tail", "Red vertical tail tip"].includes(part2.name)) map = finPoint;
+      else if (wheels.includes(part2) || part2.name === "Wheel hub") map = around(center, [center[0], center[2] < 0 ? -1.85 : -1.8, center[2] < 0 ? -2.87 : -1.03], [0.6, 0.53, 0.53]);
+      else if (/wheel fairing/i.test(part2.name)) map = around(center, [center[0], center[2] < 0 ? -1.76 : -1.69, center[2] < 0 ? -2.87 : -1.03], [0.6, 0.6, 0.6]);
+      else if (part2.name === "Metal panel seams") map = (p) => Math.abs(p[0]) > 0.75 && p[1] > 1.25 ? wingPoint(p) : p[2] > 3.6 && p[1] > 0.3 ? finPoint(p) : bodyPoint(p);
+      records.push({ part: part2, map, oldMatrix: part2.matrixWorld.clone(), center });
     });
     const fuselage = group.getObjectByName("Tapered fuselage");
     fuselage.geometry.setAttribute("originalCabinPosition", fuselage.geometry.attributes.position.clone());
-    for (const { part, map, center } of records) {
+    for (const { part: part2, map, center } of records) {
       const target = new Vector3(...map(center));
-      part.parent.worldToLocal(target);
-      part.position.copy(target);
-      part.updateMatrixWorld(true);
+      part2.parent.worldToLocal(target);
+      part2.position.copy(target);
+      part2.updateMatrixWorld(true);
     }
-    for (const { part, map, oldMatrix } of records) {
-      if (!part.geometry) continue;
-      const positions = part.geometry.attributes.position, inverse = part.matrixWorld.clone().invert(), point = new Vector3();
+    for (const { part: part2, map, oldMatrix } of records) {
+      if (!part2.geometry) continue;
+      const positions = part2.geometry.attributes.position, inverse = part2.matrixWorld.clone().invert(), point = new Vector3();
       for (let i = 0; i < positions.count; i++) {
         point.fromBufferAttribute(positions, i).applyMatrix4(oldMatrix);
         point.set(...map(point.toArray())).applyMatrix4(inverse);
         positions.setXYZ(i, point.x, point.y, point.z);
       }
       positions.needsUpdate = true;
-      if (part.isMesh) part.geometry.computeVertexNormals();
-      if (part.geometry.userData.windshieldGrid) {
-        const { rows, columns } = part.geometry.userData.windshieldGrid, stride = columns + 1;
-        const normals = part.geometry.attributes.normal;
+      if (part2.isMesh) part2.geometry.computeVertexNormals();
+      if (part2.geometry.userData.windshieldGrid) {
+        const { rows, columns } = part2.geometry.userData.windshieldGrid, stride = columns + 1;
+        const normals = part2.geometry.attributes.normal;
         const across = new Vector3(), up = new Vector3(), sample = new Vector3();
         for (let row = 0; row <= rows; row++) for (let col = 0; col <= columns; col++) {
           across.fromBufferAttribute(positions, row * stride + Math.min(columns, col + 3)).sub(sample.fromBufferAttribute(positions, row * stride + Math.max(0, col - 3)));
@@ -31291,20 +31834,20 @@ void main() {
           normals.setXYZ(row * stride + col, up.x, up.y, up.z);
         }
       }
-      if (part.userData.windowBezel) {
+      if (part2.userData.windowBezel) {
         let join = function(a, b) {
           average.fromBufferAttribute(normals, a).add(neighbor.fromBufferAttribute(normals, b)).normalize();
           normals.setXYZ(a, average.x, average.y, average.z);
           normals.setXYZ(b, average.x, average.y, average.z);
         };
-        const { tubularSegments, radialSegments } = part.geometry.parameters;
-        const normals = part.geometry.attributes.normal, stride = radialSegments + 1;
+        const { tubularSegments, radialSegments } = part2.geometry.parameters;
+        const normals = part2.geometry.attributes.normal, stride = radialSegments + 1;
         const average = new Vector3(), neighbor = new Vector3();
         for (let row = 0; row <= tubularSegments; row++) join(row * stride, row * stride + radialSegments);
         for (let col = 0; col <= radialSegments; col++) join(col, tubularSegments * stride + col);
       }
-      part.geometry.computeBoundingBox();
-      part.geometry.computeBoundingSphere();
+      part2.geometry.computeBoundingBox();
+      part2.geometry.computeBoundingSphere();
     }
     function smoothRoofEdges(geometry) {
       const normals = geometry.attributes.normal, normal = new Vector3(), side = new Vector3();
@@ -31317,10 +31860,10 @@ void main() {
     smoothRoofEdges(fuselage.geometry);
     group.updateMatrixWorld(true);
     const hullPositions = fuselage.geometry.attributes.position, hullNormals = fuselage.geometry.attributes.normal;
-    group.traverse((part) => {
-      if (part.name !== "Red painted hood") return;
-      const positions = part.geometry.attributes.position;
-      const inverse = part.matrixWorld.clone().invert(), point = new Vector3(), normal = new Vector3();
+    group.traverse((part2) => {
+      if (part2.name !== "Red painted hood") return;
+      const positions = part2.geometry.attributes.position;
+      const inverse = part2.matrixWorld.clone().invert(), point = new Vector3(), normal = new Vector3();
       for (let i = 0; i < positions.count; i++) {
         point.fromBufferAttribute(hullPositions, i).applyMatrix4(fuselage.matrixWorld);
         normal.fromBufferAttribute(hullNormals, i).transformDirection(fuselage.matrixWorld);
@@ -31329,10 +31872,10 @@ void main() {
         positions.setXYZ(i, point.x, point.y, point.z);
       }
       positions.needsUpdate = true;
-      part.geometry.computeVertexNormals();
-      smoothRoofEdges(part.geometry);
-      part.geometry.computeBoundingBox();
-      part.geometry.computeBoundingSphere();
+      part2.geometry.computeVertexNormals();
+      smoothRoofEdges(part2.geometry);
+      part2.geometry.computeBoundingBox();
+      part2.geometry.computeBoundingSphere();
     });
     const hingeA = new Vector3(...finPoint(sourceHinge.toArray())), hingeB = new Vector3(...finPoint(sourceHinge.clone().add(sourceAxis).toArray()));
     aircraft2.rudderAxis.copy(hingeB.sub(hingeA).normalize());
@@ -31581,7 +32124,7 @@ float windshieldSillZ(vec3 p){
   }
 
   // scenery-thumbnails.js
-  var SCENERY_THUMBNAILS = { "original": "assets/scenery/simple-overcast.svg", "valley": "assets/scenery/simple-valley.svg", "sunrise": "assets/scenery/simple-sunrise.svg", "rose-dawn": "assets/scenery/simple-dawn.svg", "spring": "assets/scenery/simple-alpine.svg", "sunset": "assets/scenery/simple-sunset.svg", "night": "assets/scenery/simple-night.svg" };
+  var SCENERY_THUMBNAILS = { "original": "assets/scenery/simple-overcast.svg", "valley": "assets/scenery/simple-valley.svg", "valley-plus": "assets/scenery/valley-plus.png", "sunrise": "assets/scenery/simple-sunrise.svg", "rose-dawn": "assets/scenery/simple-dawn.svg", "spring": "assets/scenery/simple-alpine.svg", "sunset": "assets/scenery/simple-sunset.svg", "night": "assets/scenery/simple-night.svg" };
 
   // flight.js
   var AIRPORT = { x: -300, z: 950, elevation: 20, length: 1100, width: 56, name: "Cloudrest Airfield", id: "cloudrest" };
@@ -31595,7 +32138,7 @@ float windshieldSillZ(vec3 p){
   var GROUND_CLEARANCE = 2.3;
   var GRASS_TAXI_SPEED = 5 / 1.94384449;
   var clamp4 = (n, a, b) => Math.max(a, Math.min(b, n));
-  var lerp2 = (from, to, amount) => from + (to - from) * amount;
+  var lerp3 = (from, to, amount) => from + (to - from) * amount;
   var smooth = (a, b, t) => a + (b - a) * (1 - Math.exp(-t));
   var wrap2 = (a) => ((a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
   var riverX = (z) => 600 + Math.sin(z * 63e-5) * 300 + Math.sin(z * 14e-4) * 90;
@@ -31625,7 +32168,8 @@ float windshieldSillZ(vec3 p){
     const stripEdge = Math.max((Math.abs(x - SOUTH_STRIP.x) - 165) / 165, (Math.abs(z - SOUTH_STRIP.z) - SOUTH_STRIP.length / 2 - 165) / 185);
     const villageEdge = Math.max((Math.abs(x - SOUTH_SETTLEMENT.x) - 225) / 200, (Math.abs(z - SOUTH_SETTLEMENT.z) - 220) / 180);
     const blend = clamp4(Math.min(stripEdge, villageEdge), 0, 1);
-    return SOUTH_STRIP.elevation + (southValley - SOUTH_STRIP.elevation) * blend;
+    const southHeight = SOUTH_STRIP.elevation + (southValley - SOUTH_STRIP.elevation) * blend;
+    return shapeSouthdellWaterTerrain(x, z, southHeight);
   }
   var runwayAt = (x, z, margin = 0) => LANDING_SITES.find((a) => Math.abs(x - a.x) <= a.width / 2 - margin && Math.abs(z - a.z) <= a.length / 2 - margin);
   var onRunway = (x, z, margin = 0) => Boolean(runwayAt(x, z, margin));
@@ -31669,6 +32213,7 @@ float windshieldSillZ(vec3 p){
       this.airframe = airframe;
       this.setJetHandling(1);
       this.wind = { ...wind2 };
+      this.floatplane = false;
       this.state = {};
       this.reset();
     }
@@ -31680,7 +32225,7 @@ float windshieldSillZ(vec3 p){
     }
     setJetHandling(amount) {
       if (!Number.isFinite(amount)) throw new RangeError("Jet handling mix must be finite");
-      const mix = clamp4(amount, 0, 1), blend = (from, to) => lerp2(from, to, mix);
+      const mix = clamp4(amount, 0, 1), blend = (from, to) => lerp3(from, to, mix);
       this._jetHandling = mix;
       this._jetDynamics = {
         mass: blend(this.cessnaMass, JET.mass),
@@ -31704,30 +32249,23 @@ float windshieldSillZ(vec3 p){
       this.state.gearPosition = clamp4(position, 0, 1);
     }
     reset() {
-      Object.assign(this.state, {
+      Object.assign(this.state, { mode: "ready", airTime: 0, time: 0, distance: 0, maxRange: 0, explored: false, checkpoints: 0, landings: 0 });
+      return this.placeAtRunway(AIRPORT, 90);
+    }
+    placeAtRunway(airport, inset2 = 25) {
+      const x = airport.x, z = airport.z + airport.length / 2 - inset2;
+      return this.setState({
         gearPosition: 0,
-        mode: "ready",
         phase: "takeoff",
-        x: AIRPORT.x,
-        y: AIRPORT.elevation + GROUND_CLEARANCE,
-        z: AIRPORT.z + AIRPORT.length / 2 - 90,
+        x,
+        y: terrainHeight(x, z) + GROUND_CLEARANCE,
+        z,
         heading: 0,
         pitch: 0,
         bank: 0,
-        pitchRate: 0,
-        rollRate: 0,
-        yawRate: 0,
-        p: 0,
-        q: 0,
-        r: 0,
         pitchTravel: 0,
         rollTravel: 0,
         speed: 0,
-        groundSpeed: 0,
-        verticalSpeed: 0,
-        vx: 0,
-        vy: 0,
-        vz: 0,
         throttle: 0,
         engineRPM: 800,
         elevatorTrim: 0,
@@ -31741,13 +32279,8 @@ float windshieldSillZ(vec3 p){
         stallSpeed: 23,
         onGround: true,
         wasAirborne: false,
-        airTime: 0,
         airborneTime: 0,
-        time: 0,
-        distance: 0,
-        maxRange: 0,
-        explored: false,
-        checkpoints: 0,
+        waterSteer: 0,
         landingSpeed: 0,
         landingSink: 0,
         reason: "",
@@ -31757,13 +32290,8 @@ float windshieldSillZ(vec3 p){
         flaps: 0,
         landingAirport: null,
         touchdown: null,
-        landings: 0
+        waterImpact: null
       });
-      this._orientation = [0, 0, 0, 1];
-      this._velocity = [0, 0, 0];
-      this._rates = [0, 0, 0];
-      this._publish();
-      return this.state;
     }
     setThrustMultiplier(multiplier = 1) {
       if (!Number.isFinite(multiplier) || multiplier <= 0) throw new RangeError("Thrust multiplier must be positive");
@@ -31855,7 +32383,7 @@ float windshieldSillZ(vec3 p){
         mass: this.cessnaMass
       });
       const cessnaStallSpeed = cessna.stallSpeed * JET_CESSNA_SPEED_FACTOR;
-      const blend = (from, to) => lerp2(from, to, mix), inertia = this._jetDynamics.inertia;
+      const blend = (from, to) => lerp3(from, to, mix), inertia = this._jetDynamics.inertia;
       const force = (from, to) => blend(from / this.cessnaMass, to / JET.mass) * this.mass;
       const moment = (axis, from, to) => blend(from / C150.inertia[axis], to / JET.inertia[axis]) * inertia[axis];
       return {
@@ -31921,6 +32449,70 @@ float windshieldSillZ(vec3 p){
       const count = Math.max(1, Math.ceil(dt / (1 / 120))), step = dt / count;
       for (let i = 0; i < count && s.mode === "playing"; i++) this._step(step, input);
     }
+    _stepWaterTaxi(dt, steer) {
+      const s = this.state;
+      const speed = Math.hypot(this._velocity[0], this._velocity[2]);
+      const planing = s.phase === "water-rollout";
+      const target = Math.min(FLOAT_TAXI_SPEED, Math.max(0, s.throttle - 0.035) * 22);
+      const nextSpeed = planing ? Math.max(target, speed - (0.64 + 0.036 * speed) * dt) : smooth(speed, target, dt * 1.25);
+      const movingSpeed = nextSpeed < 0.025 && target === 0 ? 0 : nextSpeed;
+      const turn = steer * 0.38 * Math.min(movingSpeed / 2, 1) / (1 + (movingSpeed / 10) ** 2);
+      s.heading = wrap2(s.heading + turn * dt);
+      s.pitch = smooth(s.pitch, planing ? 0.045 : Math.PI / 180, dt * 2.4);
+      s.airborneTime = 0;
+      s.waterSteer = steer;
+      this._orientation = attitudeQuaternion(s.pitch, s.heading, 0);
+      this._rates = [0, 0, turn];
+      this._velocity = [Math.sin(s.heading) * movingSpeed, 0, -Math.cos(s.heading) * movingSpeed];
+      s.x += this._velocity[0] * dt;
+      s.z += this._velocity[2] * dt;
+      s.y = southdellLakeLevel + FLOAT_CLEARANCE;
+      if (movingSpeed <= FLOAT_TAXI_SPEED) s.phase = "water-taxi";
+      if (!floatWaterAt(s.x, s.z, terrainHeight(s.x, s.z))) {
+        this.crash("You reached the shore. Stay in the water and approach the dock from the lake.", "water");
+      } else {
+        const obstruction = lakeObstructionAt(s.x, s.z);
+        if (obstruction) this.crash("You hit the " + obstruction + ". Leave the floats clear of the dock and hazards.", "water");
+      }
+    }
+    _touchDownOnWater(floor, onLake) {
+      const s = this.state;
+      if (onLake) s.waterImpact = { x: s.x, z: s.z, heading: s.heading, sink: Math.abs(s.vy), speed: s.groundSpeed };
+      const obstruction = lakeObstructionAt(s.x, s.z);
+      const track = Math.atan2(s.vx, -s.vz);
+      if (!onLake) this.crash("The floats touched land. Use the clear water on Southdell Lake.", "water");
+      else if (obstruction) this.crash("You touched down on the " + obstruction + ". Use the clear lane between the buoys.", "water");
+      else if (s.indicatedAirspeed > 38) this.crash("Too fast for water contact. Slow down on final.", "water");
+      else if (Math.abs(s.bank) > 0.24 || s.pitch < -0.055 || s.pitch > 0.23 || Math.abs(wrap2(track - s.heading)) > 0.35) {
+        this.crash("A float dug in. Flare gently, keep your wings level, and align with your track.", "water");
+      } else if (s.vy < -3.9) this.crash("You hit the water too hard. Use a shallower descent and flare.", "water");
+      else {
+        s.landings++;
+        s.landingAirport = "southdell-lake";
+        s.landingSpeed = s.speed;
+        s.landingSink = Math.abs(s.vy);
+        s.touchdown = {
+          x: s.x,
+          z: s.z,
+          heading: s.heading,
+          track,
+          sink: s.landingSink,
+          pitch: s.pitch,
+          bank: s.bank,
+          airspeed: s.indicatedAirspeed
+        };
+        s.onGround = true;
+        s.airborneTime = 0;
+        s.y = floor;
+        s.phase = "water-rollout";
+        s.throttle = 0;
+        const speed = Math.hypot(s.vx, s.vz) / this.speedMultiplier;
+        this._velocity = [Math.sin(s.heading) * speed, 0, -Math.cos(s.heading) * speed];
+        this._rates = [0, 0, 0];
+        this._orientation = attitudeQuaternion(clamp4(s.pitch, 0, 0.13), s.heading, 0);
+        s.stalled = false;
+      }
+    }
     _step(dt, input) {
       const s = this.state, pull = clamp4(input.pitch || 0, -1, 1), steer = clamp4(input.steer || 0, -1, 1), rudder = clamp4(input.rudder || 0, -1, 1), brake = !!input.brake;
       const jet = this.airframe === "jet", airframe = jet ? this._jetDynamics : C150;
@@ -31934,14 +32526,16 @@ float windshieldSillZ(vec3 p){
       const speed = s.speed / (s.onGround ? 1 : this.speedMultiplier);
       const propRPM = engineRPMTarget(s.throttle, speed / (jet ? JET_CESSNA_SPEED_FACTOR : 1));
       const jetRPM = 800 + 1950 * Math.min(1, s.throttle / JET.afterburnerDetent);
-      const commandedRPM = jet ? lerp2(propRPM, jetRPM, this.jetHandling) : propRPM;
+      const commandedRPM = jet ? lerp3(propRPM, jetRPM, this.jetHandling) : propRPM;
       s.engineRPM = smooth(s.engineRPM, commandedRPM, dt * 2);
       const oldX = s.x, oldZ = s.z;
-      if (s.onGround) {
+      if (s.onGround && this.floatplane) {
+        this._stepWaterTaxi(dt, clamp4(steer + rudder, -1, 1));
+      } else if (s.onGround) {
         s.airborneTime = 0;
         const oldPitch = s.pitch, groundSpeed = Math.hypot(this._velocity[0], this._velocity[2]);
         const rotationReady = jet ? s.indicatedAirspeed * KNOTS >= s.rotationKias : groundSpeed >= 24;
-        const rotationPitch = rotationReady && !brake ? Math.max(0, pull) * (jet ? lerp2(0.22, 0.24, this.jetHandling) : 0.22) : 0;
+        const rotationPitch = rotationReady && !brake ? Math.max(0, pull) * (jet ? lerp3(0.22, 0.24, this.jetHandling) : 0.22) : 0;
         const rolloutPitch = jet && s.phase === "rollout" ? clamp4(s.pitch * Math.min(1, groundSpeed / 45) + pull * 0.08, 0, 0.18) : 0;
         s.pitch = smooth(s.pitch, s.phase === "rollout" && jet ? rolloutPitch : rotationPitch, dt * (jet && s.phase === "rollout" ? 1 : 2.5));
         const steerAngle = clamp4(steer + rudder, -1, 1) * Math.PI / 6;
@@ -31952,7 +32546,7 @@ float windshieldSillZ(vec3 p){
         const aero = this._evaluate(), force = rotateVector(this._orientation, [aero.fy, -aero.fz, -aero.fx]);
         const normal = Math.max(0, this.mass * C150.gravity - force[1]), surface = airportSurfaceAt(s.x, s.z);
         const groundResistance = surface?.surface === "dirt" ? 0.032 : surface ? 0.025 : 0.04;
-        const rolling = Math.max(this.mass * C150.gravity * 6e-3, normal * groundResistance), braking = brake ? normal * (jet ? lerp2(0.55, 0.85, this.jetHandling) : 0.55) : 0;
+        const rolling = Math.max(this.mass * C150.gravity * 6e-3, normal * groundResistance), braking = brake ? normal * (jet ? lerp3(0.55, 0.85, this.jetHandling) : 0.55) : 0;
         const along = force[0] * Math.sin(s.heading) - force[2] * Math.cos(s.heading);
         let speed2 = Math.max(0, groundSpeed + (along - rolling - braking) / this.mass * dt);
         if (!surface && groundSpeed <= 9) speed2 = Math.min(speed2, GRASS_TAXI_SPEED);
@@ -31987,12 +32581,17 @@ float windshieldSillZ(vec3 p){
         s.x += this._velocity[0] * dt * this.speedMultiplier;
         s.y += this._velocity[1] * dt * this.speedMultiplier;
         s.z += this._velocity[2] * dt * this.speedMultiplier;
-        const floor = terrainHeight(s.x, s.z) + GROUND_CLEARANCE;
-        if (s.y <= floor) {
+        const ground = terrainHeight(s.x, s.z);
+        const onLake = this.floatplane && floatWaterAt(s.x, s.z, ground);
+        const floor = (onLake ? southdellLakeLevel : ground) + (this.floatplane ? FLOAT_CLEARANCE : GROUND_CLEARANCE);
+        if (s.y <= floor && this.floatplane) {
+          this._publish();
+          this._touchDownOnWater(floor, onLake);
+        } else if (s.y <= floor) {
           this._publish();
           const groundTrack = Math.atan2(s.vx, -s.vz), up = rotateVector(this._orientation, [0, 1, 0]);
           const linedUp = Math.abs(Math.sin(s.heading)) < Math.sin(0.38) && Math.abs(Math.sin(groundTrack)) < Math.sin(0.4);
-          const landingLimit = lerp2(37 * Math.sqrt(aero.sigma) * KNOTS * JET_CESSNA_SPEED_FACTOR, 195, this.jetHandling);
+          const landingLimit = lerp3(37 * Math.sqrt(aero.sigma) * KNOTS * JET_CESSNA_SPEED_FACTOR, 195, this.jetHandling);
           const tooFast = jet ? s.indicatedAirspeed * KNOTS > landingLimit : s.speed >= 37 * this.speedMultiplier;
           const gearDown = !jet || s.gearPosition < 0.1;
           const runway = runwayAt(s.x, s.z, 2), aligned = linedUp && Math.abs(s.beta) < 0.3;
@@ -32462,18 +33061,18 @@ uniform vec4 controlRibLayout;
   function applyPaintFinish(group, fuselage, hullMaterial) {
     const records = [], materials = /* @__PURE__ */ new Set(), textures = /* @__PURE__ */ new Map();
     group.updateMatrixWorld(true);
-    group.traverse((part) => {
-      if (part.isMesh && [12392485, 13573673].includes(part.material.color?.getHex())) {
-        records.push(part);
-        materials.add(part.material);
+    group.traverse((part2) => {
+      if (part2.isMesh && [12392485, 13573673].includes(part2.material.color?.getHex())) {
+        records.push(part2);
+        materials.add(part2.material);
       }
     });
-    for (const part of records) {
-      if (part.name === "Red painted hood" || part.userData.fittedPaintUV || part.material.userData.solidPaint) continue;
-      const geometry = part.geometry, positions = geometry.attributes.position, normals = geometry.attributes.normal, uv = [], strip = !geometry.attributes.uv;
-      const normalMatrix = new Matrix3().getNormalMatrix(part.matrixWorld);
+    for (const part2 of records) {
+      if (part2.name === "Red painted hood" || part2.userData.fittedPaintUV || part2.material.userData.solidPaint) continue;
+      const geometry = part2.geometry, positions = geometry.attributes.position, normals = geometry.attributes.normal, uv = [], strip = !geometry.attributes.uv;
+      const normalMatrix = new Matrix3().getNormalMatrix(part2.matrixWorld);
       for (let i = 0; i < positions.count; i++) {
-        const point = new Vector3().fromBufferAttribute(positions, i).applyMatrix4(part.matrixWorld);
+        const point = new Vector3().fromBufferAttribute(positions, i).applyMatrix4(part2.matrixWorld);
         if (strip) {
           const side = Math.sign(point.x) || 1, hit = new Raycaster(new Vector3(side * 3, point.y, point.z), new Vector3(-side, 0, 0)).intersectObject(fuselage, false)[0];
           if (hit?.uv) {
@@ -32542,12 +33141,70 @@ uniform vec4 controlRibLayout;
     }
   }
 
+  // valley-plus.js
+  function noise(x, z) {
+    const ix = Math.floor(x), iz = Math.floor(z);
+    const u = x - ix, v = z - iz;
+    const sx = u * u * (3 - 2 * u), sz = v * v * (3 - 2 * v);
+    const hash = (a, b) => {
+      const n = Math.imul(a, 73244475) ^ Math.imul(b, 295559667);
+      return ((Math.imul(n ^ n >>> 16, 668265261) ^ n) >>> 0) / 4294967296;
+    };
+    const lerp4 = MathUtils.lerp;
+    return lerp4(
+      lerp4(hash(ix, iz), hash(ix + 1, iz), sx),
+      lerp4(hash(ix, iz + 1), hash(ix + 1, iz + 1), sx),
+      sz
+    );
+  }
+  function groveCover(x, z, height) {
+    const mass = noise(x / 860 + 11, z / 1100 - 17);
+    const edge = noise(x / 290 - 5, z / 310 + 31);
+    const treeLine = 1 - MathUtils.smoothstep(height, 1070, 1460);
+    return MathUtils.smoothstep(mass * 0.72 + edge * 0.28, 0.47, 0.72) * treeLine;
+  }
+  function colorValleyPlusTerrain(geometry, colors, preset) {
+    const positions = geometry.getAttribute("position");
+    const normals = geometry.getAttribute("normal");
+    const grass = new Color(preset.low);
+    const dry = new Color(preset.field);
+    const woodland = new Color(6451021);
+    const slate = new Color(preset.rock);
+    const gravel = new Color(10656395);
+    const snow = new Color(preset.snow);
+    const result = new Color(), rock = new Color();
+    const smoothstep3 = MathUtils.smoothstep;
+    for (let i = 0; i < positions.count; i += 3) {
+      const x = (positions.getX(i) + positions.getX(i + 1) + positions.getX(i + 2)) / 3;
+      const y = (positions.getY(i) + positions.getY(i + 1) + positions.getY(i + 2)) / 3;
+      const z = (positions.getZ(i) + positions.getZ(i + 1) + positions.getZ(i + 2)) / 3;
+      const broad = noise(x / 1330, z / 1520);
+      const detail = noise(x / 285 + 28, z / 340 + 19);
+      const meadow = smoothstep3(0.76 * broad + 0.24 * detail, 0.27, 0.73);
+      const cover = groveCover(x, z, y);
+      result.copy(grass).lerp(dry, meadow * 0.88).lerp(woodland, cover * 0.5);
+      const steepness = 1 - Math.max(0, normals.getY(i));
+      const outcrop = smoothstep3(steepness + detail * 0.082, 0.098, 0.24) * smoothstep3(y + (broad - 0.4) * 380, 250, 690);
+      const alpineRock = smoothstep3(y + (detail - 0.4) * 320, 800, 1430);
+      rock.copy(slate).lerp(gravel, detail * 0.52);
+      result.lerp(rock, Math.max(outcrop, alpineRock));
+      const snowCover = smoothstep3(
+        y + (broad - 0.5) * 350 + (detail - 0.5) * 145,
+        preset.snowLine - 110,
+        preset.snowLine + 155
+      );
+      result.lerp(snow, snowCover).multiplyScalar(0.92 + 0.15 * detail);
+      for (let j = 0; j < 3; j++) result.toArray(colors.array, (i + j) * 3);
+    }
+  }
+
   // scenery.js
-  var AIRFRAME_DAYLIGHT_CONTRAST = /* @__PURE__ */ new Map([["original", 0.26], ["valley", 0.2], ["spring", 0.2]]);
-  var RUNWAY_DAYLIGHT_DARKENING = { original: 0.14, valley: 0.18, spring: 0.18 };
+  var AIRFRAME_DAYLIGHT_CONTRAST = /* @__PURE__ */ new Map([["original", 0.26], ["valley", 0.2], ["valley-plus", 0.2], ["spring", 0.2]]);
+  var RUNWAY_DAYLIGHT_DARKENING = { original: 0.14, valley: 0.18, "valley-plus": 0.18, spring: 0.18 };
   var SCENERY_PRESETS = [
     { id: "original", label: "Overcast", caption: "Overcast", cabinFloor: 3815994, fog: "#b8c0bc", fogDensity: 29e-5 },
-    { id: "valley", label: "Alpine valley", caption: "Valley", cabinFloor: 4015942, top: "#35bedc", horizon: "#d5eee5", cloud: "#f9fcf5", shade: "#8fb5bd", clouds: 0.28, glow: "#ffe2a0", disk: "#fff5cf", offset: [-1700, 2400, -2700], sun: "#fff2d6", sunPower: 3.4, hemi: "#d3efff", ground: "#648048", hemiPower: 2, fog: "#bfdad8", fogDensity: 47e-6, water: "#3eaaa9", low: "#6f9b46", field: "#b1b66a", forest: ["#467451", "#729956"], rock: "#809282", snow: "#e9eee5", snowLine: 1650, exposure: 1.12, peaks: 0.55 },
+    { id: "valley", label: "Alpine valley", caption: "Valley", cabinFloor: 4015942, top: "#4b82b6", horizon: "#e2eaec", skyFalloff: 0.7, cloud: "#f9f9f3", shade: "#9caab7", clouds: 0.28, glow: "#fae8bc", disk: "#fff6db", offset: [-1700, 2400, -2700], sun: "#fff4e4", sunPower: 2.55, hemi: "#d6e8f5", ground: "#75816b", hemiPower: 2.08, fog: "#c6d3dc", fogDensity: 69e-6, water: "#3eaaa9", low: "#778b5f", field: "#a5a173", forest: ["#4d664b", "#6d8058"], rock: "#818c88", snow: "#e9eee5", snowLine: 1650, exposure: 1.07, peaks: 0.55 },
+    { id: "valley-plus", label: "Valley Plus", caption: "Valley Plus", cabinFloor: 4015942, top: "#4b82b6", horizon: "#e2eaec", skyFalloff: 0.7, cloud: "#f9f9f3", shade: "#9caab7", clouds: 0.28, glow: "#fae8bc", disk: "#fff6db", offset: [-1700, 2400, -2700], sun: "#fff4e4", sunPower: 2.55, hemi: "#d6e8f5", ground: "#75816b", hemiPower: 2.08, fog: "#c7d5e0", fogDensity: 74e-6, aerialHaze: 0.46, water: "#357f92", lakeReflection: 0.81, low: "#778b5f", field: "#a5a173", forest: ["#455b49", "#657850"], rock: "#818c88", snow: "#e9eee5", snowLine: 1650, exposure: 1.07, peaks: 0.68 },
     { id: "sunrise", label: "Golden sunrise", caption: "Sunrise", cabinFloor: 4866099, top: "#d99261", horizon: "#ffe3a0", cloud: "#ffd28a", shade: "#a36b64", clouds: 0.48, glow: "#ffac45", disk: "#fff3ba", offset: [-1100, 220, -4e3], sun: "#ffc279", sunPower: 2.5, hemi: "#dfc1a4", ground: "#665447", hemiPower: 1.2, fog: "#c6a181", fogDensity: 6e-5, water: "#ba9d7a", low: "#8b8450", field: "#b99a60", forest: ["#5e6650", "#82775b"], rock: "#8c8174", snow: "#eee3c8", snowLine: 1350, exposure: 1.02, peaks: 0.95 },
     { id: "rose-dawn", label: "Rose dawn", caption: "Dawn", cabinFloor: 4471360, top: "#758fa8", horizon: "#f4b8ad", cloud: "#efb3c3", shade: "#687789", clouds: 0.78, glow: "#ffc394", disk: "#ffe6c7", offset: [1700, 360, -3800], sun: "#f8c6b7", sunPower: 1.5, hemi: "#a8c6df", ground: "#475b4f", hemiPower: 1.15, fog: "#a6b6c2", fogDensity: 65e-6, water: "#527a87", low: "#54754c", field: "#7a8d65", forest: ["#3b6050", "#5d7965"], rock: "#677985", snow: "#d8dfe6", snowLine: 1550, exposure: 1, peaks: 0.8 },
     { id: "spring", label: "Spring alpine", caption: "Alpine", cabinFloor: 4935765, top: "#275fa8", horizon: "#b6dce6", cloud: "#f5fbff", shade: "#a7c5d8", clouds: 0.12, glow: "#fff0bf", disk: "#fff7e2", offset: [-1700, 2600, -2200], sun: "#fff1d5", sunPower: 3.4, hemi: "#c7eaff", ground: "#608548", hemiPower: 1.9, fog: "#b9d2dc", fogDensity: 4e-5, water: "#50b5b8", low: "#70a43b", field: "#b4bf53", forest: ["#315d3b", "#648d40"], rock: "#849398", snow: "#f2f5ef", snowLine: 1700, exposure: 1.1, peaks: 1.15 },
@@ -32557,7 +33214,7 @@ uniform vec4 controlRibLayout;
   var skyFragment = `
 varying vec3 vPosition;
 uniform vec3 sun,skyTop,skyHorizon,cloudLight,cloudShade,sunGlow,sunDisk;
-uniform float cloudAmount,horizonGlowStrength,nightMode,sunsetMode;
+uniform float cloudAmount,horizonGlowStrength,nightMode,sunsetMode,skyFalloff;
 #ifdef REFLECTION_CAPTURE
 uniform float skyDominantReflection;
 #endif
@@ -32565,7 +33222,7 @@ float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.)),f.x),f.y);}
 float fbm(vec2 p){float n=0.,a=.55;for(int i=0;i<4;i++){n+=a*noise(p);p=p*2.03+vec2(17.1,9.2);a*=.48;}return n;}
 void main(){
-  vec3 d=normalize(vPosition);float t=pow(max(0.,d.y),.45);
+  vec3 d=normalize(vPosition);float t=pow(max(0.,d.y),skyFalloff);
   if(sunsetMode>.5)t=pow(clamp(d.y*2.7,0.,1.),.40);
   vec3 c=mix(skyHorizon,skyTop,t);float s=max(0.,dot(d,sun));
   if(nightMode>.5){
@@ -32639,12 +33296,13 @@ void main(){
     group.visible = false;
     return group;
   }
-  function applyLandscapeHaze(material2, strength, midgroundHaze, forest = false) {
+  function applyLandscapeHaze(material2, strength, midgroundHaze, aerialHaze, forest = false) {
     const fogStrength = forest ? `mix(1.,${strength.toFixed(2)},step(.001,midgroundHaze))` : strength.toFixed(2);
     const fogTint = forest ? "mix(fogColor,vec3(.46,.55,.50),.22*step(.001,midgroundHaze))" : "fogColor";
     material2.onBeforeCompile = (shader) => {
       shader.uniforms.midgroundHaze = midgroundHaze;
-      shader.fragmentShader = "uniform float midgroundHaze;\n" + shader.fragmentShader;
+      shader.uniforms.aerialHaze = aerialHaze;
+      shader.fragmentShader = "uniform float midgroundHaze,aerialHaze;\n" + shader.fragmentShader;
       shader.fragmentShader = shader.fragmentShader.replace("#include <fog_fragment>", `
       #ifdef USE_FOG
         #ifdef FOG_EXP2
@@ -32653,7 +33311,8 @@ void main(){
           float mountainFog=smoothstep(fogNear,fogFar,vFogDepth)*${fogStrength};
         #endif
         float valleyHaze=midgroundHaze*smoothstep(350.,2800.,vFogDepth);
-        float haze=1.-(1.-mountainFog)*(1.-valleyHaze);
+        float depthHaze=aerialHaze*(.56*smoothstep(950.,11000.,vFogDepth)+.44*smoothstep(4400.,23500.,vFogDepth));
+        float haze=1.-(1.-mountainFog)*(1.-valleyHaze)*(1.-depthHaze);
         gl_FragColor.rgb=mix(gl_FragColor.rgb,${fogTint},haze);
       #endif
     `);
@@ -32726,15 +33385,16 @@ void main(){
     uniforms.horizonGlowStrength = { value: 0 };
     uniforms.nightMode = { value: 0 };
     uniforms.sunsetMode = { value: 0 };
+    uniforms.skyFalloff = { value: 0.45 };
     world2.sky.material.fragmentShader = skyFragment;
     world2.sky.material.needsUpdate = true;
     const peaks = distantPeaks();
     scene2.add(peaks);
     const sunOffset = new Vector3(-1600, 2200, -2300);
-    const midgroundHaze = { value: 0 };
-    applyLandscapeHaze(world2.terrain.material, 0.3, midgroundHaze);
-    applyLandscapeHaze(peaks.children[0].material, 0.14, midgroundHaze);
-    for (const trees of forests) applyLandscapeHaze(trees.material, 0.3, midgroundHaze, true);
+    const midgroundHaze = { value: 0 }, aerialHaze = { value: 0 };
+    applyLandscapeHaze(world2.terrain.material, 0.3, midgroundHaze, aerialHaze);
+    applyLandscapeHaze(peaks.children[0].material, 0.14, midgroundHaze, aerialHaze);
+    for (const trees of forests) applyLandscapeHaze(trees.material, 0.3, midgroundHaze, aerialHaze, true);
     let current = SCENERY_PRESETS[0], flowers = null;
     const environmentIntensities = /* @__PURE__ */ new Map();
     const tintedCessnaMaterials = /* @__PURE__ */ new WeakSet();
@@ -32761,8 +33421,8 @@ void main(){
         reflectionTint.sunDirection.copy(sunOffset).normalize();
       }
       let cessnaEnvironment;
-      scene2.traverse((part) => {
-        for (const material2 of Array.isArray(part.material) ? part.material : [part.material]) {
+      scene2.traverse((part2) => {
+        for (const material2 of Array.isArray(part2.material) ? part2.material : [part2.material]) {
           if (!material2) continue;
           if (material2.userData.cessnaEnvironment) {
             cessnaEnvironment ?? (cessnaEnvironment = getCessnaEnvironment(current.id));
@@ -32790,7 +33450,13 @@ void main(){
       uniforms.nightMode.value = id === "night" ? 1 : 0;
       world2.setRunwayDarkening(RUNWAY_DAYLIGHT_DARKENING[id] ?? 0);
       uniforms.sunsetMode.value = id === "sunset" ? 1 : 0;
+      uniforms.skyFalloff.value = preset.skyFalloff ?? 0.45;
       midgroundHaze.value = id === "original" ? 0.25 : 0;
+      aerialHaze.value = preset.aerialHaze ?? 0;
+      const valleyPlus = id === "valley-plus";
+      world2.setValleyGroves(valleyPlus);
+      world2.floatWaterEffects.setReflection(preset.lakeReflection ?? 0, preset.horizon, preset.top);
+      world2.lakeSurface.setReflectivity(valleyPlus ? 1 : 0);
       uniforms.horizonGlowStrength.value = id === "sunset" ? 1.55 : id === "sunrise" ? 1 : 0;
       if (id === "spring" && !flowers) {
         flowers = createAlpineFlowers(world2.terrain, world2.obstacles);
@@ -32845,7 +33511,8 @@ void main(){
           if (i > 0) p2.material.color.set(preset.forest[i - 1]);
         });
         const positions = world2.terrain.geometry.attributes.position, low = new Color(preset.low), field = new Color(preset.field), rock = new Color(preset.rock), snow = new Color(preset.snow), color = new Color();
-        for (let i = 0; i < positions.count; i += 3) {
+        if (valleyPlus) colorValleyPlusTerrain(world2.terrain.geometry, terrainColors, preset);
+        else for (let i = 0; i < positions.count; i += 3) {
           const y = (positions.getY(i) + positions.getY(i + 1) + positions.getY(i + 2)) / 3, x = positions.getX(i), z = positions.getZ(i);
           if (y + Math.sin(x * 4e-3 + z * 3e-3) * 85 > preset.snowLine) color.copy(snow);
           else if (y > 760) color.copy(rock).lerp(snow, Math.min(0.55, (y - 760) / 1900));
@@ -33040,9 +33707,9 @@ void main(){
       lens.add(light);
       return { lens, glow, light, onColor: color };
     }
-    aircraft2.group.traverse((part) => {
-      if (part.name !== "Wingtip light") return;
-      const red = part.position.x < 0, lamp = illuminate(part, red ? 16724008 : 3735400, 0.24);
+    aircraft2.group.traverse((part2) => {
+      if (part2.name !== "Wingtip light") return;
+      const red = part2.position.x < 0, lamp = illuminate(part2, red ? 16724008 : 3735400, 0.24);
       lamp.light.color.setHex(red ? 16711680 : 65280);
       lamp.light.distance = 0.6;
       lamp.light.intensity = 0.08;
@@ -33331,14 +33998,14 @@ void main(){
     group.updateMatrixWorld(true);
     const toAircraft = group.matrixWorld.clone().invert();
     const transform = new Matrix4(), point = new Vector3();
-    group.traverse((part) => {
-      if (!part.isMesh || ![part.material].flat().some((material2) => materials.has(material2))) return;
-      const positions = part.geometry.attributes.position, coordinates = new Float32Array(positions.count * 3);
-      transform.multiplyMatrices(toAircraft, part.matrixWorld);
+    group.traverse((part2) => {
+      if (!part2.isMesh || ![part2.material].flat().some((material2) => materials.has(material2))) return;
+      const positions = part2.geometry.attributes.position, coordinates = new Float32Array(positions.count * 3);
+      transform.multiplyMatrices(toAircraft, part2.matrixWorld);
       for (let i = 0; i < positions.count; i++) {
         point.fromBufferAttribute(positions, i).applyMatrix4(transform).toArray(coordinates, i * 3);
       }
-      part.geometry.setAttribute("jetCamoPosition", new BufferAttribute(coordinates, 3));
+      part2.geometry.setAttribute("jetCamoPosition", new BufferAttribute(coordinates, 3));
     });
     for (const material2 of materials) {
       const compile = material2.onBeforeCompile, cacheKey = material2.customProgramCacheKey();
@@ -33856,11 +34523,11 @@ void main(){
       plume.add(shell);
       return { material: material2, strength };
     });
-    for (const part of group.children) part.position.y -= 0.4;
+    for (const part2 of group.children) part2.position.y -= 0.4;
     function rod(a, b, radius) {
-      const start = new Vector3(...a), end = new Vector3(...b), delta = end.clone().sub(start), part = add(group, new CylinderGeometry(radius, radius, delta.length(), 10), steel, "Jet landing gear strut", start.clone().add(end).multiplyScalar(0.5).toArray());
-      part.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), delta.normalize());
-      return part;
+      const start = new Vector3(...a), end = new Vector3(...b), delta = end.clone().sub(start), part2 = add(group, new CylinderGeometry(radius, radius, delta.length(), 10), steel, "Jet landing gear strut", start.clone().add(end).multiplyScalar(0.5).toArray());
+      part2.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), delta.normalize());
+      return part2;
     }
     const gearLegs = [];
     for (const [x, y, z, radius] of [[0, -1.81, -3.2, 0.25], [-1.15, -1.7, 1.1, 0.36], [1.15, -1.7, 1.1, 0.36]]) {
@@ -34172,9 +34839,9 @@ ${fade}`);
         const inSector = forward > 0 && Math.abs(lateral) < forward * papiSector && distance < 6500;
         const approachDistance = Math.hypot(approachEye.x - p.airport.x, approachEye.z - p.z);
         p.whiteCount = papiWhiteCount(Math.atan2(approachEye.y - p.y, approachDistance) / D);
-        p.boxes.forEach((box3, i) => {
-          box3.visible = inSector;
-          box3.material.color.copy(i < p.whiteCount ? white : red);
+        p.boxes.forEach((box4, i) => {
+          box4.visible = inSector;
+          box4.material.color.copy(i < p.whiteCount ? white : red);
         });
       }
       if (!active.visible) return;
@@ -34358,6 +35025,19 @@ ${fade}`);
       bonusRule: "Earn up to 10 bonus points by finishing within 220 seconds.",
       documentTitle: "Obstacle Course score",
       approach: { eastOffset: -870, zOffset: 1100, altitude: 64, speed: 32, heading: 0 }
+    },
+    {
+      id: WATER_LANDING_ID,
+      challenge: true,
+      floatplane: true,
+      airport: SOUTH_STRIP,
+      title: "Water Landing",
+      description: "Land a floatplane on Southdell Lake and taxi to the cabin dock on the west shore.",
+      intro: "You are north of Southdell Lake in a Cessna on twin floats. Fly by the west-shore cabin first and read the windsock beside the dock. Check for the skiff, log, and buoys, then choose your landing direction.",
+      goal: "15 pts scout the water, 20 pts land into the wind, 20 pts fly a shallow approach, 25 pts flare and touch down level, and 20 pts taxi to the dock.",
+      bonusRule: "Aim for 46 to 66 knots of indicated airspeed on final approach. After landing, use low throttle and steer with the water rudders. Stop inside the gold square beneath the rotating diamond at the west dock.",
+      documentTitle: "Water Landing score",
+      approach: lakeApproach
     }
   ];
   function score(state, rows, detail, completed = true) {
@@ -34473,7 +35153,72 @@ ${fade}`);
       }
     };
   }
-  var createChallengeRun = (mission) => mission.id === "touch-and-go" ? createTouchAndGo(mission) : createObstacleCourse(mission);
+  function createWaterLanding(mission) {
+    let scouted = false, shallow = false, approachTime = 0, previousTime = 0;
+    let touchdown = null, atDockSince = null, finished = false;
+    const intoWind = (heading) => Math.abs(wrap2(heading - lakeWindHeading)) <= 25 * radians;
+    function finish(state, detail, docked = false) {
+      finished = true;
+      const flare = touchdown ? (touchdown.sink <= 1.6 ? 10 : 0) + (touchdown.pitch >= 0.012 && touchdown.pitch <= 0.15 ? 8 : 0) + (Math.abs(touchdown.bank) <= 0.105 ? 7 : 0) : 0;
+      return score(state, [
+        { label: "Scout the water", points: scouted ? 15 : 0, max: 15 },
+        { label: "Land into the wind", points: touchdown && intoWind(touchdown.heading) && intoWind(touchdown.track) ? 20 : 0, max: 20 },
+        { label: "Shallow, controlled approach", points: shallow ? 20 : 0, max: 20 },
+        { label: "Flare and level float contact", points: flare, max: 25 },
+        { label: "Taxi to the west dock", points: docked ? 20 : 0, max: 20 }
+      ], detail, docked);
+    }
+    return {
+      mission,
+      get landed() {
+        return touchdown !== null;
+      },
+      get scouted() {
+        return scouted;
+      },
+      get progress() {
+        if (touchdown) return "WATER LANDING / WEST DOCK";
+        return scouted ? "PLAN YOUR WATER LANDING" : "FLY PAST THE CABIN";
+      },
+      get tip() {
+        if (touchdown) return "Let the floats settle, then use low power and steer to the gold square beneath the rotating diamond. Cut power to stop alongside the west dock.";
+        if (!scouted) return "Fly past the cabin on the west shore. Read the windsock and look for obstructions.";
+        return "Use the windsock to pick a direction. Aim for 46 to 66 knots of indicated airspeed on a shallow glide and flare just above the water.";
+      },
+      fail(state) {
+        return finished ? null : finish(state, state.reason);
+      },
+      update(state) {
+        if (finished || state.mode !== "playing" || state.paused) return null;
+        const elapsed = state.time - previousTime;
+        previousTime = state.time;
+        if (!state.onGround) {
+          const height = state.y - southdellLakeLevel - FLOAT_CLEARANCE;
+          const nearby = Math.hypot(state.x - lakeTarget.x, state.z - lakeTarget.z) < 1500;
+          const nearCabin = Math.hypot(state.x - lakeScout.x, state.z - lakeScout.z) <= lakeScout.range;
+          if (height >= 15 && height <= 90 && nearCabin) scouted = true;
+          const shallowNow = scouted && nearby && height >= 7 && height <= 40 && state.verticalSpeed < -0.25 && state.verticalSpeed > -2.7 && state.indicatedAirspeed >= 46 / 1.94384 && state.indicatedAirspeed <= 66 / 1.94384 && state.pitch >= -0.035 && state.pitch <= 0.17;
+          approachTime = shallowNow ? approachTime + elapsed : 0;
+          shallow || (shallow = approachTime >= 2);
+          return null;
+        }
+        if (state.landingAirport === "southdell-lake") touchdown ?? (touchdown = state.touchdown);
+        if (!touchdown) return null;
+        if (!scouted) return finish(state, "Fly by the cabin and inspect the windsock before landing.");
+        const atDock = state.phase === "water-taxi" && state.groundSpeed < 0.65 && Math.hypot(state.x - lakeDock.x, state.z - lakeDock.z) <= lakeDock.radius;
+        atDockSince = atDock ? atDockSince ?? state.time : null;
+        if (atDockSince !== null && state.time - atDockSince >= 0.8) {
+          return finish(state, "Southdell Lake landing complete. The floatplane is alongside the cabin dock.", true);
+        }
+        return null;
+      }
+    };
+  }
+  function createChallengeRun(mission) {
+    if (mission.id === "touch-and-go") return createTouchAndGo(mission);
+    if (mission.id === WATER_LANDING_ID) return createWaterLanding(mission);
+    return createObstacleCourse(mission);
+  }
 
   // flight-scorecard.js
   var storagePrefix = "alpine-flight-scorecard-v1:";
@@ -34482,7 +35227,7 @@ ${fade}`);
       const record = JSON.parse(raw);
       if (record && Number.isFinite(record.score) && Array.isArray(record.rows) && record.rows.every(
         (row) => row && typeof row.label === "string" && Number.isFinite(row.points) && Number.isFinite(row.max)
-      )) return record;
+      )) return { ...record, completed: record.completed !== false };
     } catch {
     }
     return null;
@@ -34505,9 +35250,12 @@ ${fade}`);
       return best;
     }
     function record(gameId, result) {
-      if (result.completed === false || result.score < (bestFor(gameId)?.score ?? 0)) return;
+      const completed = result.completed !== false;
+      if (!completed && (gameId !== "obstacle-course" || result.score <= 0)) return;
+      if (result.score < (bestFor(gameId)?.score ?? 0)) return;
       const entry = {
         score: result.score,
+        completed,
         rows: result.rows.map(({ label, points, max }) => ({ label, points, max }))
       };
       sessionScores.set(gameId, entry);
@@ -34734,9 +35482,9 @@ ${fade}`);
         heading.append(name);
         const status = document.createElement("p");
         status.className = "flight-scorecard-status";
-        status.textContent = best ? "Completed" : "Not completed";
         if (best) {
-          completed++;
+          status.textContent = best.completed ? "Completed" : "Partial completion";
+          if (best.completed) completed++;
           const details = document.createElement("details");
           const total = document.createElement("strong");
           total.textContent = `${best.score} / 100`;
@@ -34748,11 +35496,12 @@ ${fade}`);
           details.append(heading, status, skills);
           card.append(details);
         } else {
+          status.textContent = "Not completed";
           card.append(heading, status);
         }
         return card;
       });
-      document.getElementById("flight-scorecard-progress").textContent = `${completed} of ${games.length} challenges completed \xB7 Best completed scores`;
+      document.getElementById("flight-scorecard-progress").textContent = `${completed} of ${games.length} challenges completed \xB7 Best scores`;
       scorecardGames.replaceChildren(...entries);
       actions.replaceChildren(action("Back", onBack));
       display("scorecard", "My Scorecard");
@@ -34796,8 +35545,8 @@ ${fade}`);
       put("delivery-letter-text", mission.letter || "");
       put("delivery-letter-signature", mission.letter ? mission.signature : "");
       document.getElementById("delivery-letter").hidden = !mission.letter;
-      document.getElementById("delivery-document-header").hidden = Boolean(mission.letter);
-      document.getElementById("delivery-manifest").hidden = Boolean(mission.letter);
+      document.getElementById("delivery-document-header").hidden = !mission.recipient;
+      document.getElementById("delivery-manifest").hidden = !mission.cargo?.length;
       put("delivery-score", `${result.score} / 100`);
       const seconds = Math.floor(result.time);
       const summary = `${Math.floor(seconds / 60)}m ${seconds % 60}s \xB7 ${(result.distance / 1e3).toFixed(1)} km flown`;
@@ -34838,7 +35587,7 @@ ${fade}`);
     group.add(mesh2);
     return mesh2;
   }
-  function box(group, width, height, depth, finish, x, y, z) {
+  function box2(group, width, height, depth, finish, x, y, z) {
     return addMesh(group, new BoxGeometry(width, height, depth), finish, x, y, z);
   }
   function cabBody(group, width, profile2, paint) {
@@ -34907,10 +35656,10 @@ ${fade}`);
     const front2 = postal ? -3.03 : -3.6;
     const rear = boxStart + depth;
     const rim = postal ? 0.39 : 0.51;
-    box(truck, width - 0.32, 0.27, rear - front2, chassis, 0, 0.58, (rear + front2) / 2);
-    box(truck, width, height - cargoFloor, depth, postal ? paint : cargo, 0, (height + cargoFloor) / 2, boxCenter);
-    box(truck, width + 0.06, postal ? 0.09 : 0.14, depth + 0.06, postal ? steel : cream, 0, height, boxCenter);
-    box(truck, width + 0.04, 0.08, depth + 0.04, postal ? steel : chassis, 0, cargoFloor + 0.04, boxCenter);
+    box2(truck, width - 0.32, 0.27, rear - front2, chassis, 0, 0.58, (rear + front2) / 2);
+    box2(truck, width, height - cargoFloor, depth, postal ? paint : cargo, 0, (height + cargoFloor) / 2, boxCenter);
+    box2(truck, width + 0.06, postal ? 0.09 : 0.14, depth + 0.06, postal ? steel : cream, 0, height, boxCenter);
+    box2(truck, width + 0.04, 0.08, depth + 0.04, postal ? steel : chassis, 0, cargoFloor + 0.04, boxCenter);
     const profile2 = postal ? [[front2, 0.57], [front2, 1.02], [-2.57, 1.29], [-2.13, 1.42], [-1.57, 2.72], [boxStart, 2.72], [boxStart, 0.57]] : [[front2, 0.65], [front2, 1.49], [-3.46, 1.55], [-3.11, 1.84], [-2.58, 3.02], [boxStart, 3.02], [boxStart, 0.65]];
     cabBody(truck, width - 0.12, profile2, paint);
     const windshieldBottom = profile2[3];
@@ -34918,7 +35667,7 @@ ${fade}`);
     const rise = windshieldTop[1] - windshieldBottom[1];
     const rake = windshieldTop[0] - windshieldBottom[0];
     const glassZ = (windshieldTop[0] + windshieldBottom[0]) / 2 - 0.085;
-    box(
+    box2(
       truck,
       width - 0.28,
       Math.hypot(rise, rake) - 0.28,
@@ -34928,19 +35677,19 @@ ${fade}`);
       (windshieldTop[1] + windshieldBottom[1]) / 2,
       glassZ
     ).rotation.x = Math.atan2(rake, rise);
-    const grille = box(truck, width * 0.56, postal ? 0.26 : 0.49, 0.07, chassis, 0, postal ? 0.87 : 1.17, front2 - 0.09);
+    const grille = box2(truck, width * 0.56, postal ? 0.26 : 0.49, 0.07, chassis, 0, postal ? 0.87 : 1.17, front2 - 0.09);
     for (let i = -3; i <= 3; i++) {
-      box(truck, postal ? 0.032 : 0.05, postal ? 0.19 : 0.39, 0.014, steel, i * width * 0.065, grille.position.y, front2 - 0.132);
+      box2(truck, postal ? 0.032 : 0.05, postal ? 0.19 : 0.39, 0.014, steel, i * width * 0.065, grille.position.y, front2 - 0.132);
     }
-    box(truck, width + 0.07, postal ? 0.23 : 0.26, 0.23, chassis, 0, postal ? 0.53 : 0.79, front2 - 0.09);
-    box(truck, width + 0.04, 0.17, 0.2, chassis, 0, 0.58, rear + 0.09);
-    box(truck, 0.035, height - cargoFloor - 0.2, 0.037, steel, 0, (height + cargoFloor) / 2, rear + 0.028);
+    box2(truck, width + 0.07, postal ? 0.23 : 0.26, 0.23, chassis, 0, postal ? 0.53 : 0.79, front2 - 0.09);
+    box2(truck, width + 0.04, 0.17, 0.2, chassis, 0, 0.58, rear + 0.09);
+    box2(truck, 0.035, height - cargoFloor - 0.2, 0.037, steel, 0, (height + cargoFloor) / 2, rear + 0.028);
     for (const side of [-1, 1]) {
       const sideX = side * width / 2;
       const doorZ = postal ? -1.22 : -2.14;
       const doorY = postal ? 1.99 : 2.44;
       if (postal) {
-        box(truck, 0.034, 0.61, 0.72, glass, sideX, doorY, doorZ);
+        box2(truck, 0.034, 0.61, 0.72, glass, sideX, doorY, doorZ);
       } else {
         const windowShape = new Shape([
           [-2.93, 1.95],
@@ -34951,23 +35700,23 @@ ${fade}`);
         const window2 = addMesh(truck, new ShapeGeometry(windowShape), glass, side * (width / 2 + 0.012), 0, 0);
         window2.rotation.y = side * Math.PI / 2;
       }
-      box(truck, 0.045, 0.075, 0.24, chassis, sideX, doorY - 0.49, doorZ + 0.22);
-      box(truck, 0.33, 0.06, 0.05, steel, sideX + side * 0.14, doorY - 0.13, doorZ - 0.38);
-      box(truck, 0.095, 0.26, 0.16, chassis, sideX + side * 0.31, doorY - 0.13, doorZ - 0.38);
-      box(truck, 0.33, postal ? 0.19 : 0.27, 0.065, lamp, side * width * 0.37, postal ? 0.89 : 1.19, front2 - 0.088);
-      if (postal) box(truck, 0.18, 0.09, 0.065, amber, side * width * 0.42, 1, front2 - 0.066);
-      box(truck, 0.15, 0.19, 0.05, red, side * width * 0.41, 0.83, rear + 0.04);
+      box2(truck, 0.045, 0.075, 0.24, chassis, sideX, doorY - 0.49, doorZ + 0.22);
+      box2(truck, 0.33, 0.06, 0.05, steel, sideX + side * 0.14, doorY - 0.13, doorZ - 0.38);
+      box2(truck, 0.095, 0.26, 0.16, chassis, sideX + side * 0.31, doorY - 0.13, doorZ - 0.38);
+      box2(truck, 0.33, postal ? 0.19 : 0.27, 0.065, lamp, side * width * 0.37, postal ? 0.89 : 1.19, front2 - 0.088);
+      if (postal) box2(truck, 0.18, 0.09, 0.065, amber, side * width * 0.42, 1, front2 - 0.066);
+      box2(truck, 0.15, 0.19, 0.05, red, side * width * 0.41, 0.83, rear + 0.04);
       for (const axle of [front2 + 0.85, rear - (postal ? 0.79 : 1.4)]) {
         addMesh(truck, new CylinderGeometry(rim, rim, 0.24, 18), tire, side * (width / 2 - 0.03), rim, axle).rotation.z = Math.PI / 2;
         addMesh(truck, new CylinderGeometry(rim * 0.52, rim * 0.52, 0.045, 12), steel, side * (width / 2 + 0.093), rim, axle).rotation.z = Math.PI / 2;
       }
       if (postal) {
         const stripeZ = (boxStart + rear) / 2;
-        box(truck, 0.028, 0.09, depth - 0.03, red, sideX, 1.38, stripeZ);
-        box(truck, 0.028, 0.09, depth - 0.03, blue, sideX, 1.25, stripeZ);
+        box2(truck, 0.028, 0.09, depth - 0.03, red, sideX, 1.38, stripeZ);
+        box2(truck, 0.028, 0.09, depth - 0.03, blue, sideX, 1.25, stripeZ);
       } else {
-        box(truck, 0.028, 0.14, depth - 0.03, cream, sideX, 1.95, boxCenter);
-        box(truck, 0.028, 0.07, depth - 0.03, cream, sideX, 1.77, boxCenter);
+        box2(truck, 0.028, 0.14, depth - 0.03, cream, sideX, 1.95, boxCenter);
+        box2(truck, 0.028, 0.07, depth - 0.03, cream, sideX, 1.77, boxCenter);
       }
     }
     if (postal) postalSideArt(truck, width / 2 + 0.019, 2.04, boxCenter, 2.15, 0.96);
@@ -35013,16 +35762,16 @@ ${fade}`);
       [0.48, 1.82],
       [0.53, 1.21]
     ], red);
-    const windshield = box(truck, 1.49, 0.57, 0.035, glass, 0, 1.56, -0.85);
+    const windshield = box2(truck, 1.49, 0.57, 0.035, glass, 0, 1.56, -0.85);
     windshield.rotation.x = Math.atan2(0.38, 0.64);
-    box(truck, 1.44, 0.4, 0.035, glass, 0, 1.57, 0.593).rotation.x = -0.08;
-    box(truck, 1.59, 0.045, 1.82, bed, 0, 1.225, 1.51);
-    for (let rib = -3; rib <= 3; rib++) box(truck, 0.055, 0.018, 1.72, red, rib * 0.21, 1.252, 1.51);
-    box(truck, 1.76, 0.09, 0.53, red, 0, 1.2, 2.73);
-    box(truck, 1.85, 0.14, 0.18, chrome, 0, 0.52, 2.52);
-    box(truck, 1.95, 0.14, 0.19, chrome, 0, 0.54, -2.62);
-    box(truck, 1.77, 0.31, 0.09, rubber, 0, 0.94, -2.6);
-    for (const y of [0.835, 0.94, 1.045]) box(truck, 1.76, 0.035, 0.05, chrome, 0, y, -2.66);
+    box2(truck, 1.44, 0.4, 0.035, glass, 0, 1.57, 0.593).rotation.x = -0.08;
+    box2(truck, 1.59, 0.045, 1.82, bed, 0, 1.225, 1.51);
+    for (let rib = -3; rib <= 3; rib++) box2(truck, 0.055, 0.018, 1.72, red, rib * 0.21, 1.252, 1.51);
+    box2(truck, 1.76, 0.09, 0.53, red, 0, 1.2, 2.73);
+    box2(truck, 1.85, 0.14, 0.18, chrome, 0, 0.52, 2.52);
+    box2(truck, 1.95, 0.14, 0.19, chrome, 0, 0.54, -2.62);
+    box2(truck, 1.77, 0.31, 0.09, rubber, 0, 0.94, -2.6);
+    for (const y of [0.835, 0.94, 1.045]) box2(truck, 1.76, 0.035, 0.05, chrome, 0, y, -2.66);
     for (const side of [-1, 1]) {
       const x = side * 0.94;
       const windowShape = new Shape([
@@ -35036,13 +35785,13 @@ ${fade}`);
       const sideWindow = addMesh(truck, new ShapeGeometry(windowShape), glass, side * 0.96, 0, 0);
       sideWindow.rotation.y = -Math.PI / 2;
       sideWindow.castShadow = false;
-      box(truck, 0.18, 0.35, 1.94, red, x, 1.37, 1.5);
-      box(truck, 0.03, 0.044, 4.78, chrome, side * 0.965, 1.13, -0.035);
-      box(truck, 0.04, 0.042, 0.16, chrome, x, 1.27, 0.21);
-      box(truck, 0.11, 0.044, 0.043, chrome, side * 1.02, 1.38, -0.66);
-      box(truck, 0.065, 0.12, 0.15, chrome, side * 1.09, 1.4, -0.66);
-      box(truck, 0.022, 0.25, 0.072, taillight, side * 0.925, 1.28, 2.5);
-      box(truck, 0.035, 0.085, 0.18, amber, side * 0.94, 1.16, -2.34);
+      box2(truck, 0.18, 0.35, 1.94, red, x, 1.37, 1.5);
+      box2(truck, 0.03, 0.044, 4.78, chrome, side * 0.965, 1.13, -0.035);
+      box2(truck, 0.04, 0.042, 0.16, chrome, x, 1.27, 0.21);
+      box2(truck, 0.11, 0.044, 0.043, chrome, side * 1.02, 1.38, -0.66);
+      box2(truck, 0.065, 0.12, 0.15, chrome, side * 1.09, 1.4, -0.66);
+      box2(truck, 0.022, 0.25, 0.072, taillight, side * 0.925, 1.28, 2.5);
+      box2(truck, 0.035, 0.085, 0.18, amber, side * 0.94, 1.16, -2.34);
       const headlamp = addMesh(truck, new CylinderGeometry(0.13, 0.13, 0.045, 18), headlight, side * 0.69, 0.96, -2.69);
       headlamp.rotation.x = Math.PI / 2;
       for (const axle of [HOME_PICKUP_WHEELS.frontAxleZ, HOME_PICKUP_WHEELS.rearAxleZ]) {
@@ -35069,14 +35818,14 @@ ${fade}`);
       parking2.position.set(bay.x, ground + 0.025, bay.z);
       for (const side of [-1, 1]) {
         for (const end of [-1, 1]) {
-          box(parking2, 3.5, 0.025, 0.3, paint, side * 7.25, 0, end * 10);
-          box(parking2, 0.3, 0.025, 3.5, paint, side * 9, 0, end * 8.25);
+          box2(parking2, 3.5, 0.025, 0.3, paint, side * 7.25, 0, end * 10);
+          box2(parking2, 0.3, 0.025, 3.5, paint, side * 9, 0, end * 8.25);
         }
       }
       const beacon = addMesh(parking2, new OctahedronGeometry(1.3), beaconPaint, hangar ? hangar.doorOffset + 2.5 : 0, 5, 0);
       beacon.name = "Handoff marker";
-      parking2.traverse((part) => {
-        part.castShadow = false;
+      parking2.traverse((part2) => {
+        part2.castShadow = false;
       });
       parking2.visible = false;
       scene2.add(parking2);
@@ -35612,6 +36361,419 @@ ${windshieldOpeningShader(-8e-3)}
     group.add(paint);
   }
 
+  // float-water-effects.js
+  function makeSubsurfaceWater(water) {
+    const depth = southdellLakeLevel - 1.12;
+    const positions = [southdellLakeCenter[0], depth, southdellLakeCenter[2]];
+    const indices = [];
+    const points = southdellLakeShore.length;
+    for (let i = 0; i < points; i++) {
+      const [x, z] = southdellLakeShore[i];
+      positions.push(x, depth, z);
+      indices.push(0, 1 + (i + 1) % points, 1 + i);
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    const material2 = water.material.clone();
+    material2.color = water.material.color;
+    material2.transparent = false;
+    material2.vertexColors = false;
+    const subsurface = new Mesh(geometry, material2);
+    subsurface.name = "Water beneath the floats";
+    subsurface.visible = false;
+    return subsurface;
+  }
+  function createFloatWaterEffects(scene2, water) {
+    const subsurface = makeSubsurfaceWater(water);
+    scene2.add(subsurface);
+    const center = new Vector2(), forward = new Vector2(0, -1);
+    const clarity = { value: 0 };
+    const reflections = { value: 0 };
+    const reflectedHorizon = new Color(), reflectedZenith = new Color();
+    water.material.onBeforeCompile = (shader) => {
+      shader.uniforms.floatWaterCenter = { value: center };
+      shader.uniforms.floatWaterForward = { value: forward };
+      shader.uniforms.floatWaterHalfSpan = { value: FLOAT_HALF_SPAN };
+      shader.uniforms.floatWaterClarity = clarity;
+      shader.uniforms.floatWaterLevel = { value: southdellLakeLevel };
+      shader.uniforms.valleyLakeReflection = reflections;
+      shader.uniforms.valleyLakeHorizon = { value: reflectedHorizon };
+      shader.uniforms.valleyLakeZenith = { value: reflectedZenith };
+      shader.vertexShader = "attribute float valleyLakeVertex;\nvarying float valleyLakeMask;\nvarying vec2 floatWaterPosition;\n" + shader.vertexShader;
+      shader.vertexShader = shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nfloatWaterPosition=(modelMatrix*vec4(transformed,1.0)).xz;\nvalleyLakeMask=valleyLakeVertex;"
+      );
+      shader.fragmentShader = `
+      varying vec2 floatWaterPosition;
+      uniform vec2 floatWaterCenter, floatWaterForward;
+      varying float valleyLakeMask;
+      uniform vec3 valleyLakeHorizon, valleyLakeZenith;
+      uniform float valleyLakeReflection;
+      uniform float floatWaterHalfSpan, floatWaterClarity, floatWaterLevel;
+      float floatFootprint(vec2 offset) {
+        float besideFloat=abs(abs(offset.x)-floatWaterHalfSpan);
+        return (1.0-smoothstep(0.35,0.73,besideFloat))*(1.0-smoothstep(3.22,4.03,abs(offset.y)));
+      }
+    ` + shader.fragmentShader;
+      shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
+      vec2 offset=floatWaterPosition-floatWaterCenter;
+      vec2 right=vec2(-floatWaterForward.y,floatWaterForward.x);
+      vec2 surface=vec2(dot(offset,right),dot(offset,floatWaterForward));
+      // Project the underwater parts onto the surface from the actual viewing angle.
+      vec2 raySlope=(floatWaterPosition-cameraPosition.xz)/max(0.3,cameraPosition.y-floatWaterLevel);
+      raySlope/=max(1.0,length(raySlope)/8.0);
+      vec2 slope=vec2(dot(raySlope,right),dot(raySlope,floatWaterForward));
+      float oppositeX=(surface.x+floatWaterHalfSpan);
+      float sameX=(surface.x-floatWaterHalfSpan);
+      float invSlope=1.0/(slope.x*slope.x+0.00001);
+      float portDepth=clamp(-oppositeX*slope.x*invSlope,0.0,0.82);
+      float starboardDepth=clamp(-sameX*slope.x*invSlope,0.0,0.82);
+      float localClarity=max(floatFootprint(surface),floatFootprint(surface+slope*0.82));
+      localClarity=max(localClarity,floatFootprint(surface+slope*portDepth));
+      localClarity=max(localClarity,floatFootprint(surface+slope*starboardDepth));
+      if(valleyLakeReflection>0.0 && valleyLakeMask>0.5) {
+        outgoingLight-=reflectedLight.directSpecular*valleyLakeReflection*0.72;
+        vec3 toEye=normalize(cameraPosition-vec3(floatWaterPosition.x,floatWaterLevel,floatWaterPosition.y));
+        float elevation=max(0.0,toEye.y);
+        vec3 reflectionRay=vec3(-toEye.x,elevation,-toEye.z);
+        float fresnel=0.018+0.982*pow(1.0-elevation,4.2);
+        vec3 skyColor=mix(valleyLakeHorizon,valleyLakeZenith,pow(elevation,0.70));
+        vec2 cloudSample=floatWaterPosition*0.0032+reflectionRay.xz*(3.4/max(0.10,elevation));
+        float billows=sin(cloudSample.x*0.73+0.8)*cos(cloudSample.y*0.66)
+          +0.44*sin(dot(cloudSample,vec2(1.53,-1.17)));
+        float cloud=smoothstep(0.2,1.1,billows);
+        skyColor=mix(skyColor,valleyLakeHorizon,cloud*0.28);
+        outgoingLight=mix(outgoingLight,skyColor*0.67,
+          valleyLakeReflection*fresnel*(1.0-0.66*floatWaterClarity*localClarity));
+      }
+      diffuseColor.a*=1.0-floatWaterClarity*localClarity;
+      #include <opaque_fragment>`);
+    };
+    const spray = new InstancedMesh(
+      new IcosahedronGeometry(0.12, 0),
+      new MeshBasicMaterial({ color: 14415349, transparent: true, opacity: 0.83, depthWrite: false }),
+      96
+    );
+    spray.name = "Floatplane touchdown spray";
+    spray.frustumCulled = false;
+    spray.renderOrder = 2;
+    spray.count = 0;
+    scene2.add(spray);
+    const maxRipples = 50, bowRippleCount = 4, segments = 12;
+    const rippleCapacity = maxRipples + bowRippleCount;
+    const wakeGeometry = new BufferGeometry();
+    const wakePositions = new Float32BufferAttribute(new Float32Array(rippleCapacity * segments * 6), 3);
+    const wakeColors = new Float32BufferAttribute(new Float32Array(rippleCapacity * segments * 8), 4);
+    wakePositions.setUsage(DynamicDrawUsage);
+    wakeColors.setUsage(DynamicDrawUsage);
+    wakeGeometry.setAttribute("position", wakePositions);
+    wakeGeometry.setAttribute("color", wakeColors);
+    wakeGeometry.setDrawRange(0, 0);
+    const wake = new LineSegments(
+      wakeGeometry,
+      new LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false })
+    );
+    wake.name = "Floatplane trailing ripples";
+    wake.frustumCulled = false;
+    wake.renderOrder = 2;
+    scene2.add(wake);
+    const pose = new Object3D();
+    const droplets = [];
+    const ripples = [];
+    let impact = null;
+    let nextRipple = 0, bowIntensity = 0;
+    let seed = 86261;
+    function random() {
+      seed = Math.imul(seed, 1664525) + 1013904223 >>> 0;
+      return seed / 4294967296;
+    }
+    function addSplash(contact) {
+      impact = contact;
+      droplets.length = 0;
+      const sine = Math.sin(contact.heading), cosine = Math.cos(contact.heading);
+      const intensity = MathUtils.clamp(0.72 + contact.sink * 0.24 + contact.speed * 0.011, 0.85, 1.8);
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 48; i++) {
+          const lateral = side * FLOAT_HALF_SPAN + (random() - 0.5) * 0.72;
+          const aft = (random() - 0.65) * 4;
+          const outward = side * (0.65 + 2.55 * random()) * intensity;
+          const back2 = (1.5 + 4.5 * random()) * intensity;
+          droplets.push({
+            x: contact.x + cosine * lateral - sine * aft,
+            z: contact.z + sine * lateral + cosine * aft,
+            vx: cosine * outward - sine * back2,
+            vz: sine * outward + cosine * back2,
+            vy: (1.2 + 3.7 * random()) * intensity,
+            size: 0.34 + random() * 1.15,
+            age: 0,
+            delay: random() * 0.24
+          });
+        }
+      }
+    }
+    function advanceSpray(dt) {
+      let visible = 0;
+      for (const drop of droplets) {
+        drop.age += dt;
+        const t = drop.age - drop.delay;
+        if (t < 0) continue;
+        const height = drop.vy * t - 5.4 * t * t;
+        if (height < 0) continue;
+        pose.position.set(drop.x + drop.vx * t, southdellLakeLevel + 0.07 + height, drop.z + drop.vz * t);
+        const size = drop.size * Math.max(0.23, 1 - t * 0.51);
+        pose.scale.set(size * 0.72, size * 1.28, size * 0.72);
+        pose.updateMatrix();
+        spray.setMatrixAt(visible++, pose.matrix);
+      }
+      spray.count = visible;
+      if (visible) spray.instanceMatrix.needsUpdate = true;
+      else if (droplets.every((drop) => drop.age > drop.delay)) droplets.length = 0;
+    }
+    function addRipples(state) {
+      const sine = Math.sin(state.heading), cosine = Math.cos(state.heading);
+      for (const side of [-1, 1]) {
+        const lateral = side * FLOAT_HALF_SPAN;
+        const stern = 3.18;
+        if (ripples.length >= maxRipples) ripples.shift();
+        ripples.push({
+          x: state.x + cosine * lateral - sine * stern,
+          z: state.z + sine * lateral + cosine * stern,
+          sine,
+          cosine,
+          age: 0,
+          distance: state.distance,
+          strength: Math.min(1, 0.26 + state.groundSpeed / 12)
+        });
+      }
+    }
+    function writeRipple(vertex2, x, z, sine, cosine, spread, reach, opacity) {
+      for (let i = 0; i < segments; i++) {
+        for (let end = 0; end <= 1; end++) {
+          const t = (i + end) / segments;
+          const angle = (t - 0.5) * Math.PI * 0.94;
+          const lateral = Math.sin(angle) * spread;
+          const aft = Math.cos(angle) * reach;
+          wakePositions.setXYZ(
+            vertex2,
+            x + cosine * lateral - sine * aft,
+            southdellLakeLevel + 0.105,
+            z + sine * lateral + cosine * aft
+          );
+          wakeColors.setXYZW(vertex2++, 0.68, 0.88, 0.94, opacity * Math.sin(t * Math.PI) ** 0.6);
+        }
+      }
+      return vertex2;
+    }
+    function addBowRipples(vertex2, state) {
+      const sine = forward.x, cosine = -forward.y;
+      const bow = 3.05;
+      for (const side of [-1, 1]) {
+        const float = side * FLOAT_HALF_SPAN;
+        const x = state.x + cosine * float + sine * bow;
+        const z = state.z + sine * float - cosine * bow;
+        for (let i = 0; i < bowRippleCount / 2; i++) {
+          const phase = (state.distance / 1.35 + i / 2) % 1;
+          const spread = 0.24 + phase * 0.57;
+          const reach = -0.16 - phase * 0.64;
+          const opacity = bowIntensity * (0.55 + 0.45 * Math.sin(Math.PI * phase)) * (1 - 0.74 * phase);
+          vertex2 = writeRipple(vertex2, x, z, sine, cosine, spread, reach, opacity);
+        }
+      }
+      return vertex2;
+    }
+    function advanceWake(dt, state) {
+      let vertex2 = 0;
+      for (const ripple of ripples) {
+        ripple.age += dt;
+        if (ripple.age >= 3.2) continue;
+        const fade = ripple.strength * 0.82 * (1 - ripple.age / 3.2) ** 1.55;
+        const distanceBehind = Math.max(0, state.distance - ripple.distance);
+        const spread = 0.11 + 2.9 * (1 - Math.exp(-distanceBehind / 18));
+        const trail2 = 0.1 + ripple.age * 0.9;
+        vertex2 = writeRipple(vertex2, ripple.x, ripple.z, ripple.sine, ripple.cosine, spread, trail2, fade);
+      }
+      while (ripples.length && ripples[0].age >= 3.2) ripples.shift();
+      if (bowIntensity > 0.015) vertex2 = addBowRipples(vertex2, state);
+      wakeGeometry.setDrawRange(0, vertex2);
+      if (vertex2) wakePositions.needsUpdate = wakeColors.needsUpdate = true;
+    }
+    function reset() {
+      impact = null;
+      nextRipple = bowIntensity = 0;
+      droplets.length = ripples.length = 0;
+      clarity.value = 0;
+      subsurface.visible = false;
+      spray.count = 0;
+      wakeGeometry.setDrawRange(0, 0);
+    }
+    function update(state, dt, enabled) {
+      if (!enabled) return;
+      const afloat = state.onGround && state.landingAirport === "southdell-lake" && state.mode === "playing";
+      clarity.value = afloat ? 0.62 : 0;
+      subsurface.visible = afloat;
+      center.set(state.x, state.z);
+      forward.set(Math.sin(state.heading), -Math.cos(state.heading));
+      if (state.waterImpact && state.waterImpact !== impact) addSplash(state.waterImpact);
+      if (afloat && state.groundSpeed > 0.52) {
+        nextRipple -= dt;
+        if (nextRipple <= 0) {
+          addRipples(state);
+          nextRipple = MathUtils.clamp(1.3 / state.groundSpeed, 0.12, 0.4);
+        }
+      } else nextRipple = 0;
+      advanceSpray(dt);
+      const bowTarget = afloat ? MathUtils.clamp((state.groundSpeed - 0.35) / 5, 0, 0.88) : 0;
+      bowIntensity = MathUtils.damp(bowIntensity, bowTarget, 8, dt);
+      advanceWake(dt, state);
+    }
+    function setReflection(amount, horizon, zenith) {
+      reflections.value = amount;
+      if (amount) {
+        reflectedHorizon.set(horizon);
+        reflectedZenith.set(zenith);
+      }
+    }
+    return { reset, update, setReflection };
+  }
+
+  // lake-surface-ripples.js
+  var waveFunctions = `
+  float lakeNoise(vec2 p) {
+    vec2 cell=floor(p), t=fract(p);
+    t=t*t*(3.0-2.0*t);
+    vec4 hashes=fract(sin(vec4(
+      dot(cell,vec2(127.1,311.7)),
+      dot(cell+vec2(1.0,0.0),vec2(127.1,311.7)),
+      dot(cell+vec2(0.0,1.0),vec2(127.1,311.7)),
+      dot(cell+1.0,vec2(127.1,311.7))))*43758.5453);
+    return mix(mix(hashes.x,hashes.y,t.x),mix(hashes.z,hashes.w,t.x),t.y);
+  }
+
+  float lakeCrest(float phase,float width) {
+    float edge=clamp(fwidth(phase),0.006,0.45);
+    float fromCrest=abs(fract(phase+0.5)-0.5);
+    return (1.0-smoothstep(width,width+edge,fromCrest))
+      *(1.0-smoothstep(0.24,0.62,edge));
+  }
+`;
+  var windFragment = `
+  vec2 sideways=vec2(lakeWindDirection.y,-lakeWindDirection.x);
+  vec2 distance=vec2(dot(lakeWaveCoordinates,sideways),dot(lakeWaveCoordinates,lakeWindDirection));
+  vec2 swell=distance-vec2(0.0,lakeWaveTime*1.10);
+  vec2 chop=distance-vec2(0.0,lakeWaveTime*1.60);
+  float longPhase=swell.y/13.8+0.32*lakeNoise(swell/38.0)+0.14*sin(swell.x*0.081);
+  float smallPhase=chop.y/5.25+chop.x*0.032+0.39*lakeNoise(chop/16.0);
+  float patches=smoothstep(0.47,0.74,lakeNoise(swell/vec2(23.0,8.0)));
+  float breaks=smoothstep(0.46,0.76,lakeNoise(chop/vec2(12.0,5.5)));
+  float crest=lakeCrest(longPhase,0.034)*patches;
+  float shortCrest=lakeCrest(smallPhase,0.035)*breaks*0.64;
+  float trough=lakeCrest(longPhase+0.19,0.035)*patches;
+  float glint=max(crest,shortCrest);
+  outgoingLight=mix(lakeWaterColor*0.32,lakeGlintColor,
+    glint/max(0.001,glint+trough*0.25));
+  diffuseColor.a=max(glint*0.33,trough*0.10);
+`;
+  var shoreFragment = `
+  float along=lakeWaveCoordinates.x;
+  float inlandDistance=lakeWaveCoordinates.y;
+  float band=0.8+0.94*lakeNoise(vec2(along/47.0,1.0));
+  float phase=inlandDistance*0.21+lakeWaveTime*0.57
+    +0.28*lakeNoise(vec2(along/15.0,2.0));
+  float nearShore=smoothstep(0.55,1.65,inlandDistance)
+    *(1.0-smoothstep(2.8*band,8.2*band,inlandDistance));
+  float broken=0.35+0.65*smoothstep(0.26,0.79,
+    lakeNoise(vec2(along/9.0,inlandDistance*0.17+lakeWaveTime*0.12)));
+  float foam=lakeCrest(phase,0.053)*nearShore*broken;
+  outgoingLight=mix(lakeWaterColor,lakeGlintColor,0.87);
+  diffuseColor.a=foam*0.54;
+`;
+  function createRippleMaterial(time, waterColor, reflectivity, shore = false) {
+    const material2 = new MeshBasicMaterial({ transparent: true, depthWrite: false });
+    const wind2 = new Vector2(lakeWind.x, lakeWind.z).normalize();
+    material2.onBeforeCompile = (shader) => {
+      shader.uniforms.lakeWaveTime = time;
+      shader.uniforms.lakeWaveReflectivity = reflectivity;
+      shader.uniforms.lakeWaveLevel = { value: southdellLakeLevel };
+      shader.uniforms.lakeWaterColor = { value: waterColor };
+      shader.uniforms.lakeWindDirection = { value: wind2 };
+      shader.vertexShader = "varying vec2 lakeWaveWorld;\nvarying vec2 lakeWaveCoordinates;\n" + shader.vertexShader;
+      const coordinates = shore ? "uv" : "transformed.xz";
+      shader.vertexShader = shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nlakeWaveWorld=transformed.xz;\nlakeWaveCoordinates=" + coordinates + ";"
+      );
+      shader.fragmentShader = `
+      varying vec2 lakeWaveCoordinates, lakeWaveWorld;
+      uniform float lakeWaveTime, lakeWaveReflectivity, lakeWaveLevel;
+      uniform vec3 lakeWaterColor;
+      uniform vec2 lakeWindDirection;
+    ` + waveFunctions + shader.fragmentShader;
+      shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
+      float waterBrightness=dot(lakeWaterColor,vec3(0.2126,0.7152,0.0722));
+      vec3 lakeGlintColor=mix(lakeWaterColor,vec3(0.68,0.83,0.86),
+        clamp(waterBrightness*2.1,0.11,0.78));
+      ${shore ? shoreFragment : windFragment}
+      vec3 view=normalize(cameraPosition-vec3(lakeWaveWorld.x,lakeWaveLevel,lakeWaveWorld.y));
+      float grazing=pow(1.0-clamp(view.y,0.0,1.0),2.0);
+      diffuseColor.a*=mix(1.0,0.49+0.31*grazing,lakeWaveReflectivity);
+      #include <opaque_fragment>`);
+    };
+    material2.customProgramCacheKey = () => shore ? "southdell-shore-wavelets" : "southdell-wind-ripples";
+    return material2;
+  }
+  function makeShoreRibbon() {
+    const width = 16;
+    const positions = [], uv = [], indices = [];
+    const [cx, , cz] = southdellLakeCenter;
+    let length = 0;
+    for (let i = 0; i <= southdellLakeShore.length; i++) {
+      const [x, z] = southdellLakeShore[i % southdellLakeShore.length];
+      if (i > 0) {
+        const [px2, pz2] = southdellLakeShore[i - 1];
+        length += Math.hypot(x - px2, z - pz2);
+      }
+      const scale = width / Math.hypot(cx - x, cz - z);
+      positions.push(
+        x,
+        southdellLakeLevel + 0.084,
+        z,
+        x + (cx - x) * scale,
+        southdellLakeLevel + 0.084,
+        z + (cz - z) * scale
+      );
+      uv.push(length, 0, length, width);
+      if (i > 0) {
+        const a = 2 * (i - 1);
+        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("uv", new Float32BufferAttribute(uv, 2));
+    geometry.setIndex(indices);
+    return geometry;
+  }
+  function addSouthdellLakeSurface(scene2, waterColor) {
+    const time = { value: 0 }, reflectivity = { value: 0 };
+    const shore = new Shape(southdellLakeShore.map(([x, z]) => new Vector2(x, -z)));
+    const lake2 = new ShapeGeometry(shore).rotateX(-Math.PI / 2).translate(0, southdellLakeLevel + 0.067, 0);
+    const ripples = new Mesh(lake2, createRippleMaterial(time, waterColor, reflectivity));
+    ripples.name = "Southdell wind ripples";
+    ripples.renderOrder = 1;
+    const wavelets = new Mesh(makeShoreRibbon(), createRippleMaterial(time, waterColor, reflectivity, true));
+    wavelets.name = "Southdell shoreline wavelets";
+    wavelets.renderOrder = 1.1;
+    scene2.add(ripples, wavelets);
+    return { update(dt) {
+      time.value += dt;
+    }, setReflectivity(value) {
+      reflectivity.value = value;
+    } };
+  }
+
   // world.js
   function randomGenerator(seed) {
     return () => {
@@ -35626,8 +36788,136 @@ ${windshieldOpeningShader(-8e-3)}
     parent.add(m);
     return m;
   }
-  function box2(parent, w, h, d, material2, x, y, z) {
+  function box3(parent, w, h, d, material2, x, y, z) {
     return mesh(parent, new BoxGeometry(w, h, d), material2, x, y, z);
+  }
+  function makeTirePaintTexture(profile2, paintLine) {
+    const random = randomGenerator(312691);
+    const { lerp: lerp4, smoothstep: smoothstep3 } = MathUtils;
+    function noiseField2(columns, rows) {
+      const samples = Float32Array.from({ length: columns * (rows + 1) }, random);
+      return (u, v) => {
+        const x = u * columns, y = v * rows;
+        const left = Math.floor(x) % columns, right = (left + 1) % columns;
+        const bottom2 = Math.min(rows - 1, Math.floor(y));
+        const tx = smoothstep3(x - Math.floor(x), 0, 1);
+        const ty = smoothstep3(y - bottom2, 0, 1);
+        const a = bottom2 * columns, b = a + columns;
+        return lerp4(
+          lerp4(samples[a + left], samples[a + right], tx),
+          lerp4(samples[b + left], samples[b + right], tx),
+          ty
+        );
+      };
+    }
+    const unevenEdge = noiseField2(17, 3);
+    const wear = noiseField2(29, 15);
+    const brush = noiseField2(80, 11);
+    const grain = noiseField2(186, 61);
+    const width = 512, height = 128;
+    const pixels = new Uint8Array(width * height * 4);
+    const paint = [244, 242, 234], rubber = [43, 43, 41];
+    for (let py2 = 0; py2 < height; py2++) {
+      const v = (py2 + 0.5) / height;
+      const profileIndex = v * (profile2.length - 1);
+      const lower2 = Math.floor(profileIndex);
+      const sidewallHeight = lerp4(profile2[lower2].y, profile2[lower2 + 1].y, profileIndex - lower2);
+      for (let px2 = 0; px2 < width; px2++) {
+        const u = (px2 + 0.5) / width;
+        const patch = wear(u, v), stroke = brush(u, v), fleck = grain(u, v);
+        const border = paintLine + (unevenEdge(u, v) - 0.5) * 0.032 + (stroke - 0.5) * 0.01;
+        const painted = smoothstep3(sidewallHeight, border - 4e-3, border + 6e-3);
+        const thinPaint = 0.99 - 0.28 * smoothstep3(patch, 0.36, 0.77) - 0.06 * stroke;
+        const chips = smoothstep3(0.64 * patch + 0.24 * stroke + 0.12 * fleck, 0.65, 0.82);
+        const coverage = painted * thinPaint * (1 - chips);
+        const offset = (py2 * width + px2) * 4;
+        for (let channel = 0; channel < 3; channel++) {
+          pixels[offset + channel] = Math.round(lerp4(rubber[channel], paint[channel], coverage));
+        }
+        pixels[offset + 3] = 255;
+      }
+    }
+    const texture = new DataTexture(pixels, width, height);
+    texture.name = "Uneven white paint on Southdell tire rubber";
+    texture.colorSpace = SRGBColorSpace;
+    texture.wrapS = RepeatWrapping;
+    texture.magFilter = LinearFilter;
+    texture.minFilter = LinearMipmapLinearFilter;
+    texture.generateMipmaps = true;
+    texture.anisotropy = 4;
+    texture.needsUpdate = true;
+    return texture;
+  }
+  function addDirtRunwayMarkers(parent, strip, turnout) {
+    const random = randomGenerator(63019);
+    const jitter = (range) => (2 * random() - 1) * range;
+    const conesPerSide = 40;
+    const tiresPerRow = 16;
+    const batch = (name, geometry, color, count) => {
+      const markers = new InstancedMesh(geometry, standard(color), count);
+      markers.name = name;
+      markers.castShadow = markers.receiveShadow = true;
+      parent.add(markers);
+      return markers;
+    };
+    const coneBases = batch("Southdell cone bases", new BoxGeometry(0.61, 0.07, 0.61), 12929561, 2 * conesPerSide);
+    const cones = batch("Southdell orange runway cones", new CylinderGeometry(0.045, 0.25, 0.84, 12).translate(0, 0.42, 0), 16736788, 2 * conesPerSide);
+    const bands = batch("Southdell cone reflective bands", new CylinderGeometry(0.106, 0.133, 0.105, 12, 1, true).translate(0, 0.555, 0), 16772820, 2 * conesPerSide);
+    const pose = new Object3D();
+    const start = strip.z - strip.length / 2 + 8;
+    const finish = strip.z + strip.length / 2 - 8;
+    const gapStart = turnout.taxiZ - turnout.taxiD / 2 - 3;
+    const gapEnd = turnout.taxiZ + turnout.taxiD / 2 + 3;
+    let index = 0;
+    for (const side of [-1, 1]) {
+      const gap = side < 0 ? gapEnd - gapStart : 0;
+      for (let i = 0; i < conesPerSide; i++) {
+        let z = start + (finish - start - gap) * i / (conesPerSide - 1);
+        if (z >= gapStart) z += gap;
+        pose.position.set(strip.x + side * (strip.width / 2 + 0.9) + jitter(0.35), 0.04, z + jitter(1.8));
+        pose.rotation.y = random() * Math.PI / 2;
+        pose.updateMatrix();
+        coneBases.setMatrixAt(index, pose.matrix);
+        cones.setMatrixAt(index, pose.matrix);
+        bands.setMatrixAt(index, pose.matrix);
+        index++;
+      }
+    }
+    const tireBottom = 0.02;
+    const tireTop = 0.325;
+    const paintLine = tireBottom + (tireTop - tireBottom) / 3;
+    const tireProfile = [
+      [0.31, 0.045],
+      [0.41, tireBottom],
+      [0.53, 0.035],
+      [0.59, 0.095],
+      [0.59, 0.23],
+      [0.54, 0.3],
+      [0.42, tireTop],
+      [0.31, 0.3],
+      [0.3, 0.25],
+      [0.3, 0.09],
+      [0.31, 0.045]
+    ].map(([radius, height]) => new Vector2(radius, height));
+    const tireGeometry = new LatheGeometry(tireProfile, 28);
+    const rowOffsets = [2, 4.8];
+    const tires = batch("Southdell white-painted threshold tires", tireGeometry, 16777215, 2 * rowOffsets.length * tiresPerRow);
+    tires.material.map = makeTirePaintTexture(tireProfile, paintLine);
+    const tireRotation = randomGenerator(76553);
+    index = 0;
+    for (const rowOffset of rowOffsets) {
+      for (const end of [-1, 1]) {
+        for (let i = 0; i < tiresPerRow; i++) {
+          const x = strip.x + strip.width * ((i + 0.5) / tiresPerRow - 0.5) + jitter(0.45);
+          const z = strip.z + end * (strip.length / 2 + rowOffset) + jitter(0.55);
+          pose.position.set(x, 0, z);
+          pose.scale.setScalar(1 + jitter(0.09));
+          pose.rotation.y = tireRotation() * Math.PI * 2;
+          pose.updateMatrix();
+          tires.setMatrixAt(index++, pose.matrix);
+        }
+      }
+    }
   }
   function makeAircraft({ livery = "classic" } = {}) {
     if (livery === "jet") return makeJetAircraft();
@@ -35637,9 +36927,9 @@ ${windshieldOpeningShader(-8e-3)}
       const grain = document.createElement("canvas");
       grain.width = 256;
       grain.height = 256;
-      const gc = grain.getContext("2d"), image = gc.createImageData(256, 256), noise = randomGenerator(8721);
+      const gc = grain.getContext("2d"), image = gc.createImageData(256, 256), noise2 = randomGenerator(8721);
       for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
-        const i = (y * 256 + x) * 4, value = 220 + Math.round((noise() - 0.5) * 18 + Math.sin(y * 0.24) * 5);
+        const i = (y * 256 + x) * 4, value = 220 + Math.round((noise2() - 0.5) * 18 + Math.sin(y * 0.24) * 5);
         image.data[i] = image.data[i + 1] = image.data[i + 2] = value;
         image.data[i + 3] = 255;
       }
@@ -35771,7 +37061,9 @@ ${windshieldOpeningShader(-8e-3)}
       hullMaterial.map = texture;
       hullMaterial.color.set(16777215);
     }
-    const fuselage = mesh(group, fuselageGeometry, hullMaterial);
+    const fuselageMaterial = hullMaterial.clone();
+    fuselageMaterial.shadowSide = FrontSide;
+    const fuselage = mesh(group, fuselageGeometry, fuselageMaterial);
     fuselage.name = "Tapered fuselage";
     const classicStripes = [];
     if (!polished) for (const side of [-1, 1]) for (const [material2, offset, height] of [[teal, 0, 0.12], [gold, 0.11, 0.025]]) {
@@ -36052,7 +37344,7 @@ ${windshieldOpeningShader(-8e-3)}
       const label = side < 0 ? "Left" : "Right";
       sideWindow(side, FRONT_SIDE_WINDOW_PROFILE, label + " front side window");
       sideWindow(side, REAR_WINDOW_PROFILE, label + " rear side window");
-      box2(group, 0.035, 0.035, 0.18, teal, side * 0.746, 0.25, -0.03);
+      box3(group, 0.035, 0.035, 0.18, teal, side * 0.746, 0.25, -0.03);
     }
     const wingBaseY = 1.27, flapChord = 0.5;
     const { hingeGap, hingeCenter } = CESSNA_CONTROL_SECTION;
@@ -36252,6 +37544,7 @@ ${windshieldOpeningShader(-8e-3)}
     rudderMesh.name = "Plain rudder skin";
     const rudderCap = mesh(rudder, tailCrownGeometry(rudderOutline, paintEdge, finCrown, true).translate(0, -0.15, -rudderHinge), gold);
     rudderCap.name = "Red rudder tip";
+    const wheelGearStart = group.children.length;
     const wheels = [], gearWhite = standard(16777215, { metalness: 0.05, roughness: 0.5 });
     function addWheelFairing(name, [x, y, z], [width, height, length]) {
       const fairing = mesh(group, new SphereGeometry(1, 24, 16), cream, x, y, z);
@@ -36279,6 +37572,7 @@ ${windshieldOpeningShader(-8e-3)}
     noseTire.rotation.z = Math.PI / 2;
     wheels.push(noseTire);
     addWheelFairing("Nose wheel fairing", [0, -1.48, -2.52], [0.235, 0.29, 0.58]);
+    const wheelGear = group.children.slice(wheelGearStart);
     const spinnerRadius = 0.225;
     addRecessedIntakes(group, fuselage, hullMaterial, spinnerRadius * CESSNA_PROPELLER_SCALE);
     if (polished) addRedCowling(group, fuselage, teal);
@@ -36421,22 +37715,22 @@ ${windshieldOpeningShader(-8e-3)}
       controlSkin.envMapIntensity = 1.18;
       controlSkin.userData.neutralCessnaControlReflections = true;
       const movingSurfaces = /* @__PURE__ */ new Set([...flaps, ...ailerons, ...elevators, rudder]);
-      group.traverse((part) => {
-        if (!part.isMesh || part === fuselage || ![cream, gearWhite].includes(part.material)) return;
-        for (let ancestor = part.parent; ancestor; ancestor = ancestor.parent) {
+      group.traverse((part2) => {
+        if (!part2.isMesh || part2 === fuselage || ![cream, gearWhite].includes(part2.material)) return;
+        for (let ancestor = part2.parent; ancestor; ancestor = ancestor.parent) {
           if (movingSurfaces.has(ancestor)) {
-            if (ribbedControls.has(part)) {
-              part.material = controlSkin.clone();
-              addControlSurfaceRibs(part.material, part.geometry, ribbedControls.get(part));
-            } else part.material = controlSkin;
+            if (ribbedControls.has(part2)) {
+              part2.material = controlSkin.clone();
+              addControlSurfaceRibs(part2.material, part2.geometry, ribbedControls.get(part2));
+            } else part2.material = controlSkin;
             return;
           }
         }
-        if (part.userData.roundedLeadingEdge) {
-          part.material = hullMaterial;
+        if (part2.userData.roundedLeadingEdge) {
+          part2.material = hullMaterial;
           return;
         }
-        const geometry = part.geometry, positions = geometry.attributes.position, normals2 = geometry.attributes.normal, oldUV = geometry.attributes.uv, uv = [];
+        const geometry = part2.geometry, positions = geometry.attributes.position, normals2 = geometry.attributes.normal, oldUV = geometry.attributes.uv, uv = [];
         for (let i = 0; i < positions.count; i++) {
           let u, v;
           if (geometry.type === "CylinderGeometry") {
@@ -36444,7 +37738,7 @@ ${windshieldOpeningShader(-8e-3)}
             u = oldUV.getX(i) * 2 * Math.PI * radius / 2;
             v = oldUV.getY(i) * geometry.parameters.height / 2;
           } else {
-            const x = positions.getX(i) * part.scale.x, y = positions.getY(i) * part.scale.y, z = positions.getZ(i) * part.scale.z;
+            const x = positions.getX(i) * part2.scale.x, y = positions.getY(i) * part2.scale.y, z = positions.getZ(i) * part2.scale.z;
             const nx = Math.abs(normals2.getX(i)), ny = Math.abs(normals2.getY(i)), nz = Math.abs(normals2.getZ(i));
             if (ny >= nx && ny >= nz) {
               u = x / 2;
@@ -36460,7 +37754,7 @@ ${windshieldOpeningShader(-8e-3)}
           uv.push(u / 4, v / 2.5);
         }
         geometry.setAttribute("uv", new Float32BufferAttribute(uv, 2));
-        part.material = hullMaterial;
+        part2.material = hullMaterial;
       });
     }
     group.traverse((o) => {
@@ -36471,9 +37765,111 @@ ${windshieldOpeningShader(-8e-3)}
     });
     group.rotation.order = "YXZ";
     if (polished) applyPaintFinish(group, fuselage, hullMaterial);
-    const aircraft2 = applyReferenceProportions({ group, propeller: propeller2, flaps, ailerons, elevators, rudder, rudderAxis, wheels });
+    const aircraft2 = applyReferenceProportions({ group, propeller: propeller2, flaps, ailerons, elevators, rudder, rudderAxis, wheels, wheelGear });
     addDoorOutlines();
     return addCessnaLandingLights(addAircraftLights(addRudderDetails(aircraft2)));
+  }
+  var terrainGrid = { x: -7e3, z: -9500, width: 14e3, length: 34e3, cols: 112, rows: 280 };
+  var southdellDetail = { left: 57, right: 94, north: 178, south: 239, factor: 4 };
+  var terrainStepX = terrainGrid.width / terrainGrid.cols;
+  var terrainStepZ = terrainGrid.length / terrainGrid.rows;
+  function gridTerrainHeight(col, row) {
+    return terrainHeight(terrainGrid.x + col * terrainStepX, terrainGrid.z + row * terrainStepZ);
+  }
+  function interpolateTerrainCell(col, row, divisions, sample) {
+    const unit = 1 / divisions;
+    const left = Math.min(Math.floor(col * divisions) * unit, terrainGrid.cols - unit);
+    const north = Math.min(Math.floor(row * divisions) * unit, terrainGrid.rows - unit);
+    const x = (col - left) * divisions, z = (row - north) * divisions;
+    const ne = sample(left + unit, north), sw = sample(left, north + unit);
+    if (x + z <= 1) return (1 - x - z) * sample(left, north) + x * ne + z * sw;
+    return (x + z - 1) * sample(left + unit, north + unit) + (1 - x) * sw + (1 - z) * ne;
+  }
+  function detailedTerrainHeight(col, row) {
+    const { left, right, north, south } = southdellDetail;
+    if (col <= left || col >= right || row <= north || row >= south) {
+      return interpolateTerrainCell(col, row, 1, gridTerrainHeight);
+    }
+    return gridTerrainHeight(col, row);
+  }
+  function groundMeshHeight(x, z) {
+    const col = (x - terrainGrid.x) / terrainStepX, row = (z - terrainGrid.z) / terrainStepZ;
+    const { left, right, north, south, factor } = southdellDetail;
+    if (col >= left && col < right && row >= north && row < south) {
+      return interpolateTerrainCell(col, row, factor, detailedTerrainHeight);
+    }
+    return interpolateTerrainCell(col, row, 1, gridTerrainHeight);
+  }
+  function makeValleyTerrainGeometry() {
+    const { x, z, width, length, cols, rows } = terrainGrid;
+    const geometry = new PlaneGeometry(width, length, cols, rows);
+    geometry.rotateX(-Math.PI / 2);
+    geometry.translate(x + width / 2, 0, z + length / 2);
+    const original = geometry.getAttribute("position");
+    for (let i = 0; i < original.count; i++) {
+      original.setY(i, terrainHeight(original.getX(i), original.getZ(i)));
+    }
+    const { left, right, north, south, factor } = southdellDetail;
+    const positions = Array.from(original.array);
+    const detailCols = (right - left) * factor;
+    const detailRows = (south - north) * factor;
+    for (let row = 0; row <= detailRows; row++) {
+      for (let col = 0; col <= detailCols; col++) {
+        const c = left + col / factor, r = north + row / factor;
+        positions.push(x + c * terrainStepX, detailedTerrainHeight(c, r), z + r * terrainStepZ);
+      }
+    }
+    const indices = [];
+    const coarse = geometry.getIndex().array;
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        if (col < left || col >= right || row < north || row >= south) {
+          const start2 = (row * cols + col) * 6;
+          indices.push(...coarse.subarray(start2, start2 + 6));
+          continue;
+        }
+        const stride = detailCols + 1;
+        const start = original.count + (row - north) * factor * stride + (col - left) * factor;
+        for (let j = 0; j < factor; j++) {
+          for (let i = 0; i < factor; i++) {
+            const a = start + j * stride + i;
+            indices.push(a, a + stride, a + 1, a + stride, a + stride + 1, a + 1);
+          }
+        }
+      }
+    }
+    geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+    geometry.deleteAttribute("normal");
+    geometry.deleteAttribute("uv");
+    geometry.setIndex(indices);
+    return geometry.toNonIndexed();
+  }
+  function addSouthdellWaterGeometry(positions, indices) {
+    const center = positions.length / 3;
+    positions.push(...southdellLakeCenter);
+    for (const [x, z] of southdellLakeShore) positions.push(x, southdellLakeLevel, z);
+    for (let i = 0; i < southdellLakeShore.length; i++) {
+      indices.push(center, center + 1 + (i + 1) % southdellLakeShore.length, center + 1 + i);
+    }
+    for (const stream of southdellStreams) {
+      const start = positions.length / 3;
+      for (let i = 0; i < stream.length; i++) {
+        const [x, z, level, width] = stream[i];
+        const prev = stream[Math.max(0, i - 1)], next = stream[Math.min(stream.length - 1, i + 1)];
+        const dx = next[0] - prev[0], dz = next[1] - prev[1];
+        const scale = width / Math.hypot(dx, dz);
+        const offsetX = dz * scale, offsetZ = dx * scale;
+        for (const side of [-1, 1]) {
+          const px2 = x + side * offsetX, pz2 = z - side * offsetZ;
+          const y = southdellWaterSurface(px2, pz2, level) - 0.12;
+          positions.push(px2, y, pz2);
+        }
+        if (i > 0) {
+          const a = start + (i - 1) * 2;
+          indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+        }
+      }
+    }
   }
   function buildWorld(scene2) {
     const random = randomGenerator(2401), obstacles = [];
@@ -36496,12 +37892,7 @@ ${windshieldOpeningShader(-8e-3)}
     sun.shadow.bias = -25e-5;
     sun.shadow.normalBias = 0.35;
     scene2.add(sun, sun.target);
-    let geo = new PlaneGeometry(14e3, 34e3, 112, 280);
-    geo.rotateX(-Math.PI / 2);
-    geo.translate(0, 0, 7500);
-    const vertices = geo.attributes.position;
-    for (let i = 0; i < vertices.count; i++) vertices.setY(i, terrainHeight(vertices.getX(i), vertices.getZ(i)));
-    geo = geo.toNonIndexed();
+    const geo = makeValleyTerrainGeometry();
     geo.computeVertexNormals();
     const positions = geo.attributes.position, colors = new Float32Array(positions.count * 3), color = new Color();
     const southernTerrainRandom = randomGenerator(9731);
@@ -36527,11 +37918,25 @@ ${windshieldOpeningShader(-8e-3)}
         waterIndices.push(a2, a2 + 1, a2 + 2, a2 + 1, a2 + 3, a2 + 2);
       }
     }
+    const riverVertices = waterPositions.length / 3;
+    addSouthdellWaterGeometry(waterPositions, waterIndices);
     const waterGeo = new BufferGeometry();
-    waterGeo.setAttribute("position", new Float32BufferAttribute(waterPositions, 3));
+    const waterPosition = new Float32BufferAttribute(waterPositions, 3);
+    const lakeMask = new Float32Array(waterPosition.count);
+    lakeMask.fill(1, riverVertices, riverVertices + southdellLakeShore.length + 1);
+    waterGeo.setAttribute("valleyLakeVertex", new BufferAttribute(lakeMask, 1));
+    const waterNormals = new Float32BufferAttribute(new Float32Array(waterPosition.count * 3), 3);
+    const waterColors = new Float32BufferAttribute(new Float32Array(waterPosition.count * 4), 4);
+    for (let i = 0; i < waterPosition.count; i++) {
+      waterNormals.setXYZ(i, 0, 1, 0);
+      waterColors.setXYZW(i, 1, 1, 1, i < riverVertices ? 0.88 : 1);
+    }
+    waterGeo.setAttribute("position", waterPosition);
+    waterGeo.setAttribute("normal", waterNormals);
+    waterGeo.setAttribute("color", waterColors);
     waterGeo.setIndex(waterIndices);
-    waterGeo.computeVertexNormals();
-    const water = mesh(scene2, waterGeo, new MeshPhongMaterial({ color: 3911602, specular: 16769195, shininess: 110, transparent: true, opacity: 0.88, side: DoubleSide }));
+    const water = mesh(scene2, waterGeo, new MeshPhongMaterial({ color: 3911602, specular: 16769195, shininess: 110, transparent: true, vertexColors: true, side: DoubleSide }));
+    water.name = "Valley river and Southdell waters";
     const rippleGeometry = new BufferGeometry(), ripples = [];
     for (let i = 0; i < 450; i++) {
       const z = random() * 14e3 - 8e3, x = riverX(z) + (random() - 0.5) * 155, len = 5 + random() * 35;
@@ -36541,6 +37946,7 @@ ${windshieldOpeningShader(-8e-3)}
       const z = 6e3 + southernTerrainRandom() * 16600, x = riverX(z) + (southernTerrainRandom() - 0.5) * 155, len = 5 + southernTerrainRandom() * 35;
       ripples.push(x, 18.4, z, x + len, 18.4, z + 3);
     }
+    const lakeSurface = addSouthdellLakeSurface(scene2, water.material.color);
     rippleGeometry.setAttribute("position", new Float32BufferAttribute(ripples, 3));
     scene2.add(new LineSegments(rippleGeometry, new LineBasicMaterial({ color: 15198932, transparent: true, opacity: 0.18 })));
     const taxiPaint = standard(16767572, { emissive: 16761662, emissiveIntensity: 0.16, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
@@ -36572,14 +37978,14 @@ ${windshieldOpeningShader(-8e-3)}
     }
     function paintPavement(context, widthMeters, lengthMeters, seed, tiled = false) {
       const { width, height } = context.canvas;
-      const noise = randomGenerator(seed);
+      const noise2 = randomGenerator(seed);
       const patches = document.createElement("canvas");
       patches.width = Math.ceil(widthMeters / 3);
       patches.height = Math.ceil(lengthMeters / 5);
       const patchContext = patches.getContext("2d");
       const patchPixels = patchContext.createImageData(patches.width, patches.height);
       for (let i = 0; i < patchPixels.data.length; i += 4) {
-        const shade = Math.round((noise() - 0.5) * 20);
+        const shade = Math.round((noise2() - 0.5) * 20);
         patchPixels.data.set([82 + shade, 84 + shade, 88 + shade, 255], i);
       }
       if (tiled) {
@@ -36596,7 +38002,7 @@ ${windshieldOpeningShader(-8e-3)}
       const grainContext = grain.getContext("2d");
       const grainPixels = grainContext.createImageData(grain.width, grain.height);
       for (let i = 0; i < grainPixels.data.length; i += 4) {
-        const variation = noise() - 0.5;
+        const variation = noise2() - 0.5;
         const color2 = variation > 0 ? 255 : 0;
         const opacity = Math.abs(variation) * (variation > 0 ? 20 : 40);
         grainPixels.data.set([color2, color2, color2, opacity], i);
@@ -36620,7 +38026,7 @@ ${windshieldOpeningShader(-8e-3)}
     const tarmac = standard(16777215, { map: tarmacMap });
     tarmac.onBeforeCompile = shadeAsphalt;
     function pavedTarmac(parent, name, w, h, d, x, y, z) {
-      const pavement = box2(parent, w, h, d, tarmac, x, y, z);
+      const pavement = box3(parent, w, h, d, tarmac, x, y, z);
       const { position, normal, uv } = pavement.geometry.attributes;
       for (let i = 0; i < uv.count; i++) {
         if (normal.getY(i) === 1) uv.setXY(i, (x + position.getX(i)) / tarmacTileSize, -(z + position.getZ(i)) / tarmacTileSize);
@@ -36693,21 +38099,21 @@ ${windshieldOpeningShader(-8e-3)}
         `);
         }
       };
-      const runway = box2(parent, width, 0.22, length, [asphalt, asphalt, surface, asphalt, asphalt, asphalt], x, y, z);
+      const runway = box3(parent, width, 0.22, length, [asphalt, asphalt, surface, asphalt, asphalt, asphalt], x, y, z);
       runway.name = airport.name + " paved runway";
       runway.receiveShadow = true;
     }
     const cloudrestZ = AIRPORT.z, apron = AIRPORT_APRONS[0];
     pavedRunway(scene2, AIRPORT, AIRPORT.x, 20.13, cloudrestZ);
-    box2(scene2, 83, 0.04, 1140, grass, AIRPORT.x, 20.02, cloudrestZ).receiveShadow = true;
+    box3(scene2, 83, 0.04, 1140, grass, AIRPORT.x, 20.02, cloudrestZ).receiveShadow = true;
     pavedTarmac(scene2, "Cloudrest apron", apron.w, 0.12, apron.d, apron.x, 20.12, apron.z);
     pavedTarmac(scene2, "Cloudrest taxiway", 30, 0.22, apron.taxiD, -343, 20.13, apron.taxiZ);
-    box2(scene2, 118, 0.04, taxiLineWidth, taxiPaint, -359, 20.27, apron.taxiZ);
-    box2(scene2, taxiLineWidth, 0.04, 170, taxiPaint, apron.x, 20.27, apron.z);
+    box3(scene2, 118, 0.04, taxiLineWidth, taxiPaint, -359, 20.27, apron.taxiZ);
+    box3(scene2, taxiLineWidth, 0.04, 170, taxiPaint, apron.x, 20.27, apron.z);
     for (const offset of [205, 265, 375]) {
       const z = cloudrestZ + offset;
-      box2(scene2, 34, 0.04, parkingLineWidth, taxiPaint, -433, 20.28, z);
-      box2(scene2, parkingLineWidth, 0.04, 16, taxiPaint, -447, 20.28, z);
+      box3(scene2, 34, 0.04, parkingLineWidth, taxiPaint, -433, 20.28, z);
+      box3(scene2, parkingLineWidth, 0.04, 16, taxiPaint, -447, 20.28, z);
     }
     const hangars = [], metal = standard(9149592, { metalness: 0.35, roughness: 0.6 }), trim = standard(14277835), roofMetal = standard(4809567, { metalness: 0.45 }), safetyYellow = standard(15250255), lamp = standard(16770731, { emissive: 16762477, emissiveIntensity: 0.8 });
     function hangarWallMaterial(source) {
@@ -36854,25 +38260,25 @@ ${windshieldOpeningShader(-8e-3)}
       hangar.position.set(CLOUDREST_HANGAR_02.x, 20.2, z);
       scene2.add(hangar);
       hangars.push(hangar);
-      box2(hangar, CLOUDREST_HANGAR_02.width, 0.4, CLOUDREST_HANGAR_02.depth, stone, 0, 0, 0).name = "Hangar floor";
+      box3(hangar, CLOUDREST_HANGAR_02.width, 0.4, CLOUDREST_HANGAR_02.depth, stone, 0, 0, 0).name = "Hangar floor";
       const rearWall = index === 0 ? closedCourseWall : hangar;
       if (index === 0) {
         openCourseWall.name = "Hangar 01 open rear doors";
         openCourseWall.visible = false;
         hangar.add(closedCourseWall, openCourseWall);
         for (const side of [-1, 1]) {
-          box2(openCourseWall, 1, 18, 14, metal, -24, 9, side * 19);
-          box2(openCourseWall, 1.25, 16, 0.6, trim, -24, 8, side * courseHangar.doorHalfWidth);
+          box3(openCourseWall, 1, 18, 14, metal, -24, 9, side * 19);
+          box3(openCourseWall, 1.25, 16, 0.6, trim, -24, 8, side * courseHangar.doorHalfWidth);
         }
-        box2(openCourseWall, 1.8, 2, 52, trim, -24, 17, 0);
+        box3(openCourseWall, 1.8, 2, 52, trim, -24, 17, 0);
       }
-      box2(rearWall, 1, 18, 52, metal, -24, 9, 0);
+      box3(rearWall, 1, 18, 52, metal, -24, 9, 0);
       mesh(hangar, rearPeakWall, metal, -24.5, 0, 0).rotation.y = Math.PI / 2;
       addHangarWallPhoto(rearWall, "Hangar back wall photo", backWallMaterial, backWallPhoto, rearWallX, 0, Math.PI / 2);
       addHangarWallPhoto(hangar, "Hangar rear peak photo", backWallMaterial, rearPeakPhoto, rearWallX, 0, Math.PI / 2);
       addHangarWallPhoto(hangar, "Hangar rear header photo", sideWallMaterial, rearHeaderPhoto, -23.48, 0, Math.PI / 2);
       addHangarWallPhoto(hangar, "Hangar rear crossbeam photo", sideWallMaterial, rearCrossBeamPhoto, -23.47, 0, Math.PI / 2);
-      box2(hangar, headerBeamDepth, headerBeamHeight, 2 * sideWallZ, wallJoint, -23.39, rearCrossBeamY, 0).name = "Hangar rear crossbeam";
+      box3(hangar, headerBeamDepth, headerBeamHeight, 2 * sideWallZ, wallJoint, -23.39, rearCrossBeamY, 0).name = "Hangar rear crossbeam";
       const rearBayCount = 8;
       const rearBraceTop = ceilingAt(sideWallZ) - headerHeight;
       const braceSeamV = 1 - 56 / backWallImageHeight;
@@ -36885,27 +38291,27 @@ ${windshieldOpeningShader(-8e-3)}
         const middle = (left + right) / 2, halfSpan = (right - left) / 2;
         const length = Math.hypot(rearBraceRise, halfSpan);
         for (const end of [left, right]) {
-          const brace = box2(rearWall, 0.065, length, 0.095, rearBraceMetal, braceX, rearBraceCenterY, (middle + end) / 2);
-          brace.name = "Hangar rear bay brace";
-          brace.rotation.x = Math.atan2(end - middle, rearBraceRise);
+          const brace2 = box3(rearWall, 0.065, length, 0.095, rearBraceMetal, braceX, rearBraceCenterY, (middle + end) / 2);
+          brace2.name = "Hangar rear bay brace";
+          brace2.rotation.x = Math.atan2(end - middle, rearBraceRise);
         }
-        box2(rearWall, 0.065, rearBraceRise, 0.065, rearBraceMetal, braceX, rearBraceCenterY, middle).name = "Hangar rear bay upright";
-        box2(rearWall, 0.045, 0.13, 0.17, wallJoint, braceX + 0.031, rearBraceBottom, middle).name = "Hangar rear bay joint";
+        box3(rearWall, 0.065, rearBraceRise, 0.065, rearBraceMetal, braceX, rearBraceCenterY, middle).name = "Hangar rear bay upright";
+        box3(rearWall, 0.045, 0.13, 0.17, wallJoint, braceX + 0.031, rearBraceBottom, middle).name = "Hangar rear bay joint";
       }
       for (const side of [-1, 1]) {
-        box2(hangar, 48, 18, 1, metal, 0, 9, side * 26);
+        box3(hangar, 48, 18, 1, metal, 0, 9, side * 26);
         addHangarWallPhoto(hangar, "Hangar side wall photo", sideWallMaterial, sideWallPhoto, rearWallX + sideWallWidth / 2, side * sideWallZ, side === 1 ? Math.PI : 0);
-        box2(hangar, 47.7, headerBeamHeight, headerBeamDepth, wallJoint, 0.25, ceilingAt(sideWallZ) - 0.09, side * sideWallZ).name = "Hangar side header beam";
-        box2(hangar, 47.7, 0.22, 0.26, wallJoint, 0.25, hangarFloor + 0.08, side * (sideWallZ - 0.02));
-        box2(hangar, 0.28, sideWallHeight, 0.28, wallJoint, -23.39, hangarFloor + sideWallHeight / 2, side * (sideWallZ - 0.1));
-        const rearHeader = box2(hangar, headerBeamDepth, headerBeamHeight, sideWallZ / Math.cos(roofPitch), wallJoint, -23.39, ceilingAt(sideWallZ / 2) - 0.09, side * sideWallZ / 2);
+        box3(hangar, 47.7, headerBeamHeight, headerBeamDepth, wallJoint, 0.25, ceilingAt(sideWallZ) - 0.09, side * sideWallZ).name = "Hangar side header beam";
+        box3(hangar, 47.7, 0.22, 0.26, wallJoint, 0.25, hangarFloor + 0.08, side * (sideWallZ - 0.02));
+        box3(hangar, 0.28, sideWallHeight, 0.28, wallJoint, -23.39, hangarFloor + sideWallHeight / 2, side * (sideWallZ - 0.1));
+        const rearHeader = box3(hangar, headerBeamDepth, headerBeamHeight, sideWallZ / Math.cos(roofPitch), wallJoint, -23.39, ceilingAt(sideWallZ / 2) - 0.09, side * sideWallZ / 2);
         rearHeader.name = "Hangar rear header beam";
         rearHeader.rotation.x = side * roofPitch;
-        box2(hangar, 49, 1.3, 1.4, trim, 0, 1, side * 26);
-        for (let x = -22; x <= 22; x += 4) box2(hangar, 0.18, 17, 0.35, trim, x, 9, side * 26.6);
+        box3(hangar, 49, 1.3, 1.4, trim, 0, 1, side * 26);
+        for (let x = -22; x <= 22; x += 4) box3(hangar, 0.18, 17, 0.35, trim, x, 9, side * 26.6);
         for (let x = -16; x <= 16; x += 8) {
-          box2(hangar, 5.8, 3, 0.15, glass, x, 14.5, side * 26.7);
-          box2(hangar, 0.16, 3.2, 0.3, trim, x, 14.5, side * 26.8);
+          box3(hangar, 5.8, 3, 0.15, glass, x, 14.5, side * 26.7);
+          box3(hangar, 0.16, 3.2, 0.3, trim, x, 14.5, side * 26.8);
         }
         const roofSlope = new Group();
         roofSlope.position.set(0, 21.5, side * 13);
@@ -36916,25 +38322,25 @@ ${windshieldOpeningShader(-8e-3)}
           mesh(roofSlope, skylightPane, skylightGlass, x, 0.28, 0).name = "Hangar skylight";
           mesh(roofSlope, skylightMullion, roofMetal, x, 0, 0);
         }
-        box2(hangar, 51, 0.5, 0.6, trim, 0, 18, side * 26.4);
-        box2(hangar, 1.2, 18, 2, trim, 24, 9, side * 25);
-        box2(hangar, 0.65, 15, 12, metal, 24.4, 7.5, side * 18);
-        for (let doorZ = 13; doorZ <= 23; doorZ += 2) box2(hangar, 0.2, 14, 0.18, trim, 24.85, 7.5, side * doorZ);
-        box2(hangar, 0.2, 2.2, 8, glass, 24.85, 11.7, side * 18);
-        box2(hangar, 0.4, 1, 2, lamp, 25.1, 17, side * 17);
-        box2(hangar, 0.22, 0.1, 17, paint, 42, 0.15, side * 11);
+        box3(hangar, 51, 0.5, 0.6, trim, 0, 18, side * 26.4);
+        box3(hangar, 1.2, 18, 2, trim, 24, 9, side * 25);
+        box3(hangar, 0.65, 15, 12, metal, 24.4, 7.5, side * 18);
+        for (let doorZ = 13; doorZ <= 23; doorZ += 2) box3(hangar, 0.2, 14, 0.18, trim, 24.85, 7.5, side * doorZ);
+        box3(hangar, 0.2, 2.2, 8, glass, 24.85, 11.7, side * 18);
+        box3(hangar, 0.4, 1, 2, lamp, 25.1, 17, side * 17);
+        box3(hangar, 0.22, 0.1, 17, paint, 42, 0.15, side * 11);
         const bollard = mesh(hangar, new CylinderGeometry(0.4, 0.4, 2.3, 8), safetyYellow, 28, 1.15, side * 25);
         bollard.castShadow = true;
       }
-      box2(hangar, 1.8, 2, 52, trim, 24, 17, 0);
-      box2(hangar, 51, 0.55, 1.1, trim, 0, 25, 0);
+      box3(hangar, 1.8, 2, 52, trim, 24, 17, 0);
+      box3(hangar, 51, 0.55, 1.1, trim, 0, 25, 0);
       mesh(hangar, rearPeakWall, metal, 23.5, 0, 0).rotation.y = Math.PI / 2;
-      box2(hangar, 49, 0.31, 0.9, wallJoint, 0, ceilingAt(0) - 0.16, 0);
-      box2(hangar, 0.26, 0.22, 50.7, wallJoint, -23.38, hangarFloor + 0.08, 0);
-      box2(hangar, 0.25, 7, 3.5, roofMetal, -24.6, 3.5, 17);
-      box2(hangar, 0.3, 0.2, 0.5, trim, -24.8, 3.6, 16);
-      box2(hangar, 5, 2, 5, metal, -10, 25.5, 0);
-      box2(hangar, 6, 0.4, 6, trim, -10, 26.7, 0);
+      box3(hangar, 49, 0.31, 0.9, wallJoint, 0, ceilingAt(0) - 0.16, 0);
+      box3(hangar, 0.26, 0.22, 50.7, wallJoint, -23.38, hangarFloor + 0.08, 0);
+      box3(hangar, 0.25, 7, 3.5, roofMetal, -24.6, 3.5, 17);
+      box3(hangar, 0.3, 0.2, 0.5, trim, -24.8, 3.6, 16);
+      box3(hangar, 5, 2, 5, metal, -10, 25.5, 0);
+      box3(hangar, 6, 0.4, 6, trim, -10, 26.7, 0);
       const signCanvas = document.createElement("canvas");
       signCanvas.width = 512;
       signCanvas.height = 96;
@@ -36951,7 +38357,7 @@ ${windshieldOpeningShader(-8e-3)}
       const plaque = mesh(hangar, new PlaneGeometry(20, 3.75), new MeshBasicMaterial({ map: new CanvasTexture(signCanvas) }), 25, 20, 0);
       plaque.rotation.y = Math.PI / 2;
       plaque.name = "Hangar sign";
-      box2(hangar, 26, 0.08, 0.25, paint, 41, 0.15, 0);
+      box3(hangar, 26, 0.08, 0.25, paint, 41, 0.15, 0);
       hangar.traverse((o) => {
         if (o.isMesh && o.material !== skylightGlass) {
           o.castShadow = true;
@@ -36964,11 +38370,11 @@ ${windshieldOpeningShader(-8e-3)}
       obstacles.push(index === 0 ? courseHangarObstacle : { x: -475, z, w: 52, d: 56, top: 47.5 });
     }
     const terminalZ = cloudrestZ + 50;
-    box2(scene2, 36, 11, 25, stone, -430, 25.5, terminalZ).castShadow = true;
-    box2(scene2, 38, 1, 28, roof, -430, 31.5, terminalZ);
-    box2(scene2, 9, 25, 9, stone, -458, 32.5, terminalZ).castShadow = true;
-    box2(scene2, 13, 7, 13, glass, -458, 48.5, terminalZ).castShadow = true;
-    box2(scene2, 15, 1, 15, roof, -458, 52.5, terminalZ).castShadow = true;
+    box3(scene2, 36, 11, 25, stone, -430, 25.5, terminalZ).castShadow = true;
+    box3(scene2, 38, 1, 28, roof, -430, 31.5, terminalZ);
+    box3(scene2, 9, 25, 9, stone, -458, 32.5, terminalZ).castShadow = true;
+    box3(scene2, 13, 7, 13, glass, -458, 48.5, terminalZ).castShadow = true;
+    box3(scene2, 15, 1, 15, roof, -458, 52.5, terminalZ).castShadow = true;
     obstacles.push({ x: -430, z: terminalZ, w: 42, d: 28, top: 32 }, { x: -458, z: terminalZ, w: 16, d: 16, top: 54 });
     const parked = makeAircraft().group;
     parked.position.set(-414, AIRPORT.elevation + GROUND_CLEARANCE, cloudrestZ + 300);
@@ -36978,12 +38384,12 @@ ${windshieldOpeningShader(-8e-3)}
     remote.name = a.name;
     remote.position.set(a.x, a.elevation, a.z);
     scene2.add(remote);
-    box2(remote, a.width + 24, 0.04, a.length + 40, grass, 0, 0.02, 0).receiveShadow = true;
+    box3(remote, a.width + 24, 0.04, a.length + 40, grass, 0, 0.02, 0).receiveShadow = true;
     pavedRunway(remote, a, 0, 0.13, 0);
     pavedTarmac(remote, "Ridgeview apron", 140, 0.12, 230, 100, 0.12, 100);
     pavedTarmac(remote, "Ridgeview taxiway", 5, 0.22, 20, 27.5, 0.13, 80);
-    box2(remote, 100, 0.04, taxiLineWidth, taxiPaint, 50, 0.26, 80);
-    box2(remote, taxiLineWidth, 0.04, 180, taxiPaint, 100, 0.26, 100);
+    box3(remote, 100, 0.04, taxiLineWidth, taxiPaint, 50, 0.26, 80);
+    box3(remote, taxiLineWidth, 0.04, 180, taxiPaint, 100, 0.26, 100);
     const remoteHangar = hangars[0].clone(true);
     remoteHangar.name = "Ridgeview Hangar";
     remoteHangar.position.set(a.x + 175, a.elevation + 0.2, a.z + 100);
@@ -37008,43 +38414,43 @@ ${windshieldOpeningShader(-8e-3)}
       }
     });
     hangars.push(remoteHangar);
-    box2(remote, 34, 10, 24, stone, 155, 5, -15).castShadow = true;
-    box2(remote, 37, 1, 27, roofMetal, 155, 10.5, -15);
-    box2(remote, 26, 3, 0.2, glass, 155, 6, -27.2);
-    box2(remote, 9, 23, 9, stone, 190, 11.5, -15);
-    box2(remote, 13, 6, 13, glass, 190, 26, -15);
-    box2(remote, 15, 1, 15, roofMetal, 190, 29.5, -15);
+    box3(remote, 34, 10, 24, stone, 155, 5, -15).castShadow = true;
+    box3(remote, 37, 1, 27, roofMetal, 155, 10.5, -15);
+    box3(remote, 26, 3, 0.2, glass, 155, 6, -27.2);
+    box3(remote, 9, 23, 9, stone, 190, 11.5, -15);
+    box3(remote, 13, 6, 13, glass, 190, 26, -15);
+    box3(remote, 15, 1, 15, roofMetal, 190, 29.5, -15);
     const remoteParked = makeAircraft().group;
     remoteParked.position.set(95, GROUND_CLEARANCE, 130);
     remoteParked.rotation.y = -Math.PI / 2;
     remote.add(remoteParked);
-    box2(remote, 0.3, 12, 0.3, trim, 75, 6, -75);
+    box3(remote, 0.3, 12, 0.3, trim, 75, 6, -75);
     const sock = mesh(remote, new CylinderGeometry(1.1, 0.55, 5, 12, 1, true), safetyYellow, 77, 12, -75);
     sock.rotation.z = Math.PI / 2;
     for (const z of [45, 95, 145]) {
-      box2(remote, 35, 0.04, 0.25, paint, 100, 0.24, z);
-      box2(remote, 0.25, 0.04, 18, paint, 87, 0.24, z);
+      box3(remote, 35, 0.04, 0.25, paint, 100, 0.24, z);
+      box3(remote, 0.25, 0.04, 18, paint, 87, 0.24, z);
     }
     obstacles.push({ x: a.x + 175, z: a.z + 100, w: 52, d: 56, top: a.elevation + 27.5 }, { x: a.x + 155, z: a.z - 15, w: 38, d: 28, top: a.elevation + 12 }, { x: a.x + 190, z: a.z - 15, w: 16, d: 16, top: a.elevation + 31 });
     remote.traverse((o) => {
       if (o.isMesh) o.receiveShadow = true;
     });
-    for (const x of [-1060, -895, -730, -565]) box2(scene2, 11, 0.05, 1100, road, x, 20.08, cloudrestZ + 115).receiveShadow = true;
-    for (const offset of [-310, -90, 130, 350, 570]) box2(scene2, 520, 0.05, 10, road, -810, 20.09, cloudrestZ + offset).receiveShadow = true;
+    for (const x of [-1060, -895, -730, -565]) box3(scene2, 11, 0.05, 1100, road, x, 20.08, cloudrestZ + 115).receiveShadow = true;
+    for (const offset of [-310, -90, 130, 350, 570]) box3(scene2, 520, 0.05, 10, road, -810, 20.09, cloudrestZ + offset).receiveShadow = true;
     const houseLights = createHouseLights(scene2, randomGenerator(86753));
     const houseMaterials = [14796957, 13223594, 14931126, 13941388, 12830382].map((c) => standard(c));
     for (let row = 0; row < 5; row++) for (let col = 0; col < 8; col++) {
       const x = -1025 + col * 58 + (random() - 0.5) * 13, z = cloudrestZ - 250 + row * 180 + random() * 50, w = 15 + random() * 9, d = 18 + random() * 10, h = 8 + random() * 7;
-      box2(scene2, w + 5, 0.08, d + 7, grass, x, 20.1, z);
-      const home = box2(scene2, w, h, d, houseMaterials[Math.floor(random() * houseMaterials.length)], x, 20 + h / 2, z);
+      box3(scene2, w + 5, 0.08, d + 7, grass, x, 20.1, z);
+      const home = box3(scene2, w, h, d, houseMaterials[Math.floor(random() * houseMaterials.length)], x, 20 + h / 2, z);
       home.castShadow = true;
       home.receiveShadow = true;
       const roofMesh = mesh(scene2, new ConeGeometry(Math.max(w, d) * 0.77, h * 0.55, 4), roof, x, 20 + h + h * 0.275, z);
       roofMesh.rotation.y = Math.PI / 4;
       roofMesh.scale.z = d / w;
       roofMesh.castShadow = true;
-      box2(scene2, w * 0.75, h * 0.25, 0.06, glass, x, 20 + h * 0.65, z - d / 2 - 0.04);
-      box2(scene2, 2, 4, 2, stone, x + w * 0.2, 20 + h + 4, z);
+      box3(scene2, w * 0.75, h * 0.25, 0.06, glass, x, 20 + h * 0.65, z - d / 2 - 0.04);
+      box3(scene2, 2, 4, 2, stone, x + w * 0.2, 20 + h + 4, z);
       houseLights.addHouse({ x, z, w, d, h });
       obstacles.push({ x, z, w, d, top: 20 + h * 1.6 });
     }
@@ -37052,8 +38458,8 @@ ${windshieldOpeningShader(-8e-3)}
     church.name = "Cloudrest church";
     church.position.set(-815, 20, cloudrestZ + 555);
     scene2.add(church);
-    box2(church, 30, 15, 45, stone, 0, 7.5, 0).castShadow = true;
-    box2(church, 10, 36, 10, stone, 0, 18, -27).castShadow = true;
+    box3(church, 30, 15, 45, stone, 0, 7.5, 0).castShadow = true;
+    box3(church, 10, 36, 10, stone, 0, 18, -27).castShadow = true;
     mesh(church, new ConeGeometry(8, 20, 4), standard(5076078), 0, 46, -27).rotation.y = Math.PI / 4;
     function churchArch(halfWidth, sill, spring, tip) {
       const shape = new Shape();
@@ -37094,22 +38500,19 @@ ${windshieldOpeningShader(-8e-3)}
     scene2.add(south);
     const dirt = standard(10450256), markerPaint = standard(14997689), barnRoof = standard(7037009);
     const stripSurface = makeDirtRunwaySurface(randomGenerator(23191));
-    const dirtRunway = box2(south, strip.width, 0.08, strip.length, [dirt, dirt, stripSurface, dirt, dirt, dirt], strip.x, 0.07, strip.z);
+    const dirtRunway = box3(south, strip.width, 0.08, strip.length, [dirt, dirt, stripSurface, dirt, dirt, dirt], strip.x, 0.07, strip.z);
     dirtRunway.name = "Southdell dirt runway";
     dirtRunway.receiveShadow = true;
-    for (const side of [-1, 1]) {
-      for (const end of [-1, 1]) box2(south, 2.4, 0.075, 6, markerPaint, strip.x + side * (strip.width / 2 + 2), 0.08, strip.z + end * (strip.length / 2 - 9));
-      for (let dz = -350; dz <= 350; dz += 100) box2(south, 1.6, 0.065, 2.5, markerPaint, strip.x + side * (strip.width / 2 + 2), 0.07, strip.z + dz);
-    }
     const turnout = AIRPORT_APRONS.find((apron2) => apron2.airport === strip);
-    box2(south, turnout.w, 0.075, turnout.d, dirt, turnout.x, 0.045, turnout.z).receiveShadow = true;
-    box2(south, turnout.taxiW, 0.07, turnout.taxiD, dirt, turnout.taxiX, 0.05, turnout.taxiZ).receiveShadow = true;
-    box2(south, 11, 0.05, 366, road, village.x, 0.07, village.z + 17).receiveShadow = true;
-    box2(south, 260, 0.05, 9, road, village.x + 84, 0.07, village.z + 156).receiveShadow = true;
+    addDirtRunwayMarkers(south, strip, turnout);
+    box3(south, turnout.w, 0.075, turnout.d, dirt, turnout.x, 0.045, turnout.z).receiveShadow = true;
+    box3(south, turnout.taxiW, 0.07, turnout.taxiD, dirt, turnout.taxiX, 0.05, turnout.taxiZ).receiveShadow = true;
+    box3(south, 11, 0.05, 366, road, village.x, 0.07, village.z + 17).receiveShadow = true;
+    box3(south, 260, 0.05, 9, road, village.x + 84, 0.07, village.z + 156).receiveShadow = true;
     for (let row = 0; row < 2; row++) for (let col = 0; col < 6; col++) {
       const x = village.x + (row === 0 ? -1 : 1) * (32 + southernTerrainRandom() * 24), z = village.z - 140 + col * 52 + southernTerrainRandom() * 14;
       const w = 13 + southernTerrainRandom() * 7, d = 17 + southernTerrainRandom() * 7, h = 7 + southernTerrainRandom() * 4;
-      const home = box2(south, w, h, d, houseMaterials[(row + col) % houseMaterials.length], x, h / 2, z);
+      const home = box3(south, w, h, d, houseMaterials[(row + col) % houseMaterials.length], x, h / 2, z);
       home.castShadow = home.receiveShadow = true;
       const cap = mesh(south, new ConeGeometry(Math.max(w, d) * 0.77, h * 0.54, 4), row === 0 ? roof : barnRoof, x, h * 1.27, z);
       cap.rotation.y = Math.PI / 4;
@@ -37118,33 +38521,28 @@ ${windshieldOpeningShader(-8e-3)}
       houseLights.addHouse({ x, z, w, d, h, baseY: strip.elevation });
       obstacles.push({ x, z, w, d, top: strip.elevation + h * 1.55 });
     }
-    box2(south, 29, 9, 24, metal, turnout.x - 32, 4.5, turnout.z).castShadow = true;
-    box2(south, 32, 1.3, 27, barnRoof, turnout.x - 32, 9.65, turnout.z).castShadow = true;
+    box3(south, 29, 9, 24, metal, turnout.x - 32, 4.5, turnout.z).castShadow = true;
+    box3(south, 32, 1.3, 27, barnRoof, turnout.x - 32, 9.65, turnout.z).castShadow = true;
     obstacles.push({ x: turnout.x - 32, z: turnout.z, w: 32, d: 27, top: strip.elevation + 10.3 });
     const sockX = strip.x - 41, sockZ = strip.z - 125;
-    box2(south, 0.35, 7, 0.35, trim, sockX, 3.5, sockZ);
+    box3(south, 0.35, 7, 0.35, trim, sockX, 3.5, sockZ);
     const southSock = mesh(south, new CylinderGeometry(0.46, 0.92, 3.6, 12, 1, true), safetyYellow, sockX - 1.8, 6.8, sockZ);
     southSock.rotation.z = Math.PI / 2;
     obstacles.push({ x: sockX, z: sockZ, w: 0.45, d: 0.45, top: strip.elevation + 7 });
-    const southBridgeZ = strip.z - 750, southBridgeX = riverX(southBridgeZ), southBridgeLength = 2 * riverWidth(southBridgeZ) + 72;
+    const southBridgeZ = southdellBridgeZ;
+    const southBridgeX = riverX(southBridgeZ), southBridgeLength = 2 * riverWidth(southBridgeZ) + 72;
     const westBank = southBridgeX - southBridgeLength / 2, eastBank = southBridgeX + southBridgeLength / 2;
     const crossing = new Group();
     crossing.name = "Southdell timber bridge";
     scene2.add(crossing);
     const timber = standard(8414027), deckTimber = standard(10782309);
-    terrain.updateMatrixWorld(true);
-    const groundRay = new Raycaster(new Vector3(), new Vector3(0, -1, 0));
-    function groundMeshHeight(x, z) {
-      groundRay.ray.origin.set(x, 2500, z);
-      return groundRay.intersectObject(terrain, false)[0]?.point.y ?? terrainHeight(x, z);
-    }
     const deckTop = Math.max(groundMeshHeight(westBank, southBridgeZ), groundMeshHeight(eastBank, southBridgeZ)) + 2.6;
     const bridgeRoadWidth = 12, deckBottom = deckTop - 2.2, southBridgeObstacles = [];
     function bridgePart(x, z, w, d, bottom2, top2, material2, kind) {
-      const part = box2(crossing, w, top2 - bottom2, d, material2, x, (bottom2 + top2) / 2, z);
-      part.castShadow = part.receiveShadow = true;
+      const part2 = box3(crossing, w, top2 - bottom2, d, material2, x, (bottom2 + top2) / 2, z);
+      part2.castShadow = part2.receiveShadow = true;
       if (kind) southBridgeObstacles.push({ x, z, w, d, bottom: bottom2, top: top2, kind });
-      return part;
+      return part2;
     }
     bridgePart(southBridgeX, southBridgeZ, southBridgeLength, bridgeRoadWidth, deckBottom, deckTop, deckTimber, "bridge deck");
     for (const side of [-1, 1]) {
@@ -37183,13 +38581,34 @@ ${windshieldOpeningShader(-8e-3)}
     }
     const westApproach = [
       [village.x, village.z - 163],
-      [village.x, southBridgeZ + 58],
-      [village.x + 58, southBridgeZ],
+      [village.x, 18410],
+      [village.x - 240, 18295],
+      [-1350, 18010],
+      [-1370, 16450],
+      [-1260, 15060],
+      [-1120, 13700],
+      [-910, southBridgeZ + 280],
+      [-620, southBridgeZ + 60],
       [westBank - 55, southBridgeZ],
       [westBank, southBridgeZ, deckTop]
     ];
     const eastApproach = [[eastBank, southBridgeZ, deckTop], [eastBank + 55, southBridgeZ], [eastBank + 225, southBridgeZ + 40]];
-    for (const approach of [westApproach, eastApproach]) for (let i = 1; i < approach.length; i++) bridgeRoad(approach[i - 1], approach[i]);
+    const bridgeApproaches = [westApproach, eastApproach];
+    for (const approach of bridgeApproaches) for (let i = 1; i < approach.length; i++) bridgeRoad(approach[i - 1], approach[i]);
+    function nearBridgeRoad(x, z) {
+      for (const approach of bridgeApproaches) {
+        for (let i = 1; i < approach.length; i++) {
+          const [ax, az] = approach[i - 1], [bx, bz] = approach[i];
+          if (z < Math.min(az, bz) - 18 || z > Math.max(az, bz) + 18) continue;
+          const dx = bx - ax, dz = bz - az;
+          const t = MathUtils.clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+          if (Math.hypot(x - ax - t * dx, z - az - t * dz) < 18) return true;
+        }
+      }
+      return false;
+    }
+    const waterLanding = addLakeDock(scene2, groundMeshHeight);
+    obstacles.push({ x: waterLanding.x, z: waterLanding.z, w: waterLanding.w, d: waterLanding.d, top: waterLanding.top });
     const treeCount = 4800, hillTreeCount = 96, treeCapacity = treeCount + hillTreeCount;
     const trunks = new InstancedMesh(new CylinderGeometry(0.65, 1, 6, 5), standard(7363902), treeCapacity);
     const pines = new InstancedMesh(new ConeGeometry(5, 19, 7), standard(3433811), treeCapacity);
@@ -37213,39 +38632,76 @@ ${windshieldOpeningShader(-8e-3)}
       tops.setColorAt(count, tint.clone().multiplyScalar(1.15));
       count++;
     }
-    function plantTrees(target, minZ, maxZ, nextRandom) {
+    function plantTrees(target, minZ, maxZ, nextRandom, clustered = false) {
       let attempts = 0;
       while (count < target && attempts++ < 3e4) {
         const x = (nextRandom() - 0.5) * 10500, z = minZ + nextRandom() * (maxZ - minZ), y = terrainHeight(x, z), riverDistance = Math.abs(x - riverX(z));
         if (LANDING_SITES.some((a2) => Math.abs(x - a2.x) < 280 && Math.abs(z - a2.z) < a2.length / 2 + 140) || y > 1450 || riverDistance < riverWidth(z) + 45 || x > -1160 && x < -210 && z > cloudrestZ - 580 && z < cloudrestZ + 770) continue;
         if (Math.abs(x - village.x) < 225 && Math.abs(z - village.z) < 265) continue;
-        if (Math.abs(z - southBridgeZ) < 62 && x > village.x - 18 && x < eastBank + 240 || Math.abs(x - village.x) < 18 && z > southBridgeZ && z < village.z) continue;
-        plantTree(x, y, z, nextRandom);
+        if (nearBridgeRoad(x, z) || nearSouthdellWaterBank(x, z) || Math.hypot(x - lakeDock.cabinX, z - lakeDock.cabinZ) < 40) continue;
+        if (clustered && nextRandom() > 0.025 + 0.94 * groveCover(x, z, y) ** 1.25) continue;
+        plantTree(x, clustered ? groundMeshHeight(x, z) : y, z, nextRandom);
       }
     }
     plantTrees(2400, -7500, 6e3, random);
     plantTrees(treeCount, 6e3, 22300, southernTerrainRandom);
-    const hillRandom = randomGenerator(18427);
-    for (let i = 0; i < hillTreeCount; i++) {
-      const angle = hillRandom() * Math.PI * 2, radius = Math.sqrt(hillRandom()) * 0.86;
-      const x = SOUTHDELL_HILL.x + Math.cos(angle) * radius * SOUTHDELL_HILL.radiusX;
-      const z = SOUTHDELL_HILL.z + Math.sin(angle) * radius * SOUTHDELL_HILL.radiusZ;
-      plantTree(x, groundMeshHeight(x, z), z, hillRandom);
+    function plantSouthdellHill() {
+      const hillRandom = randomGenerator(18427);
+      for (let i = 0; i < hillTreeCount; i++) {
+        const angle = hillRandom() * Math.PI * 2, radius = Math.sqrt(hillRandom()) * 0.86;
+        const x = SOUTHDELL_HILL.x + Math.cos(angle) * radius * SOUTHDELL_HILL.radiusX;
+        const z = SOUTHDELL_HILL.z + Math.sin(angle) * radius * SOUTHDELL_HILL.radiusZ;
+        plantTree(x, groundMeshHeight(x, z), z, hillRandom);
+      }
     }
-    for (const m of [trunks, pines, tops]) {
-      m.name = "Forest trees";
-      m.count = count;
-      m.castShadow = false;
-      m.receiveShadow = false;
-      scene2.add(m);
+    plantSouthdellHill();
+    const forestMeshes = [trunks, pines, tops];
+    for (const mesh2 of forestMeshes) {
+      mesh2.name = "Forest trees";
+      mesh2.count = count;
+      mesh2.castShadow = false;
+      mesh2.receiveShadow = false;
+      scene2.add(mesh2);
+    }
+    function snapshotForest() {
+      return { count, meshes: forestMeshes.map((mesh2) => ({
+        matrices: mesh2.instanceMatrix.array.slice(),
+        colors: mesh2.instanceColor?.array.slice()
+      })) };
+    }
+    let originalForest, valleyGroves, grovesActive = false;
+    function setValleyGroves(enabled) {
+      if (enabled === grovesActive) return;
+      if (enabled && !valleyGroves) {
+        originalForest = snapshotForest();
+        count = 0;
+        plantTrees(2400, -7500, 6e3, randomGenerator(712567), true);
+        plantTrees(treeCount, 6e3, 22300, randomGenerator(258077), true);
+        plantSouthdellHill();
+        valleyGroves = snapshotForest();
+      }
+      const preset = enabled ? valleyGroves : originalForest;
+      count = preset.count;
+      for (let i = 0; i < forestMeshes.length; i++) {
+        const mesh2 = forestMeshes[i], saved = preset.meshes[i];
+        mesh2.count = count;
+        mesh2.instanceMatrix.array.set(saved.matrices);
+        mesh2.instanceMatrix.needsUpdate = true;
+        if (saved.colors) {
+          mesh2.instanceColor.array.set(saved.colors);
+          mesh2.instanceColor.needsUpdate = true;
+        }
+        mesh2.boundingSphere = null;
+      }
+      grovesActive = enabled;
     }
     const bridgeZ = -1200, bridgeX = riverX(bridgeZ), wood = standard(9792327);
-    box2(scene2, 360, 3, 18, wood, bridgeX, 32, bridgeZ).castShadow = true;
+    box3(scene2, 360, 3, 18, wood, bridgeX, 32, bridgeZ).castShadow = true;
     for (const z of [bridgeZ - 10, bridgeZ + 10]) {
-      box2(scene2, 365, 1, 1, wood, bridgeX, 37, z);
-      for (let x = bridgeX - 170; x < bridgeX + 180; x += 22) box2(scene2, 1, 6, 1, wood, x, 34, z);
+      box3(scene2, 365, 1, 1, wood, bridgeX, 37, z);
+      for (let x = bridgeX - 170; x < bridgeX + 180; x += 22) box3(scene2, 1, 6, 1, wood, x, 34, z);
     }
-    for (const x of [bridgeX - 120, bridgeX, bridgeX + 120]) box2(scene2, 5, 19, 13, stone, x, 22, bridgeZ);
+    for (const x of [bridgeX - 120, bridgeX, bridgeX + 120]) box3(scene2, 5, 19, 13, stone, x, 22, bridgeZ);
     const bridgeObstacles = [
       { x: bridgeX, z: bridgeZ, w: 360, d: 18, bottom: 30.5, top: 33.5, kind: "bridge deck" },
       ...[-1, 1].map((side) => ({ x: bridgeX, z: bridgeZ + side * 10, w: 365, d: 1, bottom: 31, top: 37.5, kind: "bridge railing" })),
@@ -37322,8 +38778,8 @@ ${windshieldOpeningShader(-8e-3)}
       }
     }
     const markingMaterials = /* @__PURE__ */ new Set([paint, taxiPaint, markerPaint]);
-    scene2.traverse((part) => {
-      if (part.isMesh && markingMaterials.has(part.material)) part.receiveShadow = true;
+    scene2.traverse((part2) => {
+      if (part2.isMesh && markingMaterials.has(part2.material)) part2.receiveShadow = true;
     });
     const hangarFootprints = hangars.map((hangar) => {
       const floor = hangar.getObjectByName("Hangar floor");
@@ -37344,7 +38800,7 @@ ${windshieldOpeningShader(-8e-3)}
     hangars[1].add(homePickup);
     const homeMarker = airportMarkers[0], airportLighting = createAirportLighting(scene2, AIRPORTS, hangarFootprints), hangarLighting = createHangarLighting(scene2, hangars);
     obstacles.push({ ...CLOUDREST_TAXIWAY_LIGHT, w: 0.5, d: 0.5, top: 45.5 }, { x: SECOND_AIRPORT.x + 148, z: SECOND_AIRPORT.z + 60, w: 0.5, d: 0.5, top: SECOND_AIRPORT.elevation + 25.5 });
-    return { sky, sun, water, bridge, southBridge, deliveryParking: addDeliveryParking(scene2), homePickup, updateRunwayFocus, setRunwayDarkening, airportLighting, houseLights, hangarLighting, hangars, parkedAircraft, setParkedLivery, remoteAirport: remote, southSettlement: south, dirtRunway, airportMarkers, gates, courseHoops, setObstacleCourse, homeMarker, obstacles, terrain, trees: count };
+    return { sky, sun, water, lakeSurface, setValleyGroves, bridge, southBridge, waterLanding, floatWaterEffects: createFloatWaterEffects(scene2, water), deliveryParking: addDeliveryParking(scene2), homePickup, updateRunwayFocus, setRunwayDarkening, airportLighting, houseLights, hangarLighting, hangars, parkedAircraft, setParkedLivery, remoteAirport: remote, southSettlement: south, dirtRunway, airportMarkers, gates, courseHoops, setObstacleCourse, homeMarker, obstacles, terrain, trees: count };
   }
 
   // hangar-reflections.js
@@ -37434,16 +38890,16 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       aircraft2.updateMatrixWorld(true);
       for (const child of aircraft2.children) {
         if (child === dashboard2) continue;
-        child.traverseVisible((part) => {
-          if (!part.isMesh) return;
-          let proxy = proxies.get(part);
+        child.traverseVisible((part2) => {
+          if (!part2.isMesh) return;
+          let proxy = proxies.get(part2);
           if (!proxy) {
-            proxy = new Mesh(part.geometry, silhouette);
+            proxy = new Mesh(part2.geometry, silhouette);
             proxy.matrixAutoUpdate = false;
-            proxies.set(part, proxy);
+            proxies.set(part2, proxy);
             maskScene.add(proxy);
           }
-          proxy.matrix.copy(part.matrixWorld);
+          proxy.matrix.copy(part2.matrixWorld);
           proxy.matrixWorldNeedsUpdate = true;
           proxy.visible = true;
         });
@@ -37475,12 +38931,13 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     const pitch = s.pitch || 0, bank = s.bank || 0, cos = Math.cos(pitch);
     const yawRate = Math.abs(cos) > 0.1 ? ((s.r || 0) * Math.cos(bank) - (s.q || 0) * Math.sin(bank)) / cos : s.r || 0;
     const pressureRatio = Math.pow(Math.max(0.05, 1 - 225577e-10 * s.y), 5.25588) * 29.92 / clamp5(baro, 28, 31.5);
-    const lateral = s.aero?.fy;
+    const lateral = s.aero?.fy, lakeAltitude = Number.isFinite(s.altitudeDatum);
     return {
       airspeed: (s.indicatedAirspeed ?? s.speed ?? 0) * KNOTS2,
       pitch: pitch / D2,
       bank: bank / D2,
-      altitude: (1 - Math.pow(pressureRatio, 1 / 5.25588)) / 225577e-10 * FEET,
+      altitude: (lakeAltitude ? s.y - s.altitudeDatum : (1 - Math.pow(pressureRatio, 1 / 5.25588)) / 225577e-10) * FEET,
+      lakeAltitude,
       heading: ((s.heading || 0) / D2 % 360 + 360) % 360,
       vsi: (s.verticalSpeed || 0) * FEET * 60,
       turnRate: yawRate / D2 + (s.p || 0) / D2 * 0.18,
@@ -37638,11 +39095,11 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
         radial(x, y, 113, a, v % 5 ? 8 : 16, white, v % 5 ? 1 : 2);
         if (v % 5 === 0) text(v / 5, x + Math.sin(a * D2) * 87, y - Math.cos(a * D2) * 87, 20);
       }
-      text("FEET / MSL", x, y - 42, 14, muted);
+      text(r.lakeAltitude ? "FEET ABOVE LAKE" : "FEET / MSL", x, y - 42, 14, muted);
       pointer(x, y, r.altitude / 1e4 * 360 % 360, 57, "#bdc9bc", 8);
       pointer(x, y, r.altitude / 1e3 * 360 % 360, 102, white, 4);
       digital(Math.round(r.altitude).toLocaleString("en-US"), x, y + 43);
-      text(r.baro.toFixed(2) + " inHg", x, y + 88, 17, gold);
+      text(r.lakeAltitude ? "LAKE ZERO" : r.baro.toFixed(2) + " inHg", x, y + 88, 17, gold);
     }
     function turn(x, y, r) {
       bezel(x, y, "TURN COORDINATOR");
@@ -37747,7 +39204,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       const readouts = [
         ["AIRSPEED", Math.round(r.airspeed), "KIAS"],
         ["ATTITUDE", signed(Math.round(r.pitch)) + "\xB0"],
-        ["ALTITUDE", Math.round(r.altitude).toLocaleString("en-US"), "FT MSL"],
+        ["ALTITUDE", Math.round(r.altitude).toLocaleString("en-US"), r.lakeAltitude ? "FT ABOVE LAKE" : "FT MSL"],
         ["TURN RATE", signed(Number(r.turnRate.toFixed(1))) + "\xB0", "PER SEC"],
         ["HEADING", heading2 + "\xB0"],
         ["VERTICAL SPEED", signed(Math.round(r.vsi / 10) * 10), "FT/MIN"]
@@ -37773,7 +39230,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       c.clearRect(0, 0, canvas.width, canvas.height);
       if (compactLayout) drawCompact(readings);
       else gauges.forEach((draw, i) => draw(160 + 320 * i, 140, readings, state.airframe === "jet"));
-      canvas.setAttribute("aria-label", `Airspeed ${Math.round(readings.airspeed)} knots; pitch ${readings.pitch.toFixed(0)} degrees, bank ${readings.bank.toFixed(0)} degrees; altitude ${Math.round(readings.altitude)} feet MSL; turn ${readings.turnRate.toFixed(1)} degrees per second, slip ${readings.slip.toFixed(2)}; heading ${Math.round(readings.heading)} degrees; vertical speed ${Math.round(readings.vsi)} feet per minute.`);
+      canvas.setAttribute("aria-label", `Airspeed ${Math.round(readings.airspeed)} knots; pitch ${readings.pitch.toFixed(0)} degrees, bank ${readings.bank.toFixed(0)} degrees; altitude ${Math.round(readings.altitude)} feet ${readings.lakeAltitude ? "above the lake" : "MSL"}; turn ${readings.turnRate.toFixed(1)} degrees per second, slip ${readings.slip.toFixed(2)}; heading ${Math.round(readings.heading)} degrees; vertical speed ${Math.round(readings.vsi)} feet per minute.`);
       return readings;
     }
     return { update, setCompactLayout, setNightMode, get nightMode() {
@@ -37805,7 +39262,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     const dark = new MeshStandardMaterial({ color: 1448476, roughness: 0.78 });
     const rim = new MeshStandardMaterial({ color: 3422523, roughness: 0.62 });
     const silver = new MeshStandardMaterial({ color: 12106430, roughness: 0.35, metalness: 0.65 });
-    function box3(w, h, d, material2, x, y, z, parent = group) {
+    function box4(w, h, d, material2, x, y, z, parent = group) {
       const m = new Mesh(new BoxGeometry(w, h, d), material2);
       m.position.set(x, y, z);
       parent.add(m);
@@ -37835,7 +39292,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     face.name = "Live instrument panel";
     group.add(face);
     tube([[-0.7, 0.65, -1.31], [-0.65, 0.77, -1.31], [-0.44, 0.82, -1.31], [0, 0.85, -1.31], [0.44, 0.82, -1.31], [0.65, 0.77, -1.31], [0.7, 0.65, -1.31]], 0.025);
-    const lowerPanel = box3(1.36, 0.07, 0.1, dark, 0, 0.23, -1.275);
+    const lowerPanel = box4(1.36, 0.07, 0.1, dark, 0, 0.23, -1.275);
     lowerPanel.name = "Lower throttle panel";
     const yokes = [];
     for (const x of [-0.36, 0.36]) {
@@ -37848,9 +39305,9 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       wheel.position.z = 0.06;
       assembly.add(wheel);
       tube([[-0.14, 0.1, 0], [-0.145, -0.035, 0], [-0.1, -0.055, 0], [0, -0.035, 0.012], [0.1, -0.055, 0], [0.145, -0.035, 0], [0.14, 0.1, 0]], 0.018, wheel);
-      box3(0.1, 0.09, 0.045, dark, 0, 0, 0.01, wheel);
-      box3(0.064, 0.035, 4e-3, rim, 0, 6e-3, 0.035, wheel);
-      for (const side of [-1, 1]) box3(0.036, 0.018, 0.031, silver, side * 0.14, 0.105, 0, wheel);
+      box4(0.1, 0.09, 0.045, dark, 0, 0, 0.01, wheel);
+      box4(0.064, 0.035, 4e-3, rim, 0, 6e-3, 0.035, wheel);
+      for (const side of [-1, 1]) box4(0.036, 0.018, 0.031, silver, side * 0.14, 0.105, 0, wheel);
       yokes.push({ assembly, wheel });
     }
     for (const [x, color] of [[-0.06, 2105892], [0.035, 2105892], [0.13, 12131876]]) {
@@ -38041,8 +39498,9 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       }
       if (Math.abs(state.time - last) < 0.1 && last !== -Infinity) return;
       last = state.time;
+      const lakeAltitude = Number.isFinite(state.altitudeDatum);
       c.drawImage(base, 0, 0);
-      const speed = (state.indicatedAirspeed ?? state.speed) * 1.943844, alt = state.y * 3.28084, heading = (state.heading * 180 / Math.PI + 360) % 360;
+      const speed = (state.indicatedAirspeed ?? state.speed) * 1.943844, alt = (state.y - (state.altitudeDatum ?? 0)) * 3.28084, heading = (state.heading * 180 / Math.PI + 360) % 360;
       const jet = state.airframe === "jet";
       if (jet) {
         const readings = jetInstrumentReadings(state);
@@ -38067,6 +39525,11 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
         dial(c, 130, 205, 69, "AIRSPEED", ["0", "200", "400", "600", "800"]);
         dial(c, 490, 390, 69, "VSI \xD71000", ["-20", "-10", "0", "10", "20"]);
         dial(c, 1130, 235, 70, "SPOOL %", ["0", "25", "50", "75", "100"]);
+      }
+      if (lakeAltitude) {
+        rect(c, 674, 543, 305, 42, "#1e2729", 2);
+        text(c, "LAKE ALT   " + Math.round(alt) + " FT", 830, 557, 22, "#c4d78a");
+        text(c, "LAKE ZERO", 490, 246, 8, "#e6b95a");
       }
       c.save();
       c.beginPath();
@@ -38699,25 +40162,40 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
         for (const button of $("aircraft-picker").children) button.setAttribute("aria-pressed", String(button.dataset.aircraft === "silver-red"));
       }
     }
+    model.floatplane = Boolean(mission?.floatplane);
+    model.setWind(model.floatplane ? lakeWind : 0);
+    setFloatGear(aircraft, model.floatplane, world.water.material.color);
+    world.waterLanding.hazards.visible = model.floatplane;
     lightSettings = lastFlightHome ? { ...allLightsOn } : freeFlightLightSettings;
     observedLandings = 0;
     resetCameraView();
     centerControls();
     model.reset();
+    model.state.altitudeDatum = model.floatplane ? FLOAT_LAKE_DATUM : void 0;
+    for (const id of ["baro-down", "baro-up", "baro-knob"]) $(id).disabled = model.floatplane;
+    if (model.floatplane) $("baro-value").textContent = "LAKE ZERO";
+    else setBarometer(instruments.baro);
+    world.floatWaterEffects.reset();
     if (playing) model.start();
     applyLightSettings();
     if (mission?.approach) {
       const { airport, approach } = mission;
-      const altitude = airport.elevation + approach.altitude;
-      const x = airport.x + approach.eastOffset, z = airport.z + approach.zOffset;
+      const altitude = (model.floatplane ? southdellLakeLevel : airport.elevation) + approach.altitude;
+      const x = approach.x ?? airport.x + approach.eastOffset, z = approach.z ?? airport.z + approach.zOffset;
       const trim = trimForSpeed(approach.speed, { altitude, height: altitude - terrainHeight(x, z), flaps: approach.flaps ?? 0 });
+      const throttle = approach.throttle ?? trim.throttle;
       const descent = approach.verticalSpeed === void 0 ? {} : {
         verticalSpeed: approach.verticalSpeed,
         pitch: trim.pitch + Math.asin(approach.verticalSpeed / approach.speed),
-        throttle: approach.throttle,
-        engineRPM: engineRPMTarget(approach.throttle, approach.speed)
+        throttle,
+        engineRPM: engineRPMTarget(throttle, approach.speed)
       };
-      model.setState({ ...trim, ...descent, x, y: altitude, z, heading: approach.heading, phase: "airborne", wasAirborne: true, explored: true });
+      const groundSpeed = model.floatplane ? { velocity: [
+        Math.sin(approach.heading) * approach.speed + lakeWind.x,
+        approach.verticalSpeed,
+        -Math.cos(approach.heading) * approach.speed + lakeWind.z
+      ] } : {};
+      model.setState({ ...trim, ...descent, ...groundSpeed, x, y: altitude, z, heading: approach.heading, phase: "airborne", wasAirborne: true, explored: true });
     }
     if (mission?.challenge) setCameraMode("chase");
     visited.clear();
@@ -38736,6 +40214,23 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   function restart() {
     resetFlight(deliveryRun?.mission);
   }
+  function jumpToRunway(index) {
+    if (deliveryRun) resetFlight(null);
+    if (crashSound) {
+      crashSound.pause();
+      crashSound.currentTime = 0;
+    }
+    model.placeAtRunway(LANDING_SITES[index]);
+    destinationIndex = index;
+    $("dialog").hidden = true;
+    dialogKind = "";
+    trail.length = 0;
+    trailTime = 0;
+    resetCameraView();
+    startFlight();
+    updateAircraft();
+    updateHUD();
+  }
   function startDelivery(mission) {
     resetFlight(mission);
     if (!soundChosen && (navigator.userActivation?.isActive ?? true)) setSoundEnabled(true);
@@ -38751,6 +40246,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     if (showGames) deliveryMenu.showMenu();
   }
   function updateDeliveryParking() {
+    world.waterLanding.berth.visible = world.waterLanding.marker.visible = model.floatplane && deliveryRun?.landed && cleanViewFraming === null;
     for (const [id, bay] of world.deliveryParking) bay.visible = deliveryRun?.mission.id === id && deliveryRun.landed && cleanViewFraming === null;
   }
   function pause() {
@@ -38835,7 +40331,9 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     $("flaps").blur();
   };
   function heightAboveGround(s) {
-    return s.y - terrainHeight(s.x, s.z) - GROUND_CLEARANCE;
+    const ground = terrainHeight(s.x, s.z);
+    if (!model.floatplane) return s.y - ground - GROUND_CLEARANCE;
+    return s.y - (floatWaterAt(s.x, s.z, ground) ? southdellLakeLevel : ground) - FLOAT_CLEARANCE;
   }
   function gearConditions(s) {
     return [s.onGround, heightAboveGround(s), s.verticalSpeed, s.airborneTime, s.indicatedAirspeed * KNOTS];
@@ -38886,10 +40384,18 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   }
   var controlKeys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "w", "s", " ", "e", "r", "t", "g", "b", "c", "h", "n", "x", trimDownKey, trimUpKey];
   var flightKey = (event) => ({ KeyW: "w", KeyS: "s", KeyE: "e", KeyR: "r", Digit0: trimDownKey, KeyP: trimUpKey })[event.code] || (event.key.length === 1 ? event.key.toLowerCase() : event.key);
+  var runwayShortcuts = { Numpad1: 0, Numpad2: 1, Numpad3: 2 };
   window.addEventListener("keydown", (event) => {
     if (flightModalIsOpen()) return;
     if (event.target.closest("#games-from-flight,#flight-resolution") && ["Enter", " "].includes(event.key)) return;
     const code = event.code || event.key;
+    const runwayIndex = runwayShortcuts[event.code];
+    if (runwayIndex !== void 0 && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.target.isContentEditable && !event.target.matches('textarea,select,input:not([type="range"])')) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.repeat && aircraft) jumpToRunway(runwayIndex);
+      return;
+    }
     if ((code === "Backslash" || event.key === "\\") && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -39142,16 +40648,16 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     mix.connect(masterAudioGain);
     const buffer = audioContext.createBuffer(1, audioContext.sampleRate * 2, audioContext.sampleRate), data = buffer.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = (Math.random() - 0.5) * 0.4;
-    const noise = audioContext.createBufferSource();
-    noise.buffer = buffer;
-    noise.loop = true;
+    const noise2 = audioContext.createBufferSource();
+    noise2.buffer = buffer;
+    noise2.loop = true;
     const filter = audioContext.createBiquadFilter();
     filter.type = "lowpass";
     filter.frequency.value = 600;
     wind = audioContext.createGain();
     wind.gain.value = 0;
-    noise.connect(filter).connect(wind).connect(mix);
-    noise.start();
+    noise2.connect(filter).connect(wind).connect(mix);
+    noise2.start();
   }
   function startEngineSound() {
     if (!engine || !engine.paused || enginePlayPending) return;
@@ -39294,6 +40800,10 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     }
     for (const elevator of aircraft.elevators) elevator.rotation.x = -state.elevator;
     aircraft.rudder.quaternion.setFromAxisAngle(aircraft.rudderAxis, state.rudder);
+    if (model.floatplane) for (const rudder of aircraft.floatGear.rudders) {
+      rudder.rotation.y = (state.onGround ? state.waterSteer : 0) * 0.55;
+      rudder.userData.blade.rotation.x = state.onGround ? 0 : -1.1;
+    }
   }
   function prepareCockpitShell() {
     const fuselage = aircraft.group.getObjectByName("Tapered fuselage"), material2 = fuselage.material.clone();
@@ -39331,14 +40841,15 @@ ${SIDE_WINDOW_SHADER}  return false;
     aircraft = aircraftVariants.get(livery) || makeAircraft({ livery });
     if (!aircraft.group.userData.cockpitShell) {
       const glazing = /* @__PURE__ */ new Set();
-      aircraft.group.traverse((part) => {
-        if (part.isMesh && part.userData.glazing) glazing.add(part.material);
+      aircraft.group.traverse((part2) => {
+        if (part2.isMesh && part2.userData.glazing) glazing.add(part2.material);
       });
       aircraft.group.userData.cockpitGlass = [...glazing];
       prepareCockpitShell();
     }
     aircraft.propeller.rotation.z = previous.propeller.rotation.z;
     model.setAirframe(livery === "jet" ? "jet" : "cessna");
+    setFloatGear(aircraft, model.floatplane, world.water.material.color);
     if (livery === "jet") model.setJetGearPosition(aircraft.gearPosition);
     syncEngineSource();
     const panelPose = aircraft.dashboardPose || dashboard.group.userData.cessnaPose;
@@ -39516,8 +41027,8 @@ ${SIDE_WINDOW_SHADER}  return false;
         const inspectionHeight = terrainHeight(lookAt.x, lookAt.z) + 1.25;
         lookAt.y = MathUtils.lerp(lookAt.y, Math.max(lookAt.y, inspectionHeight), lowOrbit);
       }
-      if (compactFlight) lookAt.y -= desiredCamera.distanceTo(lookAt) * 0.06;
-      else if (ready && compactViewport.matches) lookAt.y += 1.4;
+      if (!ready) lookAt.y += compactFlight ? 1 - desiredCamera.distanceTo(lookAt) * 0.06 : 1.6;
+      else if (compactViewport.matches) lookAt.y += 1.4;
     }
   }
   function snapCamera() {
@@ -39559,14 +41070,16 @@ ${SIDE_WINDOW_SHADER}  return false;
     }
     camera.lookAt(cameraTarget);
     world.airportLighting.update(dt, camera.position, pilotEyePosition);
+    world.lakeSurface.update(dt);
     world.sky.position.copy(camera.position);
     world.sun.position.set(s.x + scenery.sunOffset.x, s.y + scenery.sunOffset.y, s.z + scenery.sunOffset.z);
     world.sun.target.position.set(s.x, 0, s.z);
     world.sun.target.updateMatrixWorld();
     updateDeliveryParking();
-    if (deliveryRun?.landed) world.deliveryParking.get(deliveryRun.mission.id).getObjectByName("Handoff marker").rotation.y += dt;
+    if (world.waterLanding.marker.visible) world.waterLanding.marker.rotation.y += dt;
+    if (deliveryRun?.landed && !model.floatplane) world.deliveryParking.get(deliveryRun.mission.id).getObjectByName("Handoff marker").rotation.y += dt;
     world.airportMarkers.forEach((marker, i) => {
-      marker.visible = cleanViewFraming === null && guide && i === destinationIndex && s.mode !== "ready" && !deliveryRun?.landed && !deliveryRun?.gate;
+      marker.visible = cleanViewFraming === null && guide && i === destinationIndex && s.mode !== "ready" && !model.floatplane && !deliveryRun?.landed && !deliveryRun?.gate;
       const airport = LANDING_SITES[i];
       marker.material.opacity = clamp4(Math.hypot(s.x - airport.x, s.z - airport.z) / 700, 0.25, 0.9);
     });
@@ -39616,6 +41129,27 @@ ${SIDE_WINDOW_SHADER}  return false;
         ctx.fillRect(x, y, 1, 1);
       }
     }
+    ctx.save();
+    ctx.fillStyle = ctx.strokeStyle = colors[0];
+    ctx.lineCap = ctx.lineJoin = "round";
+    for (const stream of southdellStreams) {
+      const averageWidth = stream.reduce((total, point) => total + point[3], 0) / stream.length;
+      ctx.lineWidth = Math.max(1.2, 2 * averageWidth * mapSize / Math.sqrt(chartWidth * chartLength));
+      ctx.beginPath();
+      for (const [x, z] of stream) {
+        const point = mapPoint(x, z);
+        ctx.lineTo(point.x, point.y);
+      }
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    for (const [x, z] of southdellLakeShore) {
+      const point = mapPoint(x, z);
+      ctx.lineTo(point.x, point.y);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
     ctx.strokeStyle = nightInterface ? "#7f8b9829" : "#dbe0b72b";
     ctx.lineWidth = 0.7;
     for (let n = 0; n <= mapSize; n += 40) {
@@ -39754,7 +41288,7 @@ ${SIDE_WINDOW_SHADER}  return false;
       ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
       ctx.stroke();
     });
-    const destination = LANDING_SITES[destinationIndex], goal = deliveryRun?.gate ?? (deliveryRun?.landed ? deliveryRun.mission.bay : destination);
+    const destination = LANDING_SITES[destinationIndex], goal = model.floatplane ? deliveryRun.landed ? lakeDock : deliveryRun.scouted ? lakeTarget : lakeScout : deliveryRun?.gate ?? (deliveryRun?.landed ? deliveryRun.mission.bay : destination);
     const target = mapScreenPoint(goal.x, goal.z), plane = mapScreenPoint(s.x, s.z);
     if (deliveryRun?.gate) {
       ctx.strokeStyle = "#ffc969";
@@ -39783,7 +41317,7 @@ ${SIDE_WINDOW_SHADER}  return false;
       ctx.strokeStyle = ctx.fillStyle;
       ctx.stroke();
     });
-    if (deliveryRun?.landed) {
+    if (deliveryRun?.landed || model.floatplane) {
       ctx.fillStyle = "#ffd87a";
       ctx.save();
       ctx.translate(target.x, target.y);
@@ -39826,13 +41360,13 @@ ${SIDE_WINDOW_SHADER}  return false;
   }
   function checkAirborneObstacles(s) {
     if (s.mode !== "playing" || s.paused || s.onGround) return;
-    const obstacle = world.obstacles.find((part) => collidesWithObstacle(s, part));
+    const obstacle = world.obstacles.find((part2) => collidesWithObstacle(s, part2));
     if (obstacle) model.crash(obstacle.kind ? "You clipped the " + obstacle.kind + ". Fly below the deck and between the support pillars." : deliveryRun?.mission.id === "obstacle-course" ? "You clipped an obstacle. Line up with the hoop and leave room around the aircraft." : "Give buildings a little more clearance. Climb above the town before turning.");
   }
   function updateHUD() {
     if (cameraMode !== "interior") instruments.update(model.state);
     const compact = compactViewport.matches, addPower = compact ? "Add throttle" : "Add power with W", brakePrompt = compact ? "Hold Brake to slow down" : "Hold B or Space to brake";
-    const s = model.state, knots = s.indicatedAirspeed * 1.94384, agl = Math.max(0, heightAboveGround(s)), destination = LANDING_SITES[destinationIndex], range = Math.hypot(s.x - destination.x, s.z - destination.z);
+    const s = model.state, knots = s.indicatedAirspeed * 1.94384, agl = Math.max(0, model.floatplane ? s.y - FLOAT_LAKE_DATUM : heightAboveGround(s)), destination = LANDING_SITES[destinationIndex], range = Math.hypot(s.x - destination.x, s.z - destination.z);
     $("speed").innerHTML = Math.round(knots) + "<small>KTS</small>";
     $("altitude").innerHTML = Math.round(agl * 3.28084) + "<small>FT</small>";
     $("heading").innerHTML = ((s.heading * 180 / Math.PI + 360) % 360).toFixed(0).padStart(3, "0") + "<small>\xB0</small>";
@@ -39892,6 +41426,12 @@ ${SIDE_WINDOW_SHADER}  return false;
         const { x, z, label } = deliveryRun.gate;
         $("home-distance").textContent = Math.round(Math.hypot(s.x - x, s.z - z)) + " M TO " + label.toUpperCase();
         $("destination").textContent = "HOOP " + (deliveryRun.cleared + 1) + " / 6";
+      } else if (model.floatplane) {
+        const target = deliveryRun.landed ? lakeDock : deliveryRun.scouted ? lakeTarget : lakeScout;
+        const label = deliveryRun.landed ? "WEST DOCK" : deliveryRun.scouted ? "SOUTHDELL LAKE" : "SHORE WINDSOCK";
+        $("destination").textContent = "TO: " + label;
+        $("home-distance").textContent = Math.round(Math.hypot(s.x - target.x, s.z - target.z)) + " M TO " + label;
+        if (deliveryRun.scouted) $("map-coordinates").textContent = lakeWindHud;
       } else if (deliveryRun.mission.id === "obstacle-course") {
         $("destination").textContent = "LAND AT CLOUDREST";
       }
@@ -39971,6 +41511,7 @@ ${SIDE_WINDOW_SHADER}  return false;
         playCrashSound();
         setDialog(s.mode);
       }
+      world.floatWaterEffects.update(s, s.paused && s.mode !== "crashed" ? 0 : dt, model.floatplane);
       updateScene(s.paused ? 0 : dt);
       updateSound(s.paused ? 0 : dt);
       if (now - lastHUD > 90) {
@@ -40004,8 +41545,8 @@ ${SIDE_WINDOW_SHADER}  return false;
     const renderAircraftReflection = createHangarReflections(renderer, world.hangars);
     flightResolution = createFlightResolution(renderer, $("flight-resolution"), compactViewport);
     const cockpitGlass = /* @__PURE__ */ new Set();
-    aircraft.group.traverse((part) => {
-      if (part.isMesh && part.userData.glazing) cockpitGlass.add(part.material);
+    aircraft.group.traverse((part2) => {
+      if (part2.isMesh && part2.userData.glazing) cockpitGlass.add(part2.material);
     });
     aircraft.group.userData.cockpitGlass = [...cockpitGlass];
     prepareCockpitShell();

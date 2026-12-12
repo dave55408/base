@@ -9,9 +9,9 @@ export function instrumentReadings(s,baro=29.92){
   const pitch=s.pitch||0,bank=s.bank||0,cos=Math.cos(pitch);
   const yawRate=Math.abs(cos)>.1?((s.r||0)*Math.cos(bank)-(s.q||0)*Math.sin(bank))/cos:(s.r||0);
   const pressureRatio=Math.pow(Math.max(.05,1-2.25577e-5*s.y),5.25588)*29.92/clamp(baro,28,31.5);
-  const lateral=s.aero?.fy;
+  const lateral=s.aero?.fy,lakeAltitude=Number.isFinite(s.altitudeDatum);
   return {airspeed:(s.indicatedAirspeed??s.speed??0)*KNOTS,pitch:pitch/D,bank:bank/D,
-    altitude:(1-Math.pow(pressureRatio,1/5.25588))/2.25577e-5*FEET,
+    altitude:(lakeAltitude?s.y-s.altitudeDatum:(1-Math.pow(pressureRatio,1/5.25588))/2.25577e-5)*FEET,lakeAltitude,
     heading:((s.heading||0)/D%360+360)%360,vsi:(s.verticalSpeed||0)*FEET*60,
     turnRate:yawRate/D+(s.p||0)/D*.18,
     slip:clamp(Number.isFinite(lateral)?-lateral/((s.mass??725.7478)*9.80665*.15):(s.beta||0)/.12,-1,1)||0,baro:clamp(baro,28,31.5)};
@@ -77,8 +77,8 @@ export function createFlightInstruments(canvas){
   }
   function altimeter(x,y,r){
     bezel(x,y,'ALTIMETER');for(let v=0;v<50;v++){const a=v*7.2;radial(x,y,113,a,v%5?8:16,white,v%5?1:2);if(v%5===0)text(v/5,x+Math.sin(a*D)*87,y-Math.cos(a*D)*87,20);}
-    text('FEET / MSL',x,y-42,14,muted);pointer(x,y,(r.altitude/10000*360)%360,57,'#bdc9bc',8);pointer(x,y,(r.altitude/1000*360)%360,102,white,4);
-    digital(Math.round(r.altitude).toLocaleString('en-US'),x,y+43);text(r.baro.toFixed(2)+' inHg',x,y+88,17,gold);
+    text(r.lakeAltitude?'FEET ABOVE LAKE':'FEET / MSL',x,y-42,14,muted);pointer(x,y,(r.altitude/10000*360)%360,57,'#bdc9bc',8);pointer(x,y,(r.altitude/1000*360)%360,102,white,4);
+    digital(Math.round(r.altitude).toLocaleString('en-US'),x,y+43);text(r.lakeAltitude?'LAKE ZERO':r.baro.toFixed(2)+' inHg',x,y+88,17,gold);
   }
   function turn(x,y,r){
     bezel(x,y,'TURN COORDINATOR');text('L',x-94,y-40,24);text('R',x+94,y-40,24);text('2 MIN',x,y+33,13,muted);
@@ -137,7 +137,7 @@ export function createFlightInstruments(canvas){
     const readouts=[
       ['AIRSPEED',Math.round(r.airspeed),'KIAS'],
       ['ATTITUDE',signed(Math.round(r.pitch))+'°'],
-      ['ALTITUDE',Math.round(r.altitude).toLocaleString('en-US'),'FT MSL'],
+      ['ALTITUDE',Math.round(r.altitude).toLocaleString('en-US'),r.lakeAltitude?'FT ABOVE LAKE':'FT MSL'],
       ['TURN RATE',signed(Number(r.turnRate.toFixed(1)))+'°','PER SEC'],
       ['HEADING',heading+'°'],
       ['VERTICAL SPEED',signed(Math.round(r.vsi/10)*10),'FT/MIN'],
@@ -163,7 +163,7 @@ export function createFlightInstruments(canvas){
     readings=instrumentReadings(state,baro);c.clearRect(0,0,canvas.width,canvas.height);
     if(compactLayout)drawCompact(readings);
     else gauges.forEach((draw,i)=>draw(160+320*i,140,readings,state.airframe==='jet'));
-    canvas.setAttribute('aria-label',`Airspeed ${Math.round(readings.airspeed)} knots; pitch ${readings.pitch.toFixed(0)} degrees, bank ${readings.bank.toFixed(0)} degrees; altitude ${Math.round(readings.altitude)} feet MSL; turn ${readings.turnRate.toFixed(1)} degrees per second, slip ${readings.slip.toFixed(2)}; heading ${Math.round(readings.heading)} degrees; vertical speed ${Math.round(readings.vsi)} feet per minute.`);
+    canvas.setAttribute('aria-label',`Airspeed ${Math.round(readings.airspeed)} knots; pitch ${readings.pitch.toFixed(0)} degrees, bank ${readings.bank.toFixed(0)} degrees; altitude ${Math.round(readings.altitude)} feet ${readings.lakeAltitude?'above the lake':'MSL'}; turn ${readings.turnRate.toFixed(1)} degrees per second, slip ${readings.slip.toFixed(2)}; heading ${Math.round(readings.heading)} degrees; vertical speed ${Math.round(readings.vsi)} feet per minute.`);
     return readings;
   }
   return {update,setCompactLayout,setNightMode,get nightMode(){return night;},get readings(){return readings;},get baro(){return baro;},setBaro(value){if(Number.isFinite(value))baro=Math.round(clamp(value,28,31.5)*100)/100;return baro;}};

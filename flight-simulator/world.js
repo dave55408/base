@@ -18,11 +18,140 @@ import {addRedCowling} from './side-stripe.js';
 import {applyReferenceProportions,bodyPoint,bodySourceYAt,bodySourceZAt,CABIN_KEEL_BREAK,CESSNA_PROPELLER_SCALE,CESSNA_PROPELLER_Z,FIN_HEIGHT_SCALE,wingPoint} from './aircraft-proportions.js';
 import {AIRPORT,SECOND_AIRPORT,AIRPORTS,LANDING_SITES,AIRPORT_APRONS,CLOUDREST_HANGAR_02,CLOUDREST_TAXIWAY_LIGHT,SOUTH_STRIP,SOUTH_SETTLEMENT,SOUTHDELL_HILL,GROUND_CLEARANCE,terrainHeight,riverX,riverWidth} from './flight.js';
 import {courseHangar,obstacleGates} from './flight-challenges.js';
+import {addLakeDock} from './floatplane.js';
+import {createFloatWaterEffects} from './float-water-effects.js';
+import {addSouthdellLakeSurface} from './lake-surface-ripples.js';
+import {groveCover} from './valley-plus.js';
+import {lakeDock} from './water-landing.js';
+import {nearSouthdellWaterBank,southdellBridgeZ,southdellLakeCenter,southdellLakeLevel,southdellLakeShore,southdellStreams,southdellWaterSurface} from './southdell-water.js';
 
 export function randomGenerator(seed){return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};}
 const standard=(color,extra={})=>new THREE.MeshStandardMaterial({color,roughness:.88,...extra});
 function mesh(parent,geometry,material,x=0,y=0,z=0){const m=new THREE.Mesh(geometry,material);m.position.set(x,y,z);parent.add(m);return m;}
 function box(parent,w,h,d,material,x,y,z){return mesh(parent,new THREE.BoxGeometry(w,h,d),material,x,y,z);}
+
+function makeTirePaintTexture(profile, paintLine) {
+  const random = randomGenerator(312691);
+  const { lerp, smoothstep } = THREE.MathUtils;
+  function noiseField(columns, rows) {
+    const samples = Float32Array.from({ length: columns * (rows + 1) }, random);
+    return (u, v) => {
+      const x = u * columns, y = v * rows;
+      const left = Math.floor(x) % columns, right = (left + 1) % columns;
+      const bottom = Math.min(rows - 1, Math.floor(y));
+      const tx = smoothstep(x - Math.floor(x), 0, 1);
+      const ty = smoothstep(y - bottom, 0, 1);
+      const a = bottom * columns, b = a + columns;
+      return lerp(lerp(samples[a + left], samples[a + right], tx),
+        lerp(samples[b + left], samples[b + right], tx), ty);
+    };
+  }
+
+  const unevenEdge = noiseField(17, 3);
+  const wear = noiseField(29, 15);
+  const brush = noiseField(80, 11);
+  const grain = noiseField(186, 61);
+  const width = 512, height = 128;
+  const pixels = new Uint8Array(width * height * 4);
+  const paint = [244, 242, 234], rubber = [43, 43, 41];
+  for (let py = 0; py < height; py++) {
+    const v = (py + .5) / height;
+    // Lathe UVs divide the cross-section by profile point, rather than by height.
+    const profileIndex = v * (profile.length - 1);
+    const lower = Math.floor(profileIndex);
+    const sidewallHeight = lerp(profile[lower].y, profile[lower + 1].y, profileIndex - lower);
+    for (let px = 0; px < width; px++) {
+      const u = (px + .5) / width;
+      const patch = wear(u, v), stroke = brush(u, v), fleck = grain(u, v);
+      const border = paintLine + (unevenEdge(u, v) - .5) * .032 + (stroke - .5) * .010;
+      const painted = smoothstep(sidewallHeight, border - .004, border + .006);
+      const thinPaint = .99 - .28 * smoothstep(patch, .36, .77) - .06 * stroke;
+      const chips = smoothstep(.64 * patch + .24 * stroke + .12 * fleck, .65, .82);
+      const coverage = painted * thinPaint * (1 - chips);
+      const offset = (py * width + px) * 4;
+      for (let channel = 0; channel < 3; channel++) {
+        pixels[offset + channel] = Math.round(lerp(rubber[channel], paint[channel], coverage));
+      }
+      pixels[offset + 3] = 255;
+    }
+  }
+
+  const texture = new THREE.DataTexture(pixels, width, height);
+  texture.name = 'Uneven white paint on Southdell tire rubber';
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.anisotropy = 4;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function addDirtRunwayMarkers(parent, strip, turnout) {
+  const random = randomGenerator(63019);
+  const jitter = (range) => (2 * random() - 1) * range;
+  const conesPerSide = 40;
+  const tiresPerRow = 16;
+  const batch = (name, geometry, color, count) => {
+    const markers = new THREE.InstancedMesh(geometry, standard(color), count);
+    markers.name = name;
+    markers.castShadow = markers.receiveShadow = true;
+    parent.add(markers);
+    return markers;
+  };
+  const coneBases = batch('Southdell cone bases', new THREE.BoxGeometry(.61, .07, .61), 0xc54a19, 2 * conesPerSide);
+  const cones = batch('Southdell orange runway cones', new THREE.CylinderGeometry(.045, .25, .84, 12).translate(0, .42, 0), 0xff6214, 2 * conesPerSide);
+  const bands = batch('Southdell cone reflective bands', new THREE.CylinderGeometry(.106, .133, .105, 12, 1, true).translate(0, .555, 0), 0xffeed4, 2 * conesPerSide);
+  const pose = new THREE.Object3D();
+  const start = strip.z - strip.length / 2 + 8;
+  const finish = strip.z + strip.length / 2 - 8;
+  // Leave the west apron connector clear, with room for cone placement variation.
+  const gapStart = turnout.taxiZ - turnout.taxiD / 2 - 3;
+  const gapEnd = turnout.taxiZ + turnout.taxiD / 2 + 3;
+  let index = 0;
+  for (const side of [-1, 1]) {
+    const gap = side < 0 ? gapEnd - gapStart : 0;
+    for (let i = 0; i < conesPerSide; i++) {
+      let z = start + (finish - start - gap) * i / (conesPerSide - 1);
+      if (z >= gapStart) z += gap;
+      pose.position.set(strip.x + side * (strip.width / 2 + .9) + jitter(.35), .04, z + jitter(1.8));
+      pose.rotation.y = random() * Math.PI / 2;
+      pose.updateMatrix();
+      coneBases.setMatrixAt(index, pose.matrix);
+      cones.setMatrixAt(index, pose.matrix);
+      bands.setMatrixAt(index, pose.matrix);
+      index++;
+    }
+  }
+
+  const tireBottom = .02;
+  const tireTop = .325;
+  const paintLine = tireBottom + (tireTop - tireBottom) / 3;
+  const tireProfile = [
+    [.31, .045], [.41, tireBottom], [.53, .035], [.59, .095], [.59, .23],
+    [.54, .30], [.42, tireTop], [.31, .30], [.30, .25], [.30, .09], [.31, .045]
+  ].map(([radius, height]) => new THREE.Vector2(radius, height));
+  const tireGeometry = new THREE.LatheGeometry(tireProfile, 28);
+  const rowOffsets = [2, 4.8];
+  const tires = batch('Southdell white-painted threshold tires', tireGeometry, 0xffffff, 2 * rowOffsets.length * tiresPerRow);
+  tires.material.map = makeTirePaintTexture(tireProfile, paintLine);
+  const tireRotation = randomGenerator(76553);
+  index = 0;
+  for (const rowOffset of rowOffsets) {
+    for (const end of [-1, 1]) {
+      for (let i = 0; i < tiresPerRow; i++) {
+        const x = strip.x + strip.width * ((i + .5) / tiresPerRow - .5) + jitter(.45);
+        const z = strip.z + end * (strip.length / 2 + rowOffset) + jitter(.55);
+        pose.position.set(x, 0, z);
+        pose.scale.setScalar(1 + jitter(.09));
+        pose.rotation.y = tireRotation() * Math.PI * 2;
+        pose.updateMatrix();
+        tires.setMatrixAt(index++, pose.matrix);
+      }
+    }
+  }
+}
 
 export function makeAircraft({livery='classic'}={}){
   if(livery==='jet')return makeJetAircraft();
@@ -120,7 +249,10 @@ export function makeAircraft({livery='classic'}={}){
     }
     hullMaterial.map=texture;hullMaterial.color.set(0xffffff);
   }
-  const fuselage=mesh(group,fuselageGeometry,hullMaterial);fuselage.name='Tapered fuselage';
+  const fuselageMaterial=hullMaterial.clone();
+  // Use the sun-facing skin so shadow bias doesn't clip the tapered tail's silhouette.
+  fuselageMaterial.shadowSide=THREE.FrontSide;
+  const fuselage=mesh(group,fuselageGeometry,fuselageMaterial);fuselage.name='Tapered fuselage';
   // Keep track of the classic paint strips when fitting the door seam.
   const classicStripes=[];
   if(!polished)for(const side of [-1,1])for(const [material,offset,height] of [[teal,0,.12],[gold,.11,.025]]){
@@ -513,6 +645,7 @@ export function makeAircraft({livery='classic'}={}){
   const rudderMesh=mesh(rudder,tailCrownGeometry(rudderOutline,rudderBottom,paintEdge,true).translate(0,-.15,-rudderHinge),polished?cream:teal);rudderMesh.name='Plain rudder skin';
   const rudderCap=mesh(rudder,tailCrownGeometry(rudderOutline,paintEdge,finCrown,true).translate(0,-.15,-rudderHinge),gold);rudderCap.name='Red rudder tip';
   // Tricycle landing gear with streamlined fairings and visible lower tires.
+  const wheelGearStart=group.children.length;
   const wheels=[],gearWhite=standard(0xffffff,{metalness:.05,roughness:.5});
   function addWheelFairing(name,[x,y,z],[width,height,length]){
     const fairing=mesh(group,new THREE.SphereGeometry(1,24,16),cream,x,y,z);
@@ -530,6 +663,7 @@ export function makeAircraft({livery='classic'}={}){
   rod(group,[0,-.48,-2.52],[0,-1.57,-2.52],.055,gearWhite);
   const noseTire=mesh(group,new THREE.CylinderGeometry(.36,.36,.2,16),dark,0,-1.64,-2.52);noseTire.rotation.z=Math.PI/2;wheels.push(noseTire);
   addWheelFairing('Nose wheel fairing',[0,-1.48,-2.52],[.235,.29,.58]);
+  const wheelGear=group.children.slice(wheelGearStart);
   // A single two-blade propeller, with the original orange spinner.
   const spinnerRadius=.225;
   addRecessedIntakes(group,fuselage,hullMaterial,spinnerRadius*CESSNA_PROPELLER_SCALE);
@@ -668,9 +802,122 @@ export function makeAircraft({livery='classic'}={}){
   }
   group.traverse(o=>{if(o.isMesh){o.castShadow=!o.userData.noShadow;o.receiveShadow=true;}});group.rotation.order='YXZ';
   if(polished)applyPaintFinish(group,fuselage,hullMaterial);
-  const aircraft=applyReferenceProportions({group,propeller,flaps,ailerons,elevators,rudder,rudderAxis,wheels});
+  const aircraft=applyReferenceProportions({group,propeller,flaps,ailerons,elevators,rudder,rudderAxis,wheels,wheelGear});
   addDoorOutlines();
   return addCessnaLandingLights(addAircraftLights(addRudderDetails(aircraft)));
+}
+
+const terrainGrid = { x: -7000, z: -9500, width: 14000, length: 34000, cols: 112, rows: 280 };
+const southdellDetail = { left: 57, right: 94, north: 178, south: 239, factor: 4 };
+const terrainStepX = terrainGrid.width / terrainGrid.cols;
+const terrainStepZ = terrainGrid.length / terrainGrid.rows;
+
+function gridTerrainHeight(col, row) {
+  return terrainHeight(terrainGrid.x + col * terrainStepX, terrainGrid.z + row * terrainStepZ);
+}
+
+function interpolateTerrainCell(col, row, divisions, sample) {
+  const unit = 1 / divisions;
+  const left = Math.min(Math.floor(col * divisions) * unit, terrainGrid.cols - unit);
+  const north = Math.min(Math.floor(row * divisions) * unit, terrainGrid.rows - unit);
+  const x = (col - left) * divisions, z = (row - north) * divisions;
+  const ne = sample(left + unit, north), sw = sample(left, north + unit);
+  if (x + z <= 1) return (1 - x - z) * sample(left, north) + x * ne + z * sw;
+  return (x + z - 1) * sample(left + unit, north + unit) + (1 - x) * sw + (1 - z) * ne;
+}
+
+function detailedTerrainHeight(col, row) {
+  const { left, right, north, south } = southdellDetail;
+  // Use the coarse edge heights where the finer mesh meets the valley mesh.
+  if (col <= left || col >= right || row <= north || row >= south) {
+    return interpolateTerrainCell(col, row, 1, gridTerrainHeight);
+  }
+  return gridTerrainHeight(col, row);
+}
+
+function groundMeshHeight(x, z) {
+  const col = (x - terrainGrid.x) / terrainStepX, row = (z - terrainGrid.z) / terrainStepZ;
+  const { left, right, north, south, factor } = southdellDetail;
+  if (col >= left && col < right && row >= north && row < south) {
+    return interpolateTerrainCell(col, row, factor, detailedTerrainHeight);
+  }
+  return interpolateTerrainCell(col, row, 1, gridTerrainHeight);
+}
+
+function makeValleyTerrainGeometry() {
+  const { x, z, width, length, cols, rows } = terrainGrid;
+  const geometry = new THREE.PlaneGeometry(width, length, cols, rows);
+  geometry.rotateX(-Math.PI / 2);
+  geometry.translate(x + width / 2, 0, z + length / 2);
+  const original = geometry.getAttribute('position');
+  for (let i = 0; i < original.count; i++) {
+    original.setY(i, terrainHeight(original.getX(i), original.getZ(i)));
+  }
+
+  const { left, right, north, south, factor } = southdellDetail;
+  const positions = Array.from(original.array);
+  const detailCols = (right - left) * factor;
+  const detailRows = (south - north) * factor;
+  for (let row = 0; row <= detailRows; row++) {
+    for (let col = 0; col <= detailCols; col++) {
+      const c = left + col / factor, r = north + row / factor;
+      positions.push(x + c * terrainStepX, detailedTerrainHeight(c, r), z + r * terrainStepZ);
+    }
+  }
+
+  const indices = [];
+  const coarse = geometry.getIndex().array;
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      if (col < left || col >= right || row < north || row >= south) {
+        const start = (row * cols + col) * 6;
+        indices.push(...coarse.subarray(start, start + 6));
+        continue;
+      }
+      const stride = detailCols + 1;
+      const start = original.count + (row - north) * factor * stride + (col - left) * factor;
+      for (let j = 0; j < factor; j++) {
+        for (let i = 0; i < factor; i++) {
+          const a = start + j * stride + i;
+          indices.push(a, a + stride, a + 1, a + stride, a + stride + 1, a + 1);
+        }
+      }
+    }
+  }
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.deleteAttribute('normal');
+  geometry.deleteAttribute('uv');
+  geometry.setIndex(indices);
+  return geometry.toNonIndexed();
+}
+
+function addSouthdellWaterGeometry(positions, indices) {
+  const center = positions.length / 3;
+  positions.push(...southdellLakeCenter);
+  for (const [x, z] of southdellLakeShore) positions.push(x, southdellLakeLevel, z);
+  for (let i = 0; i < southdellLakeShore.length; i++) {
+    indices.push(center, center + 1 + (i + 1) % southdellLakeShore.length, center + 1 + i);
+  }
+
+  for (const stream of southdellStreams) {
+    const start = positions.length / 3;
+    for (let i = 0; i < stream.length; i++) {
+      const [x, z, level, width] = stream[i];
+      const prev = stream[Math.max(0, i - 1)], next = stream[Math.min(stream.length - 1, i + 1)];
+      const dx = next[0] - prev[0], dz = next[1] - prev[1];
+      const scale = width / Math.hypot(dx, dz);
+      const offsetX = dz * scale, offsetZ = dx * scale;
+      for (const side of [-1, 1]) {
+        const px = x + side * offsetX, pz = z - side * offsetZ;
+        const y = southdellWaterSurface(px, pz, level) - .12;
+        positions.push(px, y, pz);
+      }
+      if (i > 0) {
+        const a = start + (i - 1) * 2;
+        indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+      }
+    }
+  }
 }
 
 export function buildWorld(scene){
@@ -683,9 +930,9 @@ export function buildWorld(scene){
   const sun=new THREE.DirectionalLight(0xffd4a0,3.1);sun.position.set(-1600,2200,-2300);sun.castShadow=true;
   sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-200;sun.shadow.camera.right=200;sun.shadow.camera.top=200;sun.shadow.camera.bottom=-200;sun.shadow.camera.near=10;sun.shadow.camera.far=6500;sun.shadow.bias=-.00025;sun.shadow.normalBias=.35;scene.add(sun,sun.target);
   // Continuous faceted terrain, with meadows below, granite above, and snow on the ridges.
-  let geo=new THREE.PlaneGeometry(14000,34000,112,280);geo.rotateX(-Math.PI/2);geo.translate(0,0,7500);
-  const vertices=geo.attributes.position;for(let i=0;i<vertices.count;i++)vertices.setY(i,terrainHeight(vertices.getX(i),vertices.getZ(i)));
-  geo=geo.toNonIndexed();geo.computeVertexNormals();const positions=geo.attributes.position,colors=new Float32Array(positions.count*3),color=new THREE.Color();
+  const geo=makeValleyTerrainGeometry();
+  geo.computeVertexNormals();
+  const positions=geo.attributes.position,colors=new Float32Array(positions.count*3),color=new THREE.Color();
   const southernTerrainRandom=randomGenerator(9731);
   const northernTerrainVertices=112*140*6;
   for(let i=0;i<positions.count;i+=3){
@@ -700,14 +947,33 @@ export function buildWorld(scene){
   // A sinuous, reflective river is cut into the valley floor.
   const waterPositions=[],waterIndices=[];
   for(let i=0;i<=445;i++){const z=23875-i*75,x=riverX(z),width=riverWidth(z)*.92;waterPositions.push(x-width,18.25,z,x+width,18.25,z);if(i<445){const a=i*2;waterIndices.push(a,a+1,a+2,a+1,a+3,a+2);}}
-  const waterGeo=new THREE.BufferGeometry();waterGeo.setAttribute('position',new THREE.Float32BufferAttribute(waterPositions,3));waterGeo.setIndex(waterIndices);waterGeo.computeVertexNormals();
-  const water=mesh(scene,waterGeo,new THREE.MeshPhongMaterial({color:0x3bafb2,specular:0xffe0ab,shininess:110,transparent:true,opacity:.88,side:THREE.DoubleSide}));
+  const riverVertices=waterPositions.length/3;
+  addSouthdellWaterGeometry(waterPositions,waterIndices);
+  const waterGeo=new THREE.BufferGeometry();
+  const waterPosition=new THREE.Float32BufferAttribute(waterPositions,3);
+  const lakeMask=new Float32Array(waterPosition.count);
+  lakeMask.fill(1,riverVertices,riverVertices+southdellLakeShore.length+1);
+  waterGeo.setAttribute('valleyLakeVertex',new THREE.BufferAttribute(lakeMask,1));
+  const waterNormals=new THREE.Float32BufferAttribute(new Float32Array(waterPosition.count*3),3);
+  const waterColors=new THREE.Float32BufferAttribute(new Float32Array(waterPosition.count*4),4);
+  for(let i=0;i<waterPosition.count;i++){
+    // Match the reflection angle and avoid double-blended color at the lake mouths.
+    waterNormals.setXYZ(i,0,1,0);
+    waterColors.setXYZW(i,1,1,1,i<riverVertices?.88:1);
+  }
+  waterGeo.setAttribute('position',waterPosition);
+  waterGeo.setAttribute('normal',waterNormals);
+  waterGeo.setAttribute('color',waterColors);
+  waterGeo.setIndex(waterIndices);
+  const water=mesh(scene,waterGeo,new THREE.MeshPhongMaterial({color:0x3bafb2,specular:0xffe0ab,shininess:110,transparent:true,vertexColors:true,side:THREE.DoubleSide}));
+  water.name='Valley river and Southdell waters';
   const rippleGeometry=new THREE.BufferGeometry(),ripples=[];
   for(let i=0;i<450;i++){const z=random()*14000-8000,x=riverX(z)+(random()-.5)*155,len=5+random()*35;ripples.push(x,18.4,z,x+len,18.4,z+3);}
   for(let i=0;i<450;i++){
     const z=6000+southernTerrainRandom()*16600,x=riverX(z)+(southernTerrainRandom()-.5)*155,len=5+southernTerrainRandom()*35;
     ripples.push(x,18.4,z,x+len,18.4,z+3);
   }
+  const lakeSurface=addSouthdellLakeSurface(scene,water.material.color);
   rippleGeometry.setAttribute('position',new THREE.Float32BufferAttribute(ripples,3));scene.add(new THREE.LineSegments(rippleGeometry,new THREE.LineBasicMaterial({color:0xe7ead4,transparent:true,opacity:.18})));
   // Fields and landing strip. Airport buildings and the town sit on the same flat apron.
   const taxiPaint=standard(0xffda54,{emissive:0xffc33e,emissiveIntensity:.16,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
@@ -1164,11 +1430,8 @@ export function buildWorld(scene){
   const stripSurface=makeDirtRunwaySurface(randomGenerator(23191));
   const dirtRunway=box(south,strip.width,.08,strip.length,[dirt,dirt,stripSurface,dirt,dirt,dirt],strip.x,.07,strip.z);
   dirtRunway.name='Southdell dirt runway';dirtRunway.receiveShadow=true;
-  for(const side of [-1,1]){
-    for(const end of [-1,1])box(south,2.4,.075,6,markerPaint,strip.x+side*(strip.width/2+2),.08,strip.z+end*(strip.length/2-9));
-    for(let dz=-350;dz<=350;dz+=100)box(south,1.6,.065,2.5,markerPaint,strip.x+side*(strip.width/2+2),.07,strip.z+dz);
-  }
   const turnout=AIRPORT_APRONS.find(apron=>apron.airport===strip);
+  addDirtRunwayMarkers(south,strip,turnout);
   box(south,turnout.w,.075,turnout.d,dirt,turnout.x,.045,turnout.z).receiveShadow=true;
   box(south,turnout.taxiW,.07,turnout.taxiD,dirt,turnout.taxiX,.05,turnout.taxiZ).receiveShadow=true;
   box(south,11,.05,366,road,village.x,.07,village.z+17).receiveShadow=true;
@@ -1191,16 +1454,11 @@ export function buildWorld(scene){
   const southSock=mesh(south,new THREE.CylinderGeometry(.46,.92,3.6,12,1,true),safetyYellow,sockX-1.8,6.8,sockZ);
   southSock.rotation.z=Math.PI/2;
   obstacles.push({x:sockX,z:sockZ,w:.45,d:.45,top:strip.elevation+7});
-  const southBridgeZ=strip.z-750,southBridgeX=riverX(southBridgeZ),southBridgeLength=2*riverWidth(southBridgeZ)+72;
+  const southBridgeZ=southdellBridgeZ;
+  const southBridgeX=riverX(southBridgeZ),southBridgeLength=2*riverWidth(southBridgeZ)+72;
   const westBank=southBridgeX-southBridgeLength/2,eastBank=southBridgeX+southBridgeLength/2;
   const crossing=new THREE.Group();crossing.name='Southdell timber bridge';scene.add(crossing);
   const timber=standard(0x80634b),deckTimber=standard(0xa48665);
-  terrain.updateMatrixWorld(true);
-  const groundRay=new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(0,-1,0));
-  function groundMeshHeight(x,z){
-    groundRay.ray.origin.set(x,2500,z);
-    return groundRay.intersectObject(terrain,false)[0]?.point.y??terrainHeight(x,z);
-  }
   const deckTop=Math.max(groundMeshHeight(westBank,southBridgeZ),groundMeshHeight(eastBank,southBridgeZ))+2.6;
   const bridgeRoadWidth=12,deckBottom=deckTop-2.2,southBridgeObstacles=[];
   function bridgePart(x,z,w,d,bottom,top,material,kind){
@@ -1243,11 +1501,27 @@ export function buildWorld(scene){
     mesh(scene,geometry,road).receiveShadow=true;
   }
   const westApproach=[
-    [village.x,village.z-163],[village.x,southBridgeZ+58],[village.x+58,southBridgeZ],
-    [westBank-55,southBridgeZ],[westBank,southBridgeZ,deckTop]
+    [village.x,village.z-163],[village.x,18410],[village.x-240,18295],[-1350,18010],
+    [-1370,16450],[-1260,15060],[-1120,13700],[-910,southBridgeZ+280],
+    [-620,southBridgeZ+60],[westBank-55,southBridgeZ],[westBank,southBridgeZ,deckTop]
   ];
   const eastApproach=[[eastBank,southBridgeZ,deckTop],[eastBank+55,southBridgeZ],[eastBank+225,southBridgeZ+40]];
-  for(const approach of [westApproach,eastApproach])for(let i=1;i<approach.length;i++)bridgeRoad(approach[i-1],approach[i]);
+  const bridgeApproaches=[westApproach,eastApproach];
+  for(const approach of bridgeApproaches)for(let i=1;i<approach.length;i++)bridgeRoad(approach[i-1],approach[i]);
+  function nearBridgeRoad(x,z){
+    for(const approach of bridgeApproaches){
+      for(let i=1;i<approach.length;i++){
+        const [ax,az]=approach[i-1],[bx,bz]=approach[i];
+        if(z<Math.min(az,bz)-18||z>Math.max(az,bz)+18)continue;
+        const dx=bx-ax,dz=bz-az;
+        const t=THREE.MathUtils.clamp(((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz),0,1);
+        if(Math.hypot(x-ax-t*dx,z-az-t*dz)<18)return true;
+      }
+    }
+    return false;
+  }
+  const waterLanding=addLakeDock(scene,groundMeshHeight);
+  obstacles.push({x:waterLanding.x,z:waterLanding.z,w:waterLanding.w,d:waterLanding.d,top:waterLanding.top});
   // Pine forests are instanced, keeping thousands of trees inexpensive to draw.
   const treeCount=4800,hillTreeCount=96,treeCapacity=treeCount+hillTreeCount;
   const trunks=new THREE.InstancedMesh(new THREE.CylinderGeometry(.65,1,6,5),standard(0x705d3e),treeCapacity);
@@ -1262,26 +1536,64 @@ export function buildWorld(scene){
     const tint=new THREE.Color().setHSL(.39+nextRandom()*.035,.18+nextRandom()*.12,.27+nextRandom()*.17);
     pines.setColorAt(count,tint);tops.setColorAt(count,tint.clone().multiplyScalar(1.15));count++;
   }
-  function plantTrees(target,minZ,maxZ,nextRandom){
+  function plantTrees(target,minZ,maxZ,nextRandom,clustered=false){
     let attempts=0;
     while(count<target&&attempts++<30000){
       const x=(nextRandom()-.5)*10500,z=minZ+nextRandom()*(maxZ-minZ),y=terrainHeight(x,z),riverDistance=Math.abs(x-riverX(z));
       if(LANDING_SITES.some(a=>Math.abs(x-a.x)<280&&Math.abs(z-a.z)<a.length/2+140)||y>1450||riverDistance<riverWidth(z)+45||x> -1160&&x< -210&&z>cloudrestZ-580&&z<cloudrestZ+770)continue;
       if(Math.abs(x-village.x)<225&&Math.abs(z-village.z)<265)continue;
-      if(Math.abs(z-southBridgeZ)<62&&x>village.x-18&&x<eastBank+240||Math.abs(x-village.x)<18&&z>southBridgeZ&&z<village.z)continue;
-      plantTree(x,y,z,nextRandom);
+      if(nearBridgeRoad(x,z)||nearSouthdellWaterBank(x,z)||Math.hypot(x-lakeDock.cabinX,z-lakeDock.cabinZ)<40)continue;
+      if(clustered&&nextRandom()>.025+.94*groveCover(x,z,y)**1.25)continue;
+      plantTree(x,clustered?groundMeshHeight(x,z):y,z,nextRandom);
     }
   }
   plantTrees(2400,-7500,6000,random);
   plantTrees(treeCount,6000,22300,southernTerrainRandom);
-  const hillRandom=randomGenerator(18427);
-  for(let i=0;i<hillTreeCount;i++){
-    const angle=hillRandom()*Math.PI*2,radius=Math.sqrt(hillRandom())*.86;
-    const x=SOUTHDELL_HILL.x+Math.cos(angle)*radius*SOUTHDELL_HILL.radiusX;
-    const z=SOUTHDELL_HILL.z+Math.sin(angle)*radius*SOUTHDELL_HILL.radiusZ;
-    plantTree(x,groundMeshHeight(x,z),z,hillRandom);
+  function plantSouthdellHill() {
+    const hillRandom=randomGenerator(18427);
+    for(let i=0;i<hillTreeCount;i++){
+      const angle=hillRandom()*Math.PI*2,radius=Math.sqrt(hillRandom())*.86;
+      const x=SOUTHDELL_HILL.x+Math.cos(angle)*radius*SOUTHDELL_HILL.radiusX;
+      const z=SOUTHDELL_HILL.z+Math.sin(angle)*radius*SOUTHDELL_HILL.radiusZ;
+      plantTree(x,groundMeshHeight(x,z),z,hillRandom);
+    }
   }
-  for(const m of [trunks,pines,tops]){m.name='Forest trees';m.count=count;m.castShadow=false;m.receiveShadow=false;scene.add(m);}
+  plantSouthdellHill();
+  const forestMeshes=[trunks,pines,tops];
+  for(const mesh of forestMeshes){
+    mesh.name='Forest trees';mesh.count=count;mesh.castShadow=false;mesh.receiveShadow=false;scene.add(mesh);
+  }
+  function snapshotForest(){
+    return {count, meshes:forestMeshes.map(mesh=>({
+      matrices:mesh.instanceMatrix.array.slice(), colors:mesh.instanceColor?.array.slice()
+    }))};
+  }
+  let originalForest, valleyGroves, grovesActive=false;
+  function setValleyGroves(enabled){
+    if(enabled===grovesActive)return;
+    if(enabled&&!valleyGroves){
+      originalForest=snapshotForest();
+      count=0;
+      plantTrees(2400,-7500,6000,randomGenerator(712567),true);
+      plantTrees(treeCount,6000,22300,randomGenerator(258077),true);
+      plantSouthdellHill();
+      valleyGroves=snapshotForest();
+    }
+    const preset=enabled?valleyGroves:originalForest;
+    count=preset.count;
+    for(let i=0;i<forestMeshes.length;i++){
+      const mesh=forestMeshes[i], saved=preset.meshes[i];
+      mesh.count=count;
+      mesh.instanceMatrix.array.set(saved.matrices);
+      mesh.instanceMatrix.needsUpdate=true;
+      if(saved.colors){
+        mesh.instanceColor.array.set(saved.colors);
+        mesh.instanceColor.needsUpdate=true;
+      }
+      mesh.boundingSphere=null;
+    }
+    grovesActive=enabled;
+  }
   // A timber bridge across the river adds a landmark on the northern circuit.
   const bridgeZ=-1200,bridgeX=riverX(bridgeZ),wood=standard(0x956b47);
   box(scene,360,3,18,wood,bridgeX,32,bridgeZ).castShadow=true;
@@ -1351,7 +1663,7 @@ export function buildWorld(scene){
   hangars[1].add(homePickup);
   const homeMarker=airportMarkers[0],airportLighting=createAirportLighting(scene,AIRPORTS,hangarFootprints),hangarLighting=createHangarLighting(scene,hangars);
   obstacles.push({...CLOUDREST_TAXIWAY_LIGHT,w:.5,d:.5,top:45.5},{x:SECOND_AIRPORT.x+148,z:SECOND_AIRPORT.z+60,w:.5,d:.5,top:SECOND_AIRPORT.elevation+25.5});
-  return {sky,sun,water,bridge,southBridge,deliveryParking:addDeliveryParking(scene),homePickup,updateRunwayFocus,setRunwayDarkening,airportLighting,houseLights,hangarLighting,hangars,parkedAircraft,setParkedLivery,remoteAirport:remote,southSettlement:south,dirtRunway,airportMarkers,gates,courseHoops,setObstacleCourse,homeMarker,obstacles,terrain,trees:count};
+  return {sky,sun,water,lakeSurface,setValleyGroves,bridge,southBridge,waterLanding,floatWaterEffects:createFloatWaterEffects(scene,water),deliveryParking:addDeliveryParking(scene),homePickup,updateRunwayFocus,setRunwayDarkening,airportLighting,houseLights,hangarLighting,hangars,parkedAircraft,setParkedLivery,remoteAirport:remote,southSettlement:south,dirtRunway,airportMarkers,gates,courseHoops,setObstacleCourse,homeMarker,obstacles,terrain,trees:count};
 }
 
 

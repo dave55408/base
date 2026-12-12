@@ -5,7 +5,7 @@ function readScore(raw) {
     const record = JSON.parse(raw);
     if (record && Number.isFinite(record.score) && Array.isArray(record.rows) && record.rows.every(row =>
       row && typeof row.label === 'string' && Number.isFinite(row.points) && Number.isFinite(row.max)
-    )) return record;
+    )) return { ...record, completed: record.completed !== false };
   } catch {
     // A damaged entry should leave the rest of the scorecard readable.
   }
@@ -33,9 +33,12 @@ export function createFlightScorecard(storage) {
   }
 
   function record(gameId, result) {
-    if (result.completed === false || result.score < (bestFor(gameId)?.score ?? 0)) return;
+    const completed = result.completed !== false;
+    if (!completed && (gameId !== 'obstacle-course' || result.score <= 0)) return;
+    if (result.score < (bestFor(gameId)?.score ?? 0)) return;
     const entry = {
       score: result.score,
+      completed,
       rows: result.rows.map(({ label, points, max }) => ({ label, points, max })),
     };
     sessionScores.set(gameId, entry);

@@ -217,9 +217,9 @@ export function createDeliveryMenu({onStart, onHome}) {
       heading.append(name);
       const status = document.createElement('p');
       status.className = 'flight-scorecard-status';
-      status.textContent = best ? 'Completed' : 'Not completed';
       if (best) {
-        completed++;
+        status.textContent = best.completed ? 'Completed' : 'Partial completion';
+        if (best.completed) completed++;
         const details = document.createElement('details');
         const total = document.createElement('strong');
         total.textContent = `${best.score} / 100`;
@@ -231,11 +231,12 @@ export function createDeliveryMenu({onStart, onHome}) {
         details.append(heading, status, skills);
         card.append(details);
       } else {
+        status.textContent = 'Not completed';
         card.append(heading, status);
       }
       return card;
     });
-    document.getElementById('flight-scorecard-progress').textContent = `${completed} of ${games.length} challenges completed · Best completed scores`;
+    document.getElementById('flight-scorecard-progress').textContent = `${completed} of ${games.length} challenges completed · Best scores`;
     scorecardGames.replaceChildren(...entries);
     actions.replaceChildren(action('Back', onBack));
     display('scorecard', 'My Scorecard');
@@ -277,8 +278,8 @@ export function createDeliveryMenu({onStart, onHome}) {
     put('delivery-letter-text', mission.letter || '');
     put('delivery-letter-signature', mission.letter ? mission.signature : '');
     document.getElementById('delivery-letter').hidden = !mission.letter;
-    document.getElementById('delivery-document-header').hidden = Boolean(mission.letter);
-    document.getElementById('delivery-manifest').hidden = Boolean(mission.letter);
+    document.getElementById('delivery-document-header').hidden = !mission.recipient;
+    document.getElementById('delivery-manifest').hidden = !mission.cargo?.length;
     put('delivery-score', `${result.score} / 100`);
     const seconds = Math.floor(result.time);
     const summary = `${Math.floor(seconds / 60)}m ${seconds % 60}s · ${(result.distance / 1000).toFixed(1)} km flown`;
