@@ -14,7 +14,7 @@
           </div>
           <span id="flight-resolution-tooltip" role="tooltip">Lower settings draw fewer 3D pixels for smoother flight. The HUD and cockpit gauges stay sharp.</span>
         </div>
-      </div><div class="flight-tip-group"><span id="flight-tip" role="status"><span id="flight-tip-text">A little power. A little courage. A whole valley to </span><span class="flight-tip-ending"><span id="flight-tip-ending">discover.</span> <button id="flight-help-link" type="button" aria-haspopup="dialog" aria-controls="flight-help">More Help</button></span></span></div></div><div class="header-controls"><div class="top-buttons"><div class="sound-control"><button id="sound" aria-pressed="false">SOUND OFF</button><label class="volume-control" title="Sound volume"><input id="sound-volume" type="range" min="0" max="100" value="15" aria-label="Sound volume"><output id="sound-volume-value" for="sound-volume">15%</output></label></div><button id="camera">CHASE CAM</button><button id="flaps" title="T: flaps up / G: flaps down" disabled>FLAPS 0°</button><button id="mobile-settings-button" type="button" aria-label="Settings" aria-haspopup="dialog" aria-controls="mobile-settings"><span class="settings-glyph" aria-hidden="true">&#9881;</span><span class="settings-label" aria-hidden="true">SETTINGS</span></button><button id="pause" aria-keyshortcuts="Escape"><span>PAUSE /<br>MENU</span><kbd>Esc</kbd></button></div><nav id="scenery-picker" class="scenery-picker" aria-label="Scenery"></nav><nav id="aircraft-picker" class="aircraft-picker" aria-label="Aircraft"></nav>
+      </div><div class="flight-tip-group"><span id="flight-tip" role="status"><span id="flight-tip-text">A little power. A little courage. A whole valley to </span><span class="flight-tip-ending"><span id="flight-tip-ending">discover.</span> <button id="flight-help-link" type="button" aria-haspopup="dialog" aria-controls="flight-help">More Help</button></span></span></div></div><div class="header-controls"><div class="top-buttons"><div class="sound-control"><button id="sound" aria-pressed="false">SOUND OFF</button><label class="volume-control" title="Sound volume"><input id="sound-volume" type="range" min="0" max="100" value="15" aria-label="Sound volume"><output id="sound-volume-value" for="sound-volume">15%</output></label></div><button id="camera">CHASE CAM</button><button id="flaps" title="T: flaps up / G: flaps down" disabled>FLAPS 0°</button><button id="float-wheels" type="button" aria-keyshortcuts="L" title="L: toggle float wheels" hidden>WHEELS UP</button><button id="mobile-settings-button" type="button" aria-label="Settings" aria-haspopup="dialog" aria-controls="mobile-settings"><span class="settings-glyph" aria-hidden="true">&#9881;</span><span class="settings-label" aria-hidden="true">SETTINGS</span></button><button id="pause" aria-keyshortcuts="Escape"><span>PAUSE /<br>MENU</span><kbd>Esc</kbd></button></div><nav id="scenery-picker" class="scenery-picker" aria-label="Scenery"></nav><nav id="aircraft-picker" class="aircraft-picker" aria-label="Aircraft"></nav>
   </div><div class="navigation"><span class="nav-dot"></span><span id="phase">CLEAR FOR TAKEOFF</span><span class="nav-separator">/</span><span id="home-distance">CLOUDREST AIRFIELD</span></div></header>
   <div class="flight-reticle" aria-hidden="true"><i></i><span>⌄</span><i></i></div>
   <section id="welcome" class="welcome">
@@ -41,7 +41,7 @@
     </div>
     <canvas id="map" width="480" height="480" aria-label="North-up valley map with your aircraft, Cloudrest, Ridgeview, and Southdell Strip"></canvas>
     <button id="destination" title="Switch airport destination (N)">TO: RIDGEVIEW / N</button>
-    <div class="map-footer"><span id="map-coordinates">CLOUDREST</span></div>
+    <div class="map-footer"><span id="map-coordinates">CLOUDREST</span><button id="cloudrest-map-button" type="button" aria-label="Open Cloudrest map" title="Open Cloudrest map" aria-haspopup="dialog" aria-controls="cloudrest-map-dialog"><span class="folded-map-icon" aria-hidden="true"><i></i><i></i><i></i></span></button></div>
   </section>
   <div class="hud"><div class="metric"><span>AIRSPEED IAS</span><strong id="speed">0<small>KTS</small></strong><div class="bar"><i id="speed-bar"></i></div></div><div class="metric"><span>ALTITUDE <small>AGL</small></span><strong id="altitude">0<small>FT</small></strong><div class="bar"><i id="altitude-bar"></i></div></div><div class="metric heading-metric"><span>HEADING</span><strong id="heading">000<small>°</small></strong><div id="aeroReadout" class="heading-ticks">N &nbsp; · &nbsp; E &nbsp; · &nbsp; S &nbsp; · &nbsp; W</div></div><div class="metric power-metric"><label for="power">ENGINE POWER <output id="power-label">0%</output></label><input id="power" type="range" min="0" max="100" value="0" aria-label="Engine power"><span class="power-note">W / S TO ADJUST</span></div></div>
   <div class="instrument-stack">
@@ -79,6 +79,7 @@
       <div class="mobile-instrument-actions">
         <label for="mobile-flaps-indicator">FLAPS</label>
         <output id="mobile-flaps-indicator">0°</output>
+        <button id="mobile-gear-toggle" type="button" aria-label="Gear" disabled>Gear</button>
         <button id="mobile-map-toggle" type="button" aria-controls="flight-map" aria-expanded="false">Show map</button>
       </div>
     </section>
@@ -125,13 +126,14 @@
       <li><span><kbd data-flight-key="e">E</kbd><kbd data-flight-key="r">R</kbd></span>Rudder left / right</li>
       <li><span><kbd data-flight-key="0">0</kbd><kbd data-flight-key="p">P</kbd></span>Trim nose down / up</li>
       <li><span><kbd data-flight-key="t">T</kbd><kbd data-flight-key="g">G</kbd></span>Flaps up / down</li>
+      <li><span><kbd data-flight-key="l">L</kbd></span>Landing gear</li>
       <li><span><kbd data-flight-key="b">B</kbd><kbd data-flight-key=" ">Space</kbd></span>Wheel brakes</li>
       <li><span><kbd data-flight-key="x">X</kbd></span>Center controls</li>
     </ul>
   </aside>
   <div class="bottom-hint"><span>H GUIDE</span><span>C / MOUSE CAMERA</span><span>&#92; FULLSCREEN</span><span>N DESTINATION</span><span>SHIFT+R RESTART</span><span id="distance-flown">0.0 KM FLOWN</span></div>
   <div class="touch-controls" aria-label="Touch flight controls"><button data-control="left" aria-label="Bank left">←</button><div><button data-control="up" aria-label="Push forward: pitch down">↑</button><button data-control="down" aria-label="Pull back: pitch up">↓</button></div><button data-control="right" aria-label="Bank right">→</button><button data-control="brake" aria-label="Brake (B or Space)">BRAKE</button><div class="touch-rudder"><button data-control="rudderLeft" aria-label="Left rudder (E)">RUD L</button><button data-control="rudderRight" aria-label="Right rudder (R)">RUD R</button></div></div>
-  <div id="dialog" class="dialog" hidden><div class="dialog-card"><div class="overline" id="dialog-label">FLIGHT PAUSED</div><h2 id="dialog-title">Take a breath.</h2><p id="dialog-text">Your valley will be right here.</p><div id="landing-coaching" hidden><h3>Next approach</h3><ul id="landing-tips"></ul></div><div class="flight-stats" id="flight-stats"></div><button class="primary" id="dialog-primary">KEEP FLYING ↗</button><button class="secondary" id="restart">BACK TO THE RUNWAY</button><button class="secondary" id="games-from-flight" type="button">CHALLENGES</button></div></div>
+  <div id="dialog" class="dialog" hidden><div class="dialog-card"><div class="overline" id="dialog-label">FLIGHT PAUSED</div><h2 id="dialog-title">Take a breath.</h2><p id="dialog-text">Your valley will be right here.</p><div id="landing-coaching" hidden><h3>Next approach</h3><ul id="landing-tips"></ul></div><div class="flight-stats" id="flight-stats"></div><button class="primary" id="dialog-primary">KEEP FLYING ↗</button><button class="secondary" id="restart">BACK TO THE RUNWAY</button><button class="secondary" id="games-from-flight" type="button">CHALLENGES</button><button class="secondary" id="pause-town-map" type="button" aria-haspopup="dialog" aria-controls="cloudrest-map-dialog" hidden>CLOUDREST MAP</button></div></div>
   <dialog id="flight-help" class="flight-help-dialog" aria-labelledby="flight-help-title">
     <h2 id="flight-help-title" tabindex="-1" autofocus>Alpine Flight @ Cloudrest Valley</h2>
     <p class="flight-help-credit">Vibe-coded by <a href="mailto:david.granholm@gmail.com?subject=Alpine%20Flight%20%40%20Cloudrest%20Valley">David Granholm</a>.</p>
@@ -196,6 +198,10 @@
       </details>
     </section>
     <form method="dialog"><button type="submit">Back to flight</button></form>
+  </dialog>
+  <dialog id="cloudrest-map-dialog" class="cloudrest-map-dialog" aria-label="Cloudrest map">
+    <form method="dialog"><a href="assets/cloudrest-valley-plus-map.png" target="_blank" rel="noopener">Full size</a><button type="submit" autofocus>Close</button></form>
+    <img src="assets/cloudrest-valley-plus-map.png" width="1040" height="900" alt="North-up map of Cloudrest. The town is west of runway 18/36. The control tower, parking lot, and hangars are next to the runway. The park is near the center of town and the church square is at the south end.">
   </dialog>
   <dialog id="mobile-settings" class="mobile-settings-dialog" aria-labelledby="mobile-settings-title">
     <h2 id="mobile-settings-title" tabindex="-1" autofocus>Settings</h2>
