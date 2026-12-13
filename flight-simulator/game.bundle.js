@@ -38374,9 +38374,35 @@ ${windshieldOpeningShader(-8e-3)}
     sceneryPiece(tower, new CylinderGeometry(5.7, 2.9, 2.3, 20), tank, 0, 19.1, 0, true);
     sceneryPiece(tower, new CylinderGeometry(5.7, 5.7, 5.5, 20), tank, 0, 23, 0, true);
     sceneryPiece(tower, new CylinderGeometry(0.8, 5.9, 1.5, 20), steel, 0, 26.5, 0, true);
+    const pump = new Group();
+    pump.name = "Cloudrest water tower pump house";
+    pump.position.set(8.9, 0, 1.8);
+    tower.add(pump);
+    const pumpWidth = 5.2, pumpDepth = 4.2, pumpHeight = 3.5, roofRise = 1.05;
+    sceneryPiece(pump, new BoxGeometry(6.1, 0.18, 5.1), trim, 0, 0.09, 0);
+    sceneryPiece(pump, new BoxGeometry(pumpWidth, pumpHeight, pumpDepth), masonry, 0, pumpHeight / 2, 0, true);
+    sceneryPiece(pump, roofGeometry(0, 0, true).scale(pumpWidth, roofRise, pumpDepth), masonry, 0, pumpHeight, 0, true);
+    sceneryPiece(
+      pump,
+      roofGeometry(0, 0).scale(pumpWidth + 0.55, roofRise + 0.1, pumpDepth + 0.6),
+      roof,
+      0,
+      pumpHeight,
+      0,
+      true
+    );
+    sceneryPiece(pump, new BoxGeometry(1.45, 2.3, 0.14), steel, -0.85, 1.25, pumpDepth / 2 + 0.06);
+    sceneryPiece(pump, new BoxGeometry(0.78, 0.52, 0.1), roof, 1.1, 2.51, pumpDepth / 2 + 0.05);
     return [
       { x, z, w: width + 1, d: depth + 1, top: base + height + 1.1 },
-      { x: tower.position.x, z: tower.position.z, w: 12, d: 12, top: base + 27.25 }
+      { x: tower.position.x, z: tower.position.z, w: 12, d: 12, top: base + 27.25 },
+      {
+        x: tower.position.x + pump.position.x,
+        z: tower.position.z + pump.position.z,
+        w: pumpWidth + 0.55,
+        d: pumpDepth + 0.6,
+        top: base + pumpHeight + roofRise + 0.1
+      }
     ];
   }
   function addSolarArray(group, groundHeight) {
