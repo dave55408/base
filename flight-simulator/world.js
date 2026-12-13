@@ -975,7 +975,15 @@ export function buildWorld(scene){
     ripples.push(x,18.4,z,x+len,18.4,z+3);
   }
   const lakeSurface=addSouthdellLakeSurface(scene,water.material.color);
-  rippleGeometry.setAttribute('position',new THREE.Float32BufferAttribute(ripples,3));scene.add(new THREE.LineSegments(rippleGeometry,new THREE.LineBasicMaterial({color:0xe7ead4,transparent:true,opacity:.18})));
+  rippleGeometry.setAttribute('position', new THREE.Float32BufferAttribute(ripples, 3));
+  const defaultRiverRippleTint = 0xe7ead4;
+  const riverRippleMaterial = new THREE.LineBasicMaterial({ color: defaultRiverRippleTint, transparent: true, opacity: .18 });
+  const riverRippleLines = new THREE.LineSegments(rippleGeometry, riverRippleMaterial);
+  riverRippleLines.name = 'Valley river ripples';
+  scene.add(riverRippleLines);
+  function setValleyPlusRiverRipples(enabled) {
+    riverRippleMaterial.color.setHex(enabled ? 0xafdbff : defaultRiverRippleTint);
+  }
   // Fields and landing strip. Airport buildings and the town sit on the same flat apron.
   const taxiPaint=standard(0xffda54,{emissive:0xffc33e,emissiveIntensity:.16,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
   const taxiLineWidth=.55,parkingLineWidth=.45;
@@ -1335,7 +1343,6 @@ export function buildWorld(scene){
     mesh(hangar,rearPeakWall,metal,23.5,0,0).rotation.y=Math.PI/2;
     box(hangar,49,.31,.9,wallJoint,0,ceilingAt(0)-.16,0);
     box(hangar,.26,.22,50.7,wallJoint,-23.38,hangarFloor+.08,0);
-    box(hangar,.25,7,3.5,roofMetal,-24.6,3.5,17);box(hangar,.3,.2,.5,trim,-24.8,3.6,16);
     box(hangar,5,2,5,metal,-10,25.5,0);box(hangar,6,.4,6,trim,-10,26.7,0);
     const signCanvas=document.createElement('canvas');signCanvas.width=512;signCanvas.height=96;
     const sign=signCanvas.getContext('2d');sign.fillStyle='#234a47';sign.fillRect(0,0,512,96);sign.strokeStyle='#e8dfbd';sign.lineWidth=6;sign.strokeRect(5,5,502,86);sign.fillStyle='#fff1cd';sign.font='bold 30px Arial';sign.textAlign='center';sign.fillText('CLOUDREST  /  HANGAR 0'+(index+1),256,59);
@@ -1664,7 +1671,7 @@ export function buildWorld(scene){
   hangars[1].add(homePickup);
   const homeMarker=airportMarkers[0],airportLighting=createAirportLighting(scene,AIRPORTS,hangarFootprints),hangarLighting=createHangarLighting(scene,hangars);
   obstacles.push({...CLOUDREST_TAXIWAY_LIGHT,w:.5,d:.5,top:45.5},{x:SECOND_AIRPORT.x+148,z:SECOND_AIRPORT.z+60,w:.5,d:.5,top:SECOND_AIRPORT.elevation+25.5});
-  return {sky,sun,water,lakeSurface,setValleyGroves,bridge,southBridge,waterLanding,floatWaterEffects:createFloatWaterEffects(scene,water),deliveryParking:addDeliveryParking(scene),homePickup,updateRunwayFocus,setRunwayDarkening,airportLighting,houseLights,hangarLighting,hangars,parkedAircraft,setParkedLivery,remoteAirport:remote,southSettlement:south,dirtRunway,airportMarkers,gates,courseHoops,setObstacleCourse,homeMarker,obstacles,terrain,trees:count};
+  return {sky,sun,water,lakeSurface,setValleyPlusRiverRipples,setValleyGroves,bridge,southBridge,waterLanding,floatWaterEffects:createFloatWaterEffects(scene,water),deliveryParking:addDeliveryParking(scene),homePickup,updateRunwayFocus,setRunwayDarkening,airportLighting,houseLights,hangarLighting,hangars,parkedAircraft,setParkedLivery,remoteAirport:remote,southSettlement:south,dirtRunway,airportMarkers,gates,courseHoops,setObstacleCourse,homeMarker,obstacles,terrain,trees:count};
 }
 
 

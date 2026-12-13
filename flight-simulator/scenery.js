@@ -4,6 +4,7 @@ import {createAlpineFlowers} from './alpine-flowers.js';
 import {addCessnaSceneryLighting} from './paint-finish.js';
 import {AIRPORT} from './flight.js';
 import {colorValleyPlusTerrain} from './valley-plus.js';
+import {createValleyHorizonTerrain} from './valley-horizon-terrain.js';
 
 const AIRFRAME_DAYLIGHT_CONTRAST=new Map([['original',.26],['valley',.20],['valley-plus',.20],['spring',.20]]);
 const RUNWAY_DAYLIGHT_DARKENING={original:.14,valley:.18,'valley-plus':.18,spring:.18};
@@ -184,7 +185,7 @@ export function createSceneryController(scene,world,renderer,onChange=()=>{},ini
   applyLandscapeHaze(peaks.children[0].material,.14,midgroundHaze,aerialHaze);
   // Keep distant trees close to the terrain's haze and retain a muted green tint.
   for(const trees of forests)applyLandscapeHaze(trees.material,.3,midgroundHaze,aerialHaze,true);
-  let current=SCENERY_PRESETS[0],flowers=null;
+  let current=SCENERY_PRESETS[0],flowers=null,horizonTerrain;
   const environmentIntensities=new Map();
   const tintedCessnaMaterials=new WeakSet();
   const reflectionTint={horizon:new THREE.Color(),
@@ -233,6 +234,7 @@ export function createSceneryController(scene,world,renderer,onChange=()=>{},ini
     midgroundHaze.value=id==='original'?.25:0;
     aerialHaze.value=preset.aerialHaze??0;
     const valleyPlus=id==='valley-plus';
+    world.setValleyPlusRiverRipples(valleyPlus);
     world.setValleyGroves(valleyPlus);
     world.floatWaterEffects.setReflection(preset.lakeReflection??0,preset.horizon,preset.top);
     world.lakeSurface.setReflectivity(valleyPlus?1:0);
@@ -281,7 +283,13 @@ export function createSceneryController(scene,world,renderer,onChange=()=>{},ini
       const altitude=mountainPositions.getY(i),amount=Math.max(0,Math.min(1,(altitude-320)/850)),shade=1-.53*amount;
       for(let c=0;c<3;c++)terrainColors.array[i*3+c]*=shade;
     }
-    terrainColors.needsUpdate=true;refreshMaterials();onChange(current);return current;
+    terrainColors.needsUpdate=true;
+    if(valleyPlus&&!horizonTerrain){
+      horizonTerrain=createValleyHorizonTerrain(world.terrain,peaks.children[0],preset);
+      scene.add(horizonTerrain);
+    }
+    if(horizonTerrain)horizonTerrain.visible=valleyPlus;
+    refreshMaterials();onChange(current);return current;
   }
   set(initialScenery);
   return {set,sunOffset,refreshMaterials,get current(){return current;},get peaks(){return peaks;},get flowers(){return flowers;}};

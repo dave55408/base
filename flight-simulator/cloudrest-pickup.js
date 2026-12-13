@@ -1,6 +1,6 @@
 import * as THREE from './vendor/three.module.js';
 import { AIRPORT } from './flight.js';
-import { cloudrestStreets } from './cloudrest-valley-plus.js';
+import { cloudrestAirportAccess, cloudrestStreets } from './cloudrest-valley-plus.js';
 import { makeHomePickup } from './delivery-trucks.js';
 
 const laneOffset = 2.2;
@@ -13,11 +13,13 @@ export function buildCloudrestPickupPath(parking) {
   const [west, middleWest, middleEast, east] = cloudrestStreets.northSouth;
   const [first, second, third, fourth, fifth] = cloudrestStreets.eastWest.map(offset => AIRPORT.z + offset);
   const {x: lotX, y, z: lotZ} = parking.position;
-  const lotWest = lotX - parking.geometry.parameters.width / 2;
+  const accessX = lotX + cloudrestAirportAccess.parkingOffsetX;
+  const junctionZ = cloudrestAirportAccess.crossStreetZ;
+  const lotTurn = [accessX, lotZ];
   const stops = [
     [west,first], [middleEast,first], [middleEast,second], // A, B, C
-    [east,second], [east,lotZ], [lotX,lotZ],             // D via the tower road
-    [east,lotZ], [east,fourth],
+    [east,second], [east,junctionZ], [accessX,junctionZ], lotTurn, // D via the airport junction
+    [accessX,junctionZ], [east,junctionZ], [east,fourth],
     [middleEast,fourth], [middleWest,fourth], [middleWest,fifth], // E, F, G
     [west,fifth], [west,third], [middleWest,third],              // H, I, J
     [middleWest,second], [west,second],                         // K, L
@@ -30,15 +32,15 @@ export function buildCloudrestPickupPath(parking) {
     return [-(targetZ-z)/length,(targetX-x)/length];
   };
   for (const [index, stop] of stops.entries()) {
-    if(index===5){
-      // Open aisle at the south of the stalls gives room for a gradual U-turn.
-      const radius=4.65, turnX=lotX+8;
-      drivingPoints.push(point(lotWest+3,lotZ+laneOffset),point(lotWest+15,lotZ+radius));
+    if(stop===lotTurn){
+      // Loop west through the aisle south of the stalls, then leave by the same driveway.
+      const radius = 4.5, turnX = lotX - 8, turnZ = lotZ + 3;
+      drivingPoints.push(point(accessX + laneOffset, turnZ - radius));
       for(let step=0;step<=12;step++){
-        const angle=Math.PI/2-Math.PI*step/12;
-        drivingPoints.push(point(turnX+radius*Math.cos(angle),lotZ+radius*Math.sin(angle)));
+        const angle = -Math.PI / 2 - Math.PI * step / 12;
+        drivingPoints.push(point(turnX + radius * Math.cos(angle), turnZ + radius * Math.sin(angle)));
       }
-      drivingPoints.push(point(lotWest+15,lotZ-radius),point(lotWest+3,lotZ-laneOffset));
+      drivingPoints.push(point(accessX - laneOffset, turnZ + radius));
       continue;
     }
     const previous=stops[(index+stops.length-1)%stops.length],following=stops[(index+1)%stops.length];

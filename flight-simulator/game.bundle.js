@@ -33203,7 +33203,7 @@ float windshieldSillZ(vec3 p){
   }
   function horizontalTailGeometry(stations2, isElevator = false, chordScale = 1, caps) {
     const steps = 24, hingeGap = 0.011, thicknessRatio = 0.088, edgeHalfHeight = 0.01;
-    const rings = stations2.map(([x, leading, hinge, trailing, extension = 0]) => {
+    const rings2 = stations2.map(([x, leading, hinge, trailing, extension = 0]) => {
       const chord = trailing - leading;
       const start = isElevator ? hinge + hingeGap : leading;
       const end = isElevator ? trailing : hinge - hingeGap;
@@ -33218,13 +33218,13 @@ float windshieldSillZ(vec3 p){
       if (isElevator) lower2.push(upper2[0]);
       return [...upper2, ...lower2];
     });
-    return loftSections(rings, caps);
+    return loftSections(rings2, caps);
   }
   function verticalTailGeometry(outline, minHeight, maxHeight, isRudder = false) {
     const planform = outline.map(([z, y]) => [y, z]);
     const profileHeights = [1.25, 1.67, 1.77, 1.87, 1.97];
     const stations2 = [.../* @__PURE__ */ new Set([minHeight, maxHeight, ...[...planform.map(([y]) => y), ...profileHeights].filter((y) => y > minHeight && y < maxHeight)])].sort((a, b) => a - b);
-    const rings = stations2.map((y) => {
+    const rings2 = stations2.map((y) => {
       const [front2, back2] = chordBounds(planform, y);
       const trailing = isRudder ? back2 : back2 - 0.016;
       const leading = Math.min(front2, trailing);
@@ -33245,7 +33245,7 @@ float windshieldSillZ(vec3 p){
       return [...upper2, ...upper2.slice().reverse().map(([y2, x, z]) => [y2, -x, z])];
     });
     const heights = planform.map(([y]) => y);
-    return loftSections(rings, {
+    return loftSections(rings2, {
       capStart: minHeight === Math.min(...heights),
       capEnd: maxHeight === Math.max(...heights),
       weldLeading: true
@@ -33271,7 +33271,7 @@ float windshieldSillZ(vec3 p){
   function loftWing(planform, section, outerEdge) {
     const stations2 = [...new Set(planform.map((p) => p[0]))].sort((a, b) => a - b);
     const span = Math.max(...stations2.map(Math.abs));
-    const rings = stations2.map((x) => {
+    const rings2 = stations2.map((x) => {
       const [front2, back2] = chordBounds(planform, x);
       return section(back2 - front2, x, front2, back2).map(([depth, y]) => {
         const z = front2 + depth;
@@ -33279,22 +33279,22 @@ float windshieldSillZ(vec3 p){
       });
     });
     const curvedCapSide = outerEdge ? Math.sign(stations2.find((x) => Math.abs(x) === span)) : 0;
-    return loftSections(rings, { curvedCapSide });
+    return loftSections(rings2, { curvedCapSide });
   }
-  function loftSections(rings, { capStart = true, capEnd = true, weldLeading = false, curvedCapSide = 0 } = {}) {
+  function loftSections(rings2, { capStart = true, capEnd = true, weldLeading = false, curvedCapSide = 0 } = {}) {
     const positions = [], uv = [], indices = [];
-    for (const ring of rings) for (const [x, y, z] of ring) {
+    for (const ring of rings2) for (const [x, y, z] of ring) {
       positions.push(x, y, z);
       uv.push(x / 8, z / 5);
     }
-    const count = rings[0].length;
-    for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < count - 1; j++) {
+    const count = rings2[0].length;
+    for (let i = 0; i < rings2.length - 1; i++) for (let j = 0; j < count - 1; j++) {
       const a = i * count + j, b = a + count;
       const next = weldLeading && j === count - 2 ? i * count : a + 1;
       if (curvedCapSide < 0 || weldLeading && j >= count / 2) indices.push(a, next, next + count, a, next + count, b);
       else indices.push(a, next, b, next, next + count, b);
     }
-    for (const [ring, side, cap] of [[rings[0], -1, capStart], [rings.at(-1), 1, capEnd]]) {
+    for (const [ring, side, cap] of [[rings2[0], -1, capStart], [rings2.at(-1), 1, capEnd]]) {
       if (!cap) continue;
       const offset = positions.length / 3;
       for (const [x, y, z] of ring.slice(0, -1)) {
@@ -33536,6 +33536,74 @@ uniform vec4 controlRibLayout;
     }
   }
 
+  // valley-horizon-terrain.js
+  var rings = [0, 0.01, 0.025, 0.05, 0.09, 0.15, 0.24, 0.36, 0.52, 0.72, 1];
+  function createValleyHorizonTerrain(terrain, backdrop, preset) {
+    const geometry = terrain.geometry;
+    geometry.computeBoundingBox();
+    backdrop.geometry.computeBoundingBox();
+    const { min, max } = geometry.boundingBox;
+    const backdropBounds = backdrop.geometry.boundingBox;
+    const { position, color, normal, valleyGrassCoverage } = geometry.attributes;
+    const north = /* @__PURE__ */ new Map(), east = /* @__PURE__ */ new Map(), south = /* @__PURE__ */ new Map(), west = /* @__PURE__ */ new Map();
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i), z = position.getZ(i);
+      if (z === min.z && x < max.x) north.set(x, i);
+      else if (x === max.x && z < max.z) east.set(z, i);
+      else if (z === max.z && x > min.x) south.set(x, i);
+      else if (x === min.x && z > min.z) west.set(z, i);
+    }
+    const sorted = (side, direction) => Array.from(side).sort(([a], [b]) => direction * (a - b)).map(([, i]) => i);
+    const perimeter = [...sorted(north, 1), ...sorted(east, 1), ...sorted(south, -1), ...sorted(west, -1)];
+    const outerWest = backdropBounds.min.x - 600, outerEast = backdropBounds.max.x + 600;
+    const outerNorth = backdropBounds.min.z - 600, outerSouth = backdropBounds.max.z + 600;
+    const positions = [], colors = [], grass = [], indices = [];
+    const distantGround = new Color(preset.low).lerp(new Color(preset.rock), 0.55);
+    const edgeColor = new Color(), tint = new Color();
+    const { clamp: clamp6, lerp: lerp5, smoothstep: smoothstep4 } = MathUtils;
+    for (const amount of rings) {
+      for (const i of perimeter) {
+        const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+        const dx = (lerp5(outerWest, outerEast, (x - min.x) / (max.x - min.x)) - x) * amount;
+        const dz = (lerp5(outerNorth, outerSouth, (z - min.z) / (max.z - min.z)) - z) * amount;
+        const distance = Math.hypot(dx, dz);
+        const fade = smoothstep4(distance, 0, 4700);
+        const slope = clamp6(
+          -(normal.getX(i) * dx + normal.getZ(i) * dz) / Math.max(0.2, normal.getY(i)),
+          -distance * 0.5,
+          distance * 0.5
+        );
+        const rollingGround = Math.max(15, 85 + y * 0.18 + 64 * Math.sin((x + dx) * 11e-4 + (z + dz) * 4e-4) + 38 * Math.cos((z + dz) * 84e-5 - x * 57e-5));
+        positions.push(x + dx, lerp5(y, rollingGround, fade) + slope * Math.exp(-distance / 850), z + dz);
+        edgeColor.fromBufferAttribute(color, i);
+        tint.copy(edgeColor).lerp(distantGround, fade).toArray(colors, colors.length);
+        grass.push((valleyGrassCoverage?.getX(i) ?? 0) * (1 - fade));
+      }
+    }
+    const count = perimeter.length;
+    for (let ring = 0; ring < rings.length - 1; ring++) {
+      for (let i = 0; i < count; i++) {
+        const start = ring * count;
+        const a = start + i, b = start + (i + 1) % count;
+        indices.push(a, b, a + count, b, b + count, a + count);
+      }
+    }
+    const border = new BufferGeometry();
+    border.setAttribute("position", new Float32BufferAttribute(positions, 3));
+    border.setAttribute("color", new Float32BufferAttribute(colors, 3));
+    border.setAttribute("valleyGrassCoverage", new Float32BufferAttribute(grass, 1));
+    border.setIndex(indices);
+    border.computeVertexNormals();
+    const borderNormals = border.attributes.normal;
+    for (const [index, i] of perimeter.entries()) {
+      borderNormals.setXYZ(index, normal.getX(i), normal.getY(i), normal.getZ(i));
+    }
+    const mesh2 = new Mesh(border, terrain.material);
+    mesh2.name = "Valley Plus horizon terrain";
+    mesh2.receiveShadow = terrain.receiveShadow;
+    return mesh2;
+  }
+
   // valley-plus.js
   var { lerp: lerp4, smoothstep: smoothstep3 } = MathUtils;
   function noise(x, z, period = 0) {
@@ -33724,11 +33792,11 @@ uniform vec4 controlRibLayout;
   }
   function makeValleyConiferCrown() {
     const sides = 5;
-    const rings = [[4.9, 3.5], [9.2, 6.3], [17.6, 3.4]];
+    const rings2 = [[4.9, 3.5], [9.2, 6.3], [17.6, 3.4]];
     const vertices = [0, 6.3, 0];
     const tones = [0.48];
     const indices = [];
-    for (const [ring, [height, radius]] of rings.entries()) {
+    for (const [ring, [height, radius]] of rings2.entries()) {
       for (let side = 0; side < sides; side++) {
         const angle = (side + ring * 0.19) * Math.PI * 2 / sides;
         const reach = radius * (0.83 + 0.3 * noise(side * 0.71, ring * 0.86));
@@ -33746,7 +33814,7 @@ uniform vec4 controlRibLayout;
     for (let side = 0; side < sides; side++) {
       const next = (side + 1) % sides;
       indices.push(0, side + 1, next + 1);
-      for (let ring = 0; ring < rings.length - 1; ring++) {
+      for (let ring = 0; ring < rings2.length - 1; ring++) {
         const a = 1 + ring * sides + side, b = 1 + ring * sides + next;
         indices.push(a, a + sides, b, b, a + sides, b + sides);
       }
@@ -33985,7 +34053,7 @@ void main(){
     applyLandscapeHaze(world2.terrain.material, 0.3, midgroundHaze, aerialHaze, valleyAtmosphere);
     applyLandscapeHaze(peaks.children[0].material, 0.14, midgroundHaze, aerialHaze, valleyAtmosphere);
     for (const trees of forests) applyLandscapeHaze(trees.material, 0.3, midgroundHaze, aerialHaze, valleyAtmosphere, coniferHaze);
-    let current = SCENERY_PRESETS[0], flowers = null;
+    let current = SCENERY_PRESETS[0], flowers = null, horizonTerrain;
     const environmentIntensities = /* @__PURE__ */ new Map();
     const tintedCessnaMaterials = /* @__PURE__ */ new WeakSet();
     const reflectionTint = {
@@ -34048,6 +34116,7 @@ void main(){
       midgroundHaze.value = id === "original" ? 0.25 : 0;
       aerialHaze.value = preset.aerialHaze ?? 0;
       const valleyPlus = id === "valley-plus";
+      world2.setValleyPlusRiverRipples(valleyPlus);
       coniferHaze.value = Number(valleyPlus);
       valleyAtmosphere.enabled.value = Number(valleyPlus);
       valleyTurfEnabled.value = Number(valleyPlus);
@@ -34160,6 +34229,11 @@ void main(){
         for (let c = 0; c < 3; c++) terrainColors.array[i * 3 + c] *= shade;
       }
       terrainColors.needsUpdate = true;
+      if (valleyPlus && !horizonTerrain) {
+        horizonTerrain = createValleyHorizonTerrain(world2.terrain, peaks.children[0], preset);
+        scene2.add(horizonTerrain);
+      }
+      if (horizonTerrain) horizonTerrain.visible = valleyPlus;
       refreshMaterials();
       onChange(current);
       return current;
@@ -34844,9 +34918,9 @@ void main(){
         const skin = Math.abs(hit?.point.x ?? 0.8), around = (Math.abs(x) - 0.79) / 0.3;
         return [side * (skin + around * bulge - embed), y, z];
       });
-      const rings = [outer.map(([x, y]) => [x, y, -2.48]), fittedRing(-0.88, 0.12), fittedRing(-0.52, 0, 8e-3)], count = outer.length;
-      for (const ring of rings) for (const point of ring) vertices.push(...point);
-      for (let ring = 0; ring < rings.length - 1; ring++) for (let j = 0; j < count; j++) {
+      const rings2 = [outer.map(([x, y]) => [x, y, -2.48]), fittedRing(-0.88, 0.12), fittedRing(-0.52, 0, 8e-3)], count = outer.length;
+      for (const ring of rings2) for (const point of ring) vertices.push(...point);
+      for (let ring = 0; ring < rings2.length - 1; ring++) for (let j = 0; j < count; j++) {
         const next = (j + 1) % count, a = ring * count + j, b = a + count, c = ring * count + next, d = c + count;
         indices.push(a, c, b, c, d, b);
       }
@@ -34950,9 +35024,9 @@ void main(){
       [0.39, 1, 9518079, 0.6, false, false],
       [0.22, 0.91, 13868031, 0.65, true, false],
       [0.22, 0.91, 13540351, 0.16, false, true]
-    ].map(([radius, length, color, strength, inner, rings]) => {
+    ].map(([radius, length, color, strength, inner, rings2]) => {
       const material2 = new ShaderMaterial({
-        defines: rings ? { PLASMA_RINGS: 1 } : {},
+        defines: rings2 ? { PLASMA_RINGS: 1 } : {},
         uniforms: { glowColor: { value: new Color(color) }, opacity: { value: 0 }, ripplePhase, rippleStrength, ringProgress, ringSpacing, innerCone: { value: inner ? 1 : 0 } },
         vertexShader: `#include <common>
         #include <logdepthbuf_pars_vertex>
@@ -34999,8 +35073,8 @@ void main(){
           gl_FragColor=vec4(glowColor,opacity*fade*feather*light);
           #include <colorspace_fragment>
         }`,
-        side: rings ? DoubleSide : FrontSide,
-        forceSinglePass: rings,
+        side: rings2 ? DoubleSide : FrontSide,
+        forceSinglePass: rings2,
         transparent: true,
         blending: AdditiveBlending,
         depthWrite: false,
@@ -36257,7 +36331,8 @@ ${fade}`);
     box2(truck, 1.44, 0.4, 0.035, glass, 0, 1.57, 0.593).rotation.x = -0.08;
     box2(truck, 1.59, 0.045, 1.82, bed, 0, 1.225, 1.51);
     for (let rib = -3; rib <= 3; rib++) box2(truck, 0.055, 0.018, 1.72, bodyPaint, rib * 0.21, 1.252, 1.51);
-    box2(truck, 1.76, 0.09, 0.53, bodyPaint, 0, 1.2, 2.73);
+    box2(truck, 1.76, 0.34, 0.09, bodyPaint, 0, 1.38, 2.47).name = "Pickup closed tailgate";
+    box2(truck, 0.24, 0.045, 0.035, chrome, 0, 1.46, 2.52);
     box2(truck, 1.85, 0.14, 0.18, chrome, 0, 0.52, 2.52);
     box2(truck, 1.95, 0.14, 0.19, chrome, 0, 0.54, -2.62);
     box2(truck, 1.77, 0.31, 0.09, rubber, 0, 0.94, -2.6);
@@ -37372,9 +37447,41 @@ ${windshieldOpeningShader(-8e-3)}
     northSouth: [-1060, -895, -730, -565],
     eastWest: [-310, -90, 130, 350, 570]
   };
-  var drivewayStreets = [-310, -90, 130, 350, 350];
+  var cloudrestAirportAccess = {
+    crossStreetZ: AIRPORT.z + cloudrestStreets.eastWest[2],
+    parkingOffsetX: 14
+  };
+  var drivewayStreets = [-310, -90, 130, 350, 570];
+  var extraFrontYardDepth = 4;
+  var houseFront = (house) => house.z - house.rearYardDirection * house.d / 2;
   var fencedHouseIndex = 9;
-  var additionalGarageLots = /* @__PURE__ */ new Set([2, 13, 18, 27, 38]);
+  var garageLots = /* @__PURE__ */ new Set([
+    0,
+    1,
+    2,
+    5,
+    7,
+    8,
+    10,
+    12,
+    13,
+    15,
+    16,
+    18,
+    20,
+    21,
+    23,
+    24,
+    25,
+    27,
+    29,
+    30,
+    33,
+    35,
+    36,
+    38
+  ]);
+  var garageScale = 1.2;
   var drivewayPickups = /* @__PURE__ */ new Map([
     [2, ["white", 15592677]],
     [13, ["silver", 11778752]],
@@ -37382,6 +37489,7 @@ ${windshieldOpeningShader(-8e-3)}
   ]);
   var cloudrestAsphaltTileSize = 128;
   var cloudrestCrossStreetWidth = 10;
+  var publicSidewalkWidth = 2.5;
   function mapCloudrestAsphalt(geometry, x, z) {
     const { position, normal, uv } = geometry.attributes;
     for (let i = 0; i < uv.count; i++) {
@@ -37390,22 +37498,28 @@ ${windshieldOpeningShader(-8e-3)}
   }
   function layoutCloudrestHouses(houses) {
     const columns = [-1030, -984, -929, -866, -819, -763, -686, -618];
-    const rows = [-215, -6, 184, 294, 470];
+    const rowFronts = [-227, -18, 177, 307, 485];
+    const garageWidth = 7 * garageScale, garageDepth = 8.2 * garageScale;
+    const garageHeight = 4.35 * garageScale, garageRise = 1.45 * garageScale;
     return houses.map((house, index) => {
       const row = Math.floor(index / columns.length), column = index % columns.length;
       const xOffset = house.x - (-1025 + column * 58);
-      const zOffset = house.z - (AIRPORT.z - 225 + row * 180);
-      const driveDirection = Math.sign(drivewayStreets[row] - rows[row]);
+      const flipped = row === rowFronts.length - 1;
+      const side = flipped ? -1 : 1;
+      const street = AIRPORT.z + drivewayStreets[row];
+      const driveDirection = Math.sign(drivewayStreets[row] - rowFronts[row]);
+      const front2 = AIRPORT.z + rowFronts[row] - driveDirection * extraFrontYardDepth;
       const x = columns[column] + xOffset * 0.65;
-      const z = AIRPORT.z + rows[row] + zOffset * 0.32 + driveDirection * (23 - house.d) * 0.35;
-      const garage = (column * 2 + row) % 5 === 0 || additionalGarageLots.has(index) ? {
-        x: x - house.w / 2 - 3.3,
-        z: z + driveDirection * (house.d / 2 - 3.7),
-        w: 7,
-        d: 8.2,
-        height: 4.35,
-        rise: 1.45,
-        top: AIRPORT.elevation + 5.8,
+      const z = front2 - driveDirection * house.d / 2;
+      const garage = garageLots.has(index) ? {
+        // Keep the garage attached to the house and its door at the same setback.
+        x: x - side * (house.w / 2 + garageWidth / 2 - 0.2),
+        z: front2 + driveDirection * (0.4 - garageDepth / 2),
+        w: garageWidth,
+        d: garageDepth,
+        height: garageHeight,
+        rise: garageRise,
+        top: AIRPORT.elevation + garageHeight + garageRise,
         direction: driveDirection
       } : null;
       return {
@@ -37413,8 +37527,10 @@ ${windshieldOpeningShader(-8e-3)}
         x,
         z,
         garage,
-        yardTreeSide: (column + row) % 2 === 0 ? (Math.floor(column / 2) + row) % 2 === 0 ? -1 : 1 : 0,
-        rearYardDirection: Math.sign(rows[row] - drivewayStreets[row])
+        flipped,
+        street,
+        yardTreeSide: (column + row) % 2 === 0 ? (Math.floor(column / 2) + row) % 2 === 0 ? -side : side : 0,
+        rearYardDirection: -driveDirection
       };
     });
   }
@@ -37514,7 +37630,7 @@ ${windshieldOpeningShader(-8e-3)}
     frames.name = "Cloudrest house window frames";
     windows.name = "Cloudrest house windows";
     let windowIndex = 0;
-    for (const [index, { x, z, w, d, h }] of houses.entries()) {
+    for (const [index, { x, z, w, d, h, flipped }] of houses.entries()) {
       const faces = [
         { yaw: Math.PI, setback: d / 2, span: w, offsets: [-0.24, 0, 0.24] },
         { yaw: Math.PI / 2, setback: w / 2, span: d, offsets: [-0.19, 0.19] },
@@ -37522,7 +37638,8 @@ ${windshieldOpeningShader(-8e-3)}
         { yaw: -Math.PI / 2, setback: w / 2, span: d, offsets: [index % 2 ? -0.12 : 0.12] }
       ];
       const height = MathUtils.clamp(h * 0.22, 1.8, 2.75);
-      for (const { yaw, setback, span, offsets } of faces) {
+      for (const { yaw: faceYaw, setback, span, offsets } of faces) {
+        const yaw = faceYaw + (flipped ? Math.PI : 0);
         const facingX = Math.sin(yaw), facingZ = Math.cos(yaw);
         const width = MathUtils.clamp(span * 0.13, 1.9, 2.8);
         transform.rotation.y = yaw;
@@ -37545,15 +37662,84 @@ ${windshieldOpeningShader(-8e-3)}
       }
     }
     group.add(frames, windows);
+    const doorTrim = new InstancedMesh(new BoxGeometry(2.65, 3.7, 0.18), trim, houses.length);
+    const doors = new InstancedMesh(
+      new BoxGeometry(2.24, 3.4, 0.14),
+      new MeshStandardMaterial({ roughness: 0.85 }),
+      houses.length
+    );
+    const handles = new InstancedMesh(new BoxGeometry(0.25, 0.12, 0.16), trim, houses.length);
+    doorTrim.name = "Cloudrest house door surrounds";
+    doors.name = "Cloudrest house front doors";
+    handles.name = "Cloudrest house door handles";
+    const doorColors = [6832948, 4217685, 3755360, 7621436].map((color) => new Color(color));
+    const matrix = new Matrix4();
+    for (const [index, house] of houses.entries()) {
+      const front2 = houseFront(house), facing = -house.rearYardDirection;
+      doorTrim.setMatrixAt(index, matrix.makeTranslation(house.x, AIRPORT.elevation + 1.85, front2 + facing * 0.075));
+      doors.setMatrixAt(index, matrix.makeTranslation(house.x, AIRPORT.elevation + 1.71, front2 + facing * 0.19));
+      doors.setColorAt(index, doorColors[index % doorColors.length]);
+      handles.setMatrixAt(index, matrix.makeTranslation(house.x + facing * 0.76, AIRPORT.elevation + 1.62, front2 + facing * 0.31));
+    }
+    for (const batch of [doorTrim, doors, handles]) batch.receiveShadow = true;
+    group.add(doorTrim, doors, handles);
+    const fencedHouse = houses[fencedHouseIndex];
+    if (fencedHouse) addHouseBackDoor(group, fencedHouse, trim);
+  }
+  function addHouseBackDoor(group, house, trim) {
+    const entrance = new Group();
+    entrance.name = "Cloudrest fenced house back entrance";
+    const direction = house.rearYardDirection;
+    entrance.position.set(house.x, AIRPORT.elevation, house.z + direction * house.d / 2);
+    entrance.rotation.y = direction > 0 ? 0 : Math.PI;
+    group.add(entrance);
+    const paint = new MeshStandardMaterial({ color: 4941143, roughness: 0.87 });
+    sceneryPiece(entrance, new BoxGeometry(2.04, 3.13, 0.18), trim, 0, 1.58, 0.075);
+    sceneryPiece(entrance, new BoxGeometry(1.73, 2.89, 0.14), paint, 0, 1.51, 0.19).name = "Cloudrest fenced house back door";
+    sceneryPiece(entrance, new BoxGeometry(0.22, 0.11, 0.13), trim, 0.57, 1.36, 0.3);
+    sceneryPiece(entrance, new BoxGeometry(2.35, 0.22, 1.16), trim, 0, 0.13, 0.63);
   }
   function addYardTrees(group, houses, groundHeight) {
-    const sites = houses.filter((house) => house.yardTreeSide).map(({ x, z, w, d, yardTreeSide, rearYardDirection }, index) => {
-      const variation = Math.sin(index * 2.19);
-      const treeX = x + yardTreeSide * w * (0.27 + variation * 0.045);
-      const treeZ = z + rearYardDirection * (d / 2 + 8.8 + variation * 0.5);
-      return [treeX, Math.max(AIRPORT.elevation + 0.14, groundHeight(treeX, treeZ)), treeZ, 1 + variation * 0.2, yardTreeSide * 0.045];
-    });
-    addDeciduousTrees(group, sites, "Cloudrest yard tree");
+    const extraDeciduous = /* @__PURE__ */ new Set([1, 12, 21, 26, 39]);
+    const coniferLots = /* @__PURE__ */ new Set([3, 10, 17, 28, 35, 37]);
+    const frontYardLots = /* @__PURE__ */ new Set([
+      0,
+      1,
+      3,
+      6,
+      11,
+      12,
+      15,
+      17,
+      18,
+      21,
+      26,
+      27,
+      28,
+      32,
+      36,
+      39
+    ]);
+    const deciduous = [], extraTrees = [], conifers = [];
+    for (const [index, { x, z, w, d, garage, yardTreeSide, rearYardDirection }] of houses.entries()) {
+      const side = yardTreeSide || (index % 2 ? 1 : -1);
+      const variation = Math.sin((yardTreeSide ? deciduous.length : index) * 2.19);
+      const inFront = frontYardLots.has(index);
+      const treeSide = inFront && garage ? Math.sign(x - garage.x) : side;
+      const lateralOffset = inFront ? w * 0.42 + variation : w * (0.27 + variation * 0.045);
+      const depthOffset = inFront ? -(d / 2 + 17 + variation * 2) : d / 2 + 8.8 + variation * 0.5;
+      const treeX = x + treeSide * lateralOffset;
+      const treeZ = z + rearYardDirection * depthOffset;
+      const ground = Math.max(AIRPORT.elevation + 0.14, groundHeight(treeX, treeZ));
+      const broadleaf = [treeX, ground, treeZ, 1 + variation * 0.2, treeSide * 0.045];
+      if (yardTreeSide) deciduous.push(broadleaf);
+      if (extraDeciduous.has(index)) extraTrees.push(broadleaf);
+      if (coniferLots.has(index)) {
+        conifers.push([treeX, ground, treeZ, 0.52 + 0.04 * (index % 4), index * 1.7]);
+      }
+    }
+    addDeciduousTrees(group, deciduous.concat(extraTrees), "Cloudrest yard tree");
+    addConiferTrees(group, conifers, "Cloudrest yard conifer");
   }
   function addDeciduousTrees(group, sites, name) {
     const bark = new MeshStandardMaterial({ color: 6903109, roughness: 1 });
@@ -37566,9 +37752,10 @@ ${windshieldOpeningShader(-8e-3)}
     const transform = new Object3D();
     const colors = [6452553, 7571022, 5664328, 7965787].map((color) => new Color(color));
     for (const [index, [treeX, ground, treeZ, scale, lean]] of sites.entries()) {
-      transform.position.set(treeX, ground + scale * 2.4, treeZ);
+      const heightScale = scale * 2;
+      transform.position.set(treeX, ground + heightScale * 2.4, treeZ);
       transform.rotation.set(0, 0, lean);
-      transform.scale.set(scale, scale * 4.8, scale);
+      transform.scale.set(scale, heightScale * 4.8, scale);
       transform.updateMatrix();
       trunks.setMatrixAt(index, transform.matrix);
       for (let lobe = 0; lobe < 3; lobe++) {
@@ -37576,11 +37763,11 @@ ${windshieldOpeningShader(-8e-3)}
         const reach = lobe === 0 ? 0.53 : 1.44;
         transform.position.set(
           treeX + Math.cos(heading) * scale * reach,
-          ground + scale * (lobe === 0 ? 6.1 : 4.9),
+          ground + heightScale * (lobe === 0 ? 6.1 : 4.9),
           treeZ + Math.sin(heading) * scale * reach
         );
         transform.rotation.set(0, heading, 0);
-        transform.scale.set(scale * (lobe === 0 ? 2.45 : 2.05), scale * (lobe === 0 ? 2.7 : 1.95), scale * 2.05);
+        transform.scale.set(scale * (lobe === 0 ? 2.45 : 2.05), heightScale * (lobe === 0 ? 2.7 : 1.95), scale * 2.05);
         transform.updateMatrix();
         const crownIndex = index * 3 + lobe;
         crowns.setMatrixAt(crownIndex, transform.matrix);
@@ -37595,9 +37782,22 @@ ${windshieldOpeningShader(-8e-3)}
     park.position.set(-769, AIRPORT.elevation, AIRPORT.z + 68);
     group.add(park);
     const outline = new Shape();
-    for (const [index, [x, z]] of [[-29, -17], [-24, -26], [22, -26], [29, -19], [29, 19], [23, 26], [-22, 26], [-29, 19]].entries()) {
-      if (index === 0) outline.moveTo(x, z);
-      else outline.lineTo(x, z);
+    const eastStreetEdge = cloudrestStreets.northSouth[2] - 5.5 - park.position.x;
+    const southStreetEdge = AIRPORT.z + cloudrestStreets.eastWest[2] - cloudrestCrossStreetWidth / 2 - park.position.z;
+    const vergeWidth = 3;
+    const eastEdge = eastStreetEdge - vergeWidth, southEdge = southStreetEdge - vergeWidth;
+    for (const [index, [x, z]] of [
+      [-80, -31],
+      [-76, -35],
+      [eastEdge - 4, -35],
+      [eastEdge, -31],
+      [eastEdge, southEdge - 3],
+      [eastEdge - 3, southEdge],
+      [-77, southEdge],
+      [-80, southEdge - 3]
+    ].entries()) {
+      if (index === 0) outline.moveTo(x, -z);
+      else outline.lineTo(x, -z);
     }
     outline.closePath();
     const lawn = new InstancedMesh(new ShapeGeometry(outline).rotateX(-Math.PI / 2), grass, 1);
@@ -37607,19 +37807,64 @@ ${windshieldOpeningShader(-8e-3)}
     lawn.setColorAt(0, new Color().setRGB(0.6, 0.76, 0.6));
     lawn.receiveShadow = true;
     park.add(lawn);
-    const pathMaterial = new MeshStandardMaterial({ color: 8882565, roughness: 1 });
-    const path = new Mesh(new PlaneGeometry(26, 2.65).rotateX(-Math.PI / 2), pathMaterial);
-    path.name = "Cloudrest park entry path";
-    path.position.set(20.5, 0.175, 0);
-    path.receiveShadow = true;
-    park.add(path);
+    const gravel = new MeshStandardMaterial({ color: 10657163, roughness: 0.98 });
+    const pathWidth = 3.4;
+    const westEnd = -61;
+    sceneryPiece(
+      park,
+      new PlaneGeometry(eastStreetEdge - westEnd, pathWidth).rotateX(-Math.PI / 2),
+      gravel,
+      (eastStreetEdge + westEnd) / 2,
+      0.175,
+      0
+    ).name = "Cloudrest park entry path";
+    sceneryPiece(
+      park,
+      new PlaneGeometry(pathWidth, southStreetEdge - pathWidth / 2).rotateX(-Math.PI / 2),
+      gravel,
+      -41,
+      0.175,
+      (southStreetEdge + pathWidth / 2) / 2
+    ).name = "Cloudrest park south path";
+    addParkBenches(park, gravel);
     addDeciduousTrees(park, [
       [-19, 0.16, -14, 1.17, 0.04],
       [-7, 0.16, 12, 1.36, -0.04],
       [9, 0.16, -15, 1.06, 0.05],
       [18, 0.16, 13, 1.19, -0.06],
-      [-20, 0.16, 14, 0.91, 0.035]
+      [-20, 0.16, 14, 0.91, 0.035],
+      [-67, 0.16, -22, 1.18, 0.045],
+      [-48, 0.16, -27, 0.99, -0.04],
+      [-64, 0.16, 33, 1.29, -0.03],
+      [-11, 0.16, 37, 1.13, 0.05]
     ], "Cloudrest park tree");
+    addConiferTrees(park, [[-59, 0.16, 16, 0.71, 0.9]], "Cloudrest park conifer");
+  }
+  function addParkBenches(park, gravel) {
+    const wood = new MeshStandardMaterial({ color: 9658943, roughness: 0.88 });
+    const iron = new MeshStandardMaterial({ color: 4279110, roughness: 0.62, metalness: 0.24 });
+    const seatSlat = new BoxGeometry(2.6, 0.09, 0.16);
+    const backSlat = new BoxGeometry(2.6, 0.15, 0.07);
+    const frontLeg = new BoxGeometry(0.13, 0.48, 0.13);
+    const backLeg = new BoxGeometry(0.13, 1.02, 0.13);
+    const pad = new PlaneGeometry(3.4, 2.4).rotateX(-Math.PI / 2);
+    const sites = [[-54, -2.9, 0], [10, -2.9, 0], [-12, 2.9, Math.PI], [-43.9, 29, Math.PI / 2]];
+    for (const [index, [x, z, yaw]] of sites.entries()) {
+      const bench = new Group();
+      bench.name = "Cloudrest park bench " + (index + 1);
+      bench.position.set(x, 0.175, z);
+      bench.rotation.y = yaw;
+      sceneryPiece(bench, pad, gravel, 0, 0, 0);
+      for (const side of [-1, 1]) {
+        sceneryPiece(bench, frontLeg, iron, side * 1.03, 0.24, 0.22, true);
+        sceneryPiece(bench, backLeg, iron, side * 1.03, 0.51, -0.24, true);
+      }
+      for (const offset of [-0.18, 0, 0.18]) {
+        sceneryPiece(bench, seatSlat, wood, 0, 0.49, offset, true);
+        sceneryPiece(bench, backSlat, wood, 0, 0.8 + offset, -0.26, true);
+      }
+      park.add(bench);
+    }
   }
   function makeControlTowerGlass() {
     return new MeshStandardMaterial({
@@ -37684,19 +37929,21 @@ ${windshieldOpeningShader(-8e-3)}
     pickup.rotation.y = yaw;
     group.add(pickup);
   }
-  function addDrivewayFence(group, x, front2, depth, gateWidth) {
+  function addBackyardFence(group, house) {
     const fence = new Group();
     fence.name = "Cloudrest wooden yard fence";
-    fence.position.set(x, AIRPORT.elevation + 0.146, front2);
+    fence.position.set(house.x, AIRPORT.elevation + 0.146, house.z);
+    fence.rotation.y = house.rearYardDirection > 0 ? 0 : Math.PI;
     group.add(fence);
-    const halfWidth = 21, halfGate = gateWidth / 2;
+    const halfWidth = 21, halfHouse = house.w / 2;
+    const depth = house.d / 2 + 50;
     const corners = [
-      [-halfGate, 0],
+      [-halfHouse, 0],
       [-halfWidth, 0],
       [-halfWidth, depth],
       [halfWidth, depth],
       [halfWidth, 0],
-      [halfGate, 0]
+      [halfHouse, 0]
     ];
     const postPositions = [], rails = [];
     for (let i = 0; i < corners.length - 1; i++) {
@@ -37710,13 +37957,12 @@ ${windshieldOpeningShader(-8e-3)}
         rails.push([(ax + bx) / 2, y, (az + bz) / 2, length, Math.atan2(-dz, dx)]);
       }
     }
-    postPositions.push([halfGate, 0]);
+    postPositions.push(corners.at(-1));
     const postMaterial = new MeshStandardMaterial({ color: 7754551, roughness: 0.9 });
     const railMaterial = new MeshStandardMaterial({ color: 10516304, roughness: 0.82 });
     const posts = new InstancedMesh(new BoxGeometry(0.25, 1.7, 0.25), postMaterial, postPositions.length);
     posts.name = "Cloudrest cedar fence posts";
-    const railGeometry = new BoxGeometry(1, 0.16, 0.11);
-    const fenceRails = new InstancedMesh(railGeometry, railMaterial, rails.length);
+    const fenceRails = new InstancedMesh(new BoxGeometry(1, 0.16, 0.11), railMaterial, rails.length);
     fenceRails.name = "Cloudrest cedar fence rails";
     const transform = new Object3D();
     for (const [i, [postX, postZ]] of postPositions.entries()) {
@@ -37733,36 +37979,21 @@ ${windshieldOpeningShader(-8e-3)}
     }
     posts.castShadow = posts.receiveShadow = fenceRails.castShadow = fenceRails.receiveShadow = true;
     fence.add(posts, fenceRails);
-    const gate = new Group();
-    gate.name = "Cloudrest wooden driveway gate";
-    fence.add(gate);
-    const leafWidth = halfGate - 0.22;
-    const gateBeams = new InstancedMesh(railGeometry, postMaterial, 8);
-    gateBeams.castShadow = gateBeams.receiveShadow = true;
-    let beam = 0;
-    for (const side of [-1, 1]) {
-      const centerX = side * (halfGate / 2 - 0.03);
-      for (const y of [0.36, 0.84, 1.32]) {
-        transform.position.set(centerX, y, 0);
-        transform.rotation.set(0, 0, 0);
-        transform.scale.set(leafWidth, 1, 1);
-        transform.updateMatrix();
-        gateBeams.setMatrixAt(beam++, transform.matrix);
-      }
-      transform.position.set(centerX, 0.84, 0.05);
-      transform.rotation.z = side * Math.atan2(0.96, leafWidth);
-      transform.scale.x = Math.hypot(leafWidth, 0.96);
-      transform.updateMatrix();
-      gateBeams.setMatrixAt(beam++, transform.matrix);
-    }
-    gate.add(gateBeams);
   }
   function addRoadsideDetails(group, houses) {
     const paving = [], uv = [];
+    const walks = [], walkUVs = [];
     function drivewayPatch(minX, maxX, minZ, maxZ, y) {
       for (const [x, z] of [[minX, minZ], [minX, maxZ], [maxX, minZ], [maxX, minZ], [minX, maxZ], [maxX, maxZ]]) {
         paving.push(x, y, z);
         uv.push((x - minX) / (maxX - minX), (z - minZ) / 4.5);
+      }
+    }
+    function walkPatch(minX, maxX, startZ, endZ) {
+      const minZ = Math.min(startZ, endZ), maxZ = Math.max(startZ, endZ);
+      for (const [x, z] of [[minX, minZ], [minX, maxZ], [maxX, minZ], [maxX, minZ], [minX, maxZ], [maxX, maxZ]]) {
+        walks.push(x, base + 0.172, z);
+        walkUVs.push(x / 2, z / 2);
       }
     }
     const base = AIRPORT.elevation;
@@ -37772,33 +38003,74 @@ ${windshieldOpeningShader(-8e-3)}
     const hedges = [], wornGrass = [];
     for (const [index, house] of houses.entries()) {
       const column = index % 8, row = Math.floor(index / 8);
-      const street = AIRPORT.z + drivewayStreets[row];
-      const direction = Math.sign(street - house.z);
-      const streetEdge = street - direction * cloudrestCrossStreetWidth / 2;
+      const direction = -house.rearYardDirection;
+      const streetEdge = house.street - direction * cloudrestCrossStreetWidth / 2;
+      const doorZ = houseFront(house);
+      const walkHalfWidth = 1.15;
       if (index === fencedHouseIndex) {
-        const front2 = house.z - house.d / 2 - 10;
-        const gateWidth = 5.2;
-        drivewayPatch(house.x - gateWidth / 2, house.x + gateWidth / 2, streetEdge, front2, base + 0.146);
-        addDrivewayFence(group, house.x, front2, house.d + 60, gateWidth);
-      } else if (house.garage || (column + row) % 3 !== 2) {
+        const front2 = doorZ + direction * (10 + extraFrontYardDepth);
+        const drivewayHalfWidth = 2.6;
+        drivewayPatch(
+          house.x - drivewayHalfWidth,
+          house.x + drivewayHalfWidth,
+          Math.min(streetEdge, front2),
+          Math.max(streetEdge, front2),
+          base + 0.146
+        );
+        addBackyardFence(group, house);
+        walkPatch(house.x - walkHalfWidth, house.x + walkHalfWidth, doorZ, front2);
+      } else if (house.flipped || house.garage || (column + row) % 3 !== 2) {
         const driveX = house.garage?.x ?? house.x;
-        const front2 = house.garage ? house.garage.z + direction * house.garage.d / 2 : house.z + direction * (house.d / 2 + 2.5);
-        const halfWidth = house.garage ? 2.7 : 1.9;
+        const front2 = house.garage ? house.garage.z + direction * house.garage.d / 2 : doorZ + direction * (2.5 + extraFrontYardDepth);
+        const halfWidth = house.garage ? 2.7 * garageScale : 1.9;
         drivewayPatch(driveX - halfWidth, driveX + halfWidth, Math.min(front2, streetEdge), Math.max(front2, streetEdge), base + 0.146);
+        if (house.garage) {
+          const turnZ = front2 + direction * (3.8 + extraFrontYardDepth);
+          const towardHouse = Math.sign(house.x - driveX);
+          const fromX = driveX + towardHouse * (halfWidth - 0.2);
+          const toX = house.x + towardHouse * walkHalfWidth;
+          walkPatch(house.x - walkHalfWidth, house.x + walkHalfWidth, doorZ, turnZ - direction * walkHalfWidth);
+          walkPatch(Math.min(fromX, toX), Math.max(fromX, toX), turnZ - walkHalfWidth, turnZ + walkHalfWidth);
+        } else {
+          walkPatch(house.x - walkHalfWidth, house.x + walkHalfWidth, doorZ, front2);
+        }
         const pickup = drivewayPickups.get(index);
         if (pickup) parkPickup(pickups, pickup, driveX, base + 0.146, front2 + direction * 8, direction > 0 ? Math.PI : 0);
         const edge = index % 2 ? -1 : 1;
         wornGrass.push([driveX + edge * halfWidth, front2 + direction * 1.7, 5.4, 6.4, base + 0.157]);
         if (index % 3 === 0) wornGrass.push([driveX - edge * halfWidth, front2 + direction * 4.8, 3.4, 5.2, base + 0.157]);
+      } else {
+        walkPatch(house.x - walkHalfWidth, house.x + walkHalfWidth, doorZ, streetEdge);
       }
       if ((column * 3 + row) % 7 < 2) {
-        const x = house.x + house.w / 2 + 1.6;
+        const x = house.x + (house.flipped ? -1 : 1) * (house.w / 2 + 1.6);
         for (let i = 0; i < 5; i++) hedges.push([x, house.z + (i - 2) * 2.55, index + i, 0]);
       }
       if ((column + row * 3) % 5 === 1) {
-        const z = house.z - Math.sign(street - house.z) * (house.d / 2 + 2.2);
+        const z = house.z - direction * (house.d / 2 + 2.2);
         for (let i = 0; i < 5; i++) hedges.push([house.x + (i - 2) * 2.45, z, 2 * index + i, Math.PI / 2]);
       }
+    }
+    const [westStreet, ...otherStreets] = cloudrestStreets.northSouth;
+    const eastStreet = otherStreets.at(-1);
+    const westWalk = westStreet + 10, eastWalk = eastStreet - 17;
+    const northStreetEdge = AIRPORT.z + cloudrestStreets.eastWest[3] + cloudrestCrossStreetWidth / 2;
+    const southStreetEdge = AIRPORT.z + cloudrestStreets.eastWest[4] - cloudrestCrossStreetWidth / 2;
+    const northWalk = northStreetEdge + 10, southWalk = southStreetEdge - 12;
+    const halfWalk = publicSidewalkWidth / 2, halfStreet = 5.5;
+    const spans = [
+      [westStreet + halfStreet, otherStreets[0] - halfStreet],
+      [otherStreets[0] + halfStreet, otherStreets[1] - halfStreet],
+      [otherStreets[1] + halfStreet, eastStreet - halfStreet]
+    ];
+    for (const [start, end] of spans) {
+      walkPatch(start, end, northWalk - halfWalk, northWalk + halfWalk);
+      walkPatch(start, end, southWalk - halfWalk, southWalk + halfWalk);
+    }
+    for (const x of [westWalk, eastWalk]) {
+      walkPatch(x - halfWalk, x + halfWalk, northStreetEdge, northWalk - halfWalk);
+      walkPatch(x - halfWalk, x + halfWalk, northWalk + halfWalk, southWalk - halfWalk);
+      walkPatch(x - halfWalk, x + halfWalk, southWalk + halfWalk, southStreetEdge);
     }
     parkPickup(pickups, ["black", 2369065], -640, base + 0.115, AIRPORT.z + cloudrestStreets.eastWest[0] + 3.65, -Math.PI / 2);
     parkPickup(pickups, ["green", 3757639], -659, base + 0.115, AIRPORT.z + cloudrestStreets.eastWest[4] - 3.65, Math.PI / 2);
@@ -37814,6 +38086,14 @@ ${windshieldOpeningShader(-8e-3)}
     driveways.name = "Cloudrest concrete driveways";
     driveways.receiveShadow = true;
     group.add(driveways);
+    const walkGeometry = new BufferGeometry();
+    walkGeometry.setAttribute("position", new Float32BufferAttribute(walks, 3));
+    walkGeometry.setAttribute("uv", new Float32BufferAttribute(walkUVs, 2));
+    walkGeometry.computeVertexNormals();
+    const sidewalks = new Mesh(walkGeometry, concrete);
+    sidewalks.name = "Cloudrest house sidewalks";
+    sidewalks.receiveShadow = true;
+    group.add(sidewalks);
     const leaves = new MeshStandardMaterial({ color: 5860419, roughness: 1, flatShading: true });
     const hedge = new InstancedMesh(new IcosahedronGeometry(1, 0), leaves, hedges.length);
     hedge.name = "Cloudrest garden hedges";
@@ -37836,37 +38116,350 @@ ${windshieldOpeningShader(-8e-3)}
     const width = 43 * scale, depth = 22 * scale;
     const southWall = terminal.position.z + terminal.geometry.parameters.depth / 2;
     const centerX = terminal.position.x - 5.5, centerZ = southWall + depth / 2;
-    const westEdge = centerX - width / 2;
     const lot = new Group();
     lot.name = "Cloudrest control tower parking";
     group.add(lot);
-    const street = cloudrestStreets.northSouth.at(-1);
-    const roadEnd = westEdge + 0.5;
-    const lane = new Mesh(new PlaneGeometry(roadEnd - street, 10).rotateX(-Math.PI / 2), roadMaterial);
-    lane.name = "Cloudrest control tower access road";
-    lane.position.set((roadEnd + street) / 2, base + 0.127, centerZ);
-    mapCloudrestAsphalt(lane.geometry, lane.position.x, lane.position.z);
-    lane.receiveShadow = true;
-    lot.add(lane);
     const asphalt = new Mesh(new PlaneGeometry(width, depth).rotateX(-Math.PI / 2), roadMaterial);
     asphalt.name = "Cloudrest parking lot pavement";
     asphalt.position.set(centerX, base + 0.141, centerZ);
     mapCloudrestAsphalt(asphalt.geometry, asphalt.position.x, asphalt.position.z);
     asphalt.receiveShadow = true;
     lot.add(asphalt);
+    const apron = AIRPORT_APRONS[0];
+    const apronEntrance = apron.z - apron.d / 2 + 0.3;
+    const lotExit = centerZ + depth / 2 - 0.2;
+    const accessX = centerX + cloudrestAirportAccess.parkingOffsetX;
+    const streetStart = cloudrestStreets.northSouth.at(-1);
+    const streetEnd = accessX + cloudrestCrossStreetWidth / 2;
+    addPavement(
+      lot,
+      roadMaterial,
+      "Cloudrest airport cross street extension",
+      (streetStart + streetEnd) / 2,
+      cloudrestAirportAccess.crossStreetZ,
+      streetEnd - streetStart,
+      cloudrestCrossStreetWidth,
+      base + 0.118
+    );
+    addPavement(
+      lot,
+      roadMaterial,
+      "Cloudrest parking lot to apron road",
+      accessX,
+      (lotExit + apronEntrance) / 2,
+      cloudrestCrossStreetWidth,
+      apronEntrance - lotExit,
+      base + 0.13
+    );
     const concrete = new MeshStandardMaterial({ color: 10919565, roughness: 1 });
-    const walkway = new Mesh(new PlaneGeometry(4.2, 2.3).rotateX(-Math.PI / 2), concrete);
-    walkway.name = "Cloudrest terminal entry landing";
-    walkway.position.set(terminal.position.x, base + 0.159, southWall + 1.15);
-    walkway.receiveShadow = true;
-    lot.add(walkway);
+    const walkWidth = publicSidewalkWidth, walkY = base + 0.17;
+    const walkWest = terminal.position.x - terminal.geometry.parameters.width / 2;
+    const walkVerge = 2;
+    const walkEast = streetEnd + walkVerge + walkWidth;
+    const apronEdge = apron.z - apron.d / 2;
+    const turnZ = southWall + walkWidth;
+    sceneryPiece(
+      lot,
+      new BoxGeometry(walkEast - walkWest, 0.06, walkWidth),
+      concrete,
+      (walkWest + walkEast) / 2,
+      walkY,
+      southWall + walkWidth / 2
+    ).name = "Cloudrest terminal entry landing";
+    sceneryPiece(
+      lot,
+      new BoxGeometry(walkWidth, 0.06, apronEdge - turnZ),
+      concrete,
+      walkEast - walkWidth / 2,
+      walkY,
+      (turnZ + apronEdge) / 2
+    ).name = "Cloudrest terminal sidewalk to apron";
     const stripe = new MeshStandardMaterial({ color: 14999762, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-    const spaceDividers = new InstancedMesh(new PlaneGeometry(0.18, 5.4 * scale).rotateX(-Math.PI / 2), stripe, 7);
+    const stallDepth = 5.4 * scale, stallWidth = 3.5 * scale;
+    const stallFront = turnZ + 0.3;
+    const stallWest = centerX - width / 2 + 1.5, stallZ = stallFront + stallDepth / 2;
+    const spaceDividers = new InstancedMesh(new PlaneGeometry(0.18, stallDepth).rotateX(-Math.PI / 2), stripe, 11);
     spaceDividers.name = "Cloudrest parking space dividers";
     spaceDividers.receiveShadow = true;
     const matrix = new Matrix4();
-    for (let i = 0; i < 7; i++) spaceDividers.setMatrixAt(i, matrix.makeTranslation(terminal.position.x + (i - 3) * 3.5 * scale, base + 0.155, southWall + 3.35));
+    for (let i = 0; i < spaceDividers.count; i++) {
+      spaceDividers.setMatrixAt(i, matrix.makeTranslation(stallWest + i * stallWidth, base + 0.155, stallZ));
+    }
     lot.add(spaceDividers);
+    parkPickup(lot, ["gray tower lot", 8423050], stallWest + stallWidth / 2, asphalt.position.y, stallZ - 0.1, 0);
+  }
+  function addControlTowerHallway(group, terminal, towerBase, terminalRoof) {
+    const { height, width } = terminal.geometry.parameters;
+    const { width: towerWidth, depth: towerDepth } = towerBase.geometry.parameters;
+    const west = towerBase.position.x + towerWidth / 2;
+    const east = terminal.position.x - width / 2;
+    const hall = sceneryPiece(
+      group,
+      new BoxGeometry(east - west, height, towerDepth),
+      terminal.material,
+      (east + west) / 2,
+      terminal.position.y,
+      towerBase.position.z,
+      true
+    );
+    hall.name = "Cloudrest control tower hallway";
+    const { width: roofWidth, height: roofHeight, depth: roofDepth } = terminalRoof.geometry.parameters;
+    const roofEast = terminalRoof.position.x - roofWidth / 2;
+    const overhang = roofDepth - terminal.geometry.parameters.depth;
+    const roof = sceneryPiece(
+      group,
+      new BoxGeometry(roofEast - west, roofHeight, towerDepth + overhang),
+      terminalRoof.material,
+      (west + roofEast) / 2,
+      terminalRoof.position.y,
+      towerBase.position.z,
+      true
+    );
+    roof.name = "Cloudrest control tower hallway roof";
+  }
+  function addPavement(group, material2, name, x, z, width, depth, y) {
+    const pavement = new Mesh(new PlaneGeometry(width, depth).rotateX(-Math.PI / 2), material2);
+    pavement.name = name;
+    pavement.position.set(x, y, z);
+    mapCloudrestAsphalt(pavement.geometry, x, z);
+    pavement.receiveShadow = true;
+    group.add(pavement);
+  }
+  function sceneryPiece(group, geometry, material2, x, y, z, castShadow = false) {
+    const piece = new Mesh(geometry, material2);
+    piece.position.set(x, y, z);
+    piece.receiveShadow = true;
+    piece.castShadow = castShadow;
+    group.add(piece);
+    return piece;
+  }
+  function addAirportIntersectionFixtures(group) {
+    const intersectionX = cloudrestStreets.northSouth.at(-1);
+    const intersectionZ = cloudrestAirportAccess.crossStreetZ;
+    const steel = new MeshStandardMaterial({ color: 9016206, roughness: 0.6, metalness: 0.35 });
+    const pole = new CylinderGeometry(0.045, 0.058, 2.75, 8);
+    const backplate = new CircleGeometry(0.53, 8, Math.PI / 8);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 128;
+    const context = canvas.getContext("2d");
+    context.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const angle = Math.PI / 8 + i * Math.PI / 4;
+      context.lineTo(64 + Math.cos(angle) * 63, 64 + Math.sin(angle) * 63);
+    }
+    context.closePath();
+    context.fillStyle = "#b9232b";
+    context.fill();
+    context.strokeStyle = "#fff9ea";
+    context.lineWidth = 5;
+    context.stroke();
+    context.fillStyle = "#fff9ea";
+    context.font = "bold 36px Arial";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText("STOP", 64, 65);
+    const map = new CanvasTexture(canvas);
+    map.colorSpace = SRGBColorSpace;
+    const signPaint = new MeshStandardMaterial({ map, alphaTest: 0.5, roughness: 0.68 });
+    const signFace = new PlaneGeometry(1.06, 1.06);
+    for (const [x, z, yaw] of [[15.5, -8.5, Math.PI / 2], [-13.5, 8.5, -Math.PI / 2]]) {
+      const sign2 = new Group();
+      sign2.name = "Cloudrest airport intersection stop sign";
+      sign2.position.set(intersectionX + x, AIRPORT.elevation, intersectionZ + z);
+      sign2.rotation.y = yaw;
+      sceneryPiece(sign2, pole, steel, 0, 1.375, 0, true);
+      sceneryPiece(sign2, backplate, steel, 0, 2.64, -0.013, true).rotation.y = Math.PI;
+      sceneryPiece(sign2, signFace, signPaint, 0, 2.64, 0.054, true);
+      group.add(sign2);
+    }
+    const hydrant = new Group();
+    hydrant.name = "Cloudrest airport intersection fire hydrant";
+    hydrant.position.set(intersectionX + 9.5, AIRPORT.elevation, intersectionZ + 7.5);
+    group.add(hydrant);
+    const enamel = new MeshStandardMaterial({ color: 13122604, roughness: 0.67, metalness: 0.18 });
+    sceneryPiece(hydrant, new CylinderGeometry(0.21, 0.28, 0.11, 12), enamel, 0, 0.055, 0, true);
+    sceneryPiece(hydrant, new CylinderGeometry(0.17, 0.21, 0.78, 12), enamel, 0, 0.46, 0, true);
+    sceneryPiece(hydrant, new CylinderGeometry(0.22, 0.22, 0.085, 12), enamel, 0, 0.82, 0, true);
+    sceneryPiece(
+      hydrant,
+      new SphereGeometry(0.22, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2),
+      enamel,
+      0,
+      0.86,
+      0,
+      true
+    );
+    const outlet = new CylinderGeometry(0.103, 0.103, 0.18, 8);
+    for (const side of [-1, 1]) {
+      sceneryPiece(hydrant, outlet, enamel, side * 0.215, 0.53, 0, true).rotation.z = Math.PI / 2;
+    }
+    sceneryPiece(hydrant, outlet, steel, 0, 0.54, -0.19, true).rotation.x = Math.PI / 2;
+    sceneryPiece(hydrant, new BoxGeometry(0.11, 0.075, 0.11), steel, 0, 1.083, 0, true);
+  }
+  function addMunicipalBlock(group, road, glass) {
+    const base = AIRPORT.elevation;
+    const civic = new Group();
+    civic.name = "Cloudrest municipal building";
+    const x = -949, z = AIRPORT.z - 374, width = 57, depth = 32, height = 15;
+    civic.position.set(x, base, z);
+    group.add(civic);
+    const masonry = new MeshStandardMaterial({ color: 10250836, map: masonryTexture(8, 16), roughness: 0.95 });
+    const trim = new MeshStandardMaterial({ color: 13879725, roughness: 0.89 });
+    const roof = new MeshStandardMaterial({ color: 5266009, roughness: 0.9 });
+    sceneryPiece(civic, new BoxGeometry(width, height, depth), masonry, 0, height / 2, 0, true);
+    sceneryPiece(civic, new BoxGeometry(width + 1, 1.1, depth + 1), roof, 0, height + 0.55, 0, true);
+    sceneryPiece(civic, new BoxGeometry(width + 0.4, 0.45, depth + 0.4), trim, 0, 7.35, 0);
+    const window2 = new BoxGeometry(3.45, 2.7, 0.18);
+    for (const south of [-1, 1]) {
+      for (const y of [4.55, 11.05]) {
+        for (const offset of [-22, -15, -8, 8, 15, 22]) {
+          sceneryPiece(civic, window2, glass, offset, y, south * (depth / 2 + 0.09));
+        }
+      }
+    }
+    sceneryPiece(civic, new BoxGeometry(6.5, 4.5, 0.22), trim, 0, 2.25, 16.09);
+    for (const offset of [-1.37, 1.37]) {
+      sceneryPiece(civic, new BoxGeometry(2.55, 3.9, 0.13), glass, offset, 2.08, 16.25);
+      sceneryPiece(civic, new BoxGeometry(0.62, 4.6, 0.62), trim, offset * 2.8, 2.3, 19.4, true);
+    }
+    sceneryPiece(civic, new BoxGeometry(9.3, 0.55, 4.8), trim, 0, 4.8, 17.9, true);
+    sceneryPiece(civic, new BoxGeometry(9.6, 0.28, 5), trim, 0, 0.14, 18.5);
+    const lotZ = z + 41, lotDepth = 27;
+    const streetZ = AIRPORT.z + cloudrestStreets.eastWest[0];
+    addPavement(group, road, "Cloudrest municipal parking lot", x, lotZ, 63, lotDepth, base + 0.14);
+    const entryStart = lotZ + lotDepth / 2 - 0.25, entryEnd = streetZ - 3;
+    addPavement(
+      group,
+      road,
+      "Cloudrest municipal parking entrance",
+      x,
+      (entryStart + entryEnd) / 2,
+      8.5,
+      entryEnd - entryStart,
+      base + 0.13
+    );
+    const paint = new MeshStandardMaterial({ color: 14802635, roughness: 0.95 });
+    const stripe = new PlaneGeometry(0.16, 5.6).rotateX(-Math.PI / 2);
+    for (const side of [-1, 1]) {
+      for (const offset of [6, 9.4, 12.8, 16.2, 19.6, 23, 26.4, 29.8]) {
+        sceneryPiece(group, stripe, paint, x + side * offset, base + 0.153, lotZ - 9.7);
+      }
+    }
+    sceneryPiece(group, new BoxGeometry(3.4, 0.08, 7), trim, x, base + 0.14, z + 24.05);
+    const tower = new Group();
+    tower.name = "Cloudrest water tower";
+    tower.position.set(-850, base, AIRPORT.z - 386);
+    group.add(tower);
+    const steel = new MeshStandardMaterial({ color: 7834508, roughness: 0.56, metalness: 0.32 });
+    const tank = new MeshStandardMaterial({ color: 11256772, roughness: 0.58, metalness: 0.2 });
+    sceneryPiece(tower, new CylinderGeometry(5.6, 6.2, 0.3, 18), trim, 0, 0.15, 0);
+    for (const sideX of [-1, 1]) {
+      for (const sideZ of [-1, 1]) {
+        sceneryPiece(tower, new CylinderGeometry(0.25, 0.37, 19, 8), steel, sideX * 3.4, 9.5, sideZ * 3.4, true);
+        const brace2 = sceneryPiece(
+          tower,
+          new CylinderGeometry(0.13, 0.13, Math.hypot(6.8, 13.8), 6),
+          steel,
+          0,
+          9,
+          sideZ * 3.4,
+          true
+        );
+        brace2.rotation.z = sideX * Math.atan2(6.8, 13.8);
+      }
+    }
+    sceneryPiece(tower, new CylinderGeometry(5.7, 2.9, 2.3, 20), tank, 0, 19.1, 0, true);
+    sceneryPiece(tower, new CylinderGeometry(5.7, 5.7, 5.5, 20), tank, 0, 23, 0, true);
+    sceneryPiece(tower, new CylinderGeometry(0.8, 5.9, 1.5, 20), steel, 0, 26.5, 0, true);
+    return [
+      { x, z, w: width + 1, d: depth + 1, top: base + height + 1.1 },
+      { x: tower.position.x, z: tower.position.z, w: 12, d: 12, top: base + 27.25 }
+    ];
+  }
+  function addSolarArray(group, groundHeight) {
+    const array = new Group();
+    array.name = "Cloudrest solar array";
+    array.position.set(-957, 0, AIRPORT.z - 482);
+    array.rotation.y = Math.PI / 8;
+    group.add(array);
+    const pixels = new Uint8Array(64 * 64 * 4);
+    for (let y = 0; y < 64; y++) {
+      for (let x = 0; x < 64; x++) {
+        const frame2 = x < 2 || x > 61 || y < 2 || y > 61;
+        const grid = x % 10 === 2 || y % 10 === 2;
+        pixels.set(frame2 ? [156, 171, 177, 255] : grid ? [82, 108, 140, 255] : [22 + y % 7, 42 + x % 9, 76 + y % 11, 255], (y * 64 + x) * 4);
+      }
+    }
+    const map = new DataTexture(pixels, 64, 64);
+    map.colorSpace = SRGBColorSpace;
+    map.magFilter = LinearFilter;
+    map.minFilter = LinearMipmapLinearFilter;
+    map.generateMipmaps = true;
+    map.needsUpdate = true;
+    const cells = new MeshStandardMaterial({ map, roughness: 0.37, metalness: 0.22 });
+    const frame = new MeshStandardMaterial({ color: 5991281, roughness: 0.71 });
+    const rowCount = 4, panelsPerRow = 18;
+    const panelCount = rowCount * panelsPerRow;
+    const postOffsets = [-0.9, 0.9];
+    const panels = new InstancedMesh(
+      new BoxGeometry(3.2, 0.12, 2.4),
+      [frame, frame, cells, frame, frame, frame],
+      panelCount
+    );
+    const supports = new InstancedMesh(new BoxGeometry(0.17, 1.65, 0.2), frame, panelCount * postOffsets.length);
+    panels.name = "Cloudrest tilted solar panels";
+    panels.castShadow = panels.receiveShadow = true;
+    supports.receiveShadow = true;
+    const transform = new Object3D();
+    const world2 = new Vector3();
+    array.updateMatrix();
+    for (let index = 0; index < panels.count; index++) {
+      const x = (index % panelsPerRow - (panelsPerRow - 1) / 2) * 4.1;
+      const z = (Math.floor(index / panelsPerRow) - (rowCount - 1) / 2) * 11;
+      world2.set(x, 0, z).applyMatrix4(array.matrix);
+      const y = groundHeight(world2.x, world2.z);
+      transform.rotation.x = MathUtils.degToRad(48);
+      transform.position.set(x, y + 1.65, z);
+      transform.updateMatrix();
+      panels.setMatrixAt(index, transform.matrix);
+      transform.rotation.x = 0;
+      for (const [post, offset] of postOffsets.entries()) {
+        transform.position.set(x + offset, y + 0.825, z);
+        transform.updateMatrix();
+        supports.setMatrixAt(index * postOffsets.length + post, transform.matrix);
+      }
+    }
+    array.add(supports, panels);
+  }
+  function addStreetLights(group, church) {
+    const churchStreet = AIRPORT.z + cloudrestStreets.eastWest.at(-1);
+    const parkCorner = AIRPORT.z + cloudrestStreets.eastWest[2];
+    const sites = [
+      [church.position.x - 12, churchStreet + 7.4, Math.PI, "west church"],
+      [church.position.x + 12, churchStreet + 7.4, Math.PI, "east church"],
+      [cloudrestStreets.northSouth[2] - 8, parkCorner - 7.4, Math.PI / 2, "park corner"]
+    ];
+    const metal = new MeshStandardMaterial({ color: 4344905, metalness: 0.38, roughness: 0.62 });
+    const lens = new MeshStandardMaterial({ color: 15785905, emissive: 16764295, emissiveIntensity: 0.34 });
+    const pole = new CylinderGeometry(0.14, 0.24, 7.5, 8);
+    const arm = new BoxGeometry(0.16, 0.16, 2.2);
+    const housing = new BoxGeometry(0.65, 0.24, 1.03);
+    const diffuser = new BoxGeometry(0.54, 0.06, 0.86);
+    for (const [x, z, yaw, name] of sites) {
+      const lamp = new Group();
+      lamp.name = "Cloudrest " + name + " street light";
+      lamp.position.set(x, AIRPORT.elevation, z);
+      lamp.rotation.y = yaw;
+      sceneryPiece(lamp, pole, metal, 0, 3.75, 0, true);
+      sceneryPiece(lamp, arm, metal, 0, 7.43, 1.08);
+      sceneryPiece(lamp, housing, metal, 0, 7.41, 2.04);
+      sceneryPiece(lamp, diffuser, lens, 0, 7.28, 2.04);
+      const bulb = new SpotLight(16765851, 70, 22, Math.PI / 3, 0.65);
+      bulb.position.set(0, 7.19, 2.04);
+      bulb.target.position.set(0, 0, 3.2);
+      lamp.add(bulb, bulb.target);
+      group.add(lamp);
+    }
   }
   function addTerminalWindows(group, terminal, glassMaterial) {
     const { x, y, z } = terminal.position;
@@ -37950,8 +38543,9 @@ ${windshieldOpeningShader(-8e-3)}
         gables.castShadow = gables.receiveShadow = true;
         group.add(gables);
       }
-      for (const [index, { x, z, w, d, h, wallColor }] of batch.entries()) {
+      for (const [index, { x, z, w, d, h, wallColor, flipped }] of batch.entries()) {
         const eaveHeight = AIRPORT.elevation + h;
+        transform.rotation.y = flipped ? Math.PI : 0;
         transform.position.set(x, eaveHeight - 0.02, z);
         transform.scale.set(w + 1.6, h * 0.55, d + 1.6);
         transform.updateMatrix();
@@ -37967,7 +38561,7 @@ ${windshieldOpeningShader(-8e-3)}
         const chimneyOffset = w * 0.2;
         const chimneyRoofX = chimneyOffset / (w + 1.6);
         const roofFraction = chimneyRoofX >= ridge ? (0.5 - chimneyRoofX) / (0.5 - ridge) : (chimneyRoofX + 0.5) / (ridge + 0.5);
-        transform.position.set(x + chimneyOffset, eaveHeight + h * 0.55 * roofFraction + 0.64, z);
+        transform.position.set(x + (flipped ? -chimneyOffset : chimneyOffset), eaveHeight + h * 0.55 * roofFraction + 0.64, z);
         transform.scale.setScalar(1);
         transform.updateMatrix();
         chimneys.setMatrixAt(chimneyIndex++, transform.matrix);
@@ -38007,17 +38601,17 @@ ${windshieldOpeningShader(-8e-3)}
       walls.setMatrixAt(index, transform.matrix);
       walls.setColorAt(index, wallColor);
       transform.position.set(x, base + height, z);
-      transform.scale.set(w + 0.8, rise, d + 0.8);
+      transform.scale.set(w + 0.8 * garageScale, rise, d + 0.8 * garageScale);
       transform.updateMatrix();
       roofs.setMatrixAt(index, transform.matrix);
       roofs.setColorAt(index, roofTint);
       const front2 = z + direction * d / 2;
-      transform.position.set(x, base + 1.92, front2 + direction * 0.065);
-      transform.scale.set(5.38, 3.74, 0.17);
+      transform.position.set(x, base + 1.92 * garageScale, front2 + direction * 0.065 * garageScale);
+      transform.scale.set(5.38, 3.74, 0.17).multiplyScalar(garageScale);
       transform.updateMatrix();
       frames.setMatrixAt(index, transform.matrix);
-      transform.position.z = front2 + direction * 0.174;
-      transform.scale.set(5.03, 3.4, 0.09);
+      transform.position.z = front2 + direction * 0.174 * garageScale;
+      transform.scale.set(5.03, 3.4, 0.09).multiplyScalar(garageScale);
       transform.updateMatrix();
       doors.setMatrixAt(index, transform.matrix);
     }
@@ -38130,6 +38724,56 @@ ${windshieldOpeningShader(-8e-3)}
     geometry.computeVertexNormals();
     return geometry;
   }
+  function addConiferTrees(group, sites, name) {
+    const foliage = new MeshStandardMaterial({ color: 5400135, vertexColors: true, roughness: 0.98 });
+    const bark = new MeshStandardMaterial({ color: 6706500, roughness: 1 });
+    const crowns = new InstancedMesh(makeDetailedConiferCrown(), foliage, sites.length);
+    const trunks = new InstancedMesh(new CylinderGeometry(0.15, 0.61, 27, 6), bark, sites.length);
+    crowns.name = name + " crowns";
+    trunks.name = name + " trunks";
+    crowns.castShadow = crowns.receiveShadow = true;
+    trunks.castShadow = trunks.receiveShadow = true;
+    const transform = new Object3D();
+    for (const [index, [x, ground, z, scale, yaw]] of sites.entries()) {
+      transform.rotation.y = yaw;
+      transform.scale.setScalar(scale);
+      transform.position.set(x, ground, z);
+      transform.updateMatrix();
+      crowns.setMatrixAt(index, transform.matrix);
+      transform.position.y += 13.5 * scale;
+      transform.updateMatrix();
+      trunks.setMatrixAt(index, transform.matrix);
+    }
+    group.add(trunks, crowns);
+  }
+  function addChurchSwingSet(group, church, groundHeight) {
+    const swings = new Group();
+    swings.name = "Cloudrest church swing set";
+    const x = church.position.x - 44, z = church.position.z + 27;
+    swings.position.set(x, groundHeight(x, z) + 0.12, z);
+    group.add(swings);
+    const steel = new MeshStandardMaterial({ color: 3234940, metalness: 0.28, roughness: 0.59 });
+    const chain = new MeshStandardMaterial({ color: 6909552, metalness: 0.52, roughness: 0.46 });
+    const rubber = new MeshStandardMaterial({ color: 3355960, roughness: 0.89 });
+    const chips = new MeshStandardMaterial({ color: 12162920, map: grainTexture(234, 12, 1.8), roughness: 1 });
+    sceneryPiece(swings, new PlaneGeometry(9.2, 7.2).rotateX(-Math.PI / 2), chips, 0, 0, 0);
+    const height = 3.1, legSpread = 1.35;
+    const leg = new CylinderGeometry(0.085, 0.105, Math.hypot(height, legSpread), 8);
+    for (const side of [-1, 1]) {
+      for (const foot of [-1, 1]) {
+        sceneryPiece(swings, leg, steel, side * 2.75, height / 2, foot * legSpread / 2, true).rotation.x = -foot * Math.atan2(legSpread, height);
+      }
+    }
+    sceneryPiece(swings, new CylinderGeometry(0.11, 0.11, 5.8, 10), steel, 0, height, 0, true).rotation.z = Math.PI / 2;
+    const hanger = new CylinderGeometry(0.025, 0.025, 2.43, 6);
+    const seat = new BoxGeometry(0.78, 0.09, 0.34);
+    for (const seatX of [-1.16, 1.16]) {
+      for (const offset of [-0.35, 0.35]) {
+        sceneryPiece(swings, hanger, chain, seatX + offset, 1.86, 0, true);
+      }
+      sceneryPiece(swings, seat, rubber, seatX, 0.65, 0, true).name = "Cloudrest swing seat";
+    }
+  }
   function addApproachConifers(group, groundHeight, random) {
     const stands = [
       [-215, -492, [[-36, -44], [-24, -17], [-9, 7], [7, -16], [16, 18], [36, -2]]],
@@ -38161,7 +38805,7 @@ ${windshieldOpeningShader(-8e-3)}
     }
     group.add(trunks, crowns);
   }
-  function createCloudrestValleyPlus(houses, church, controlCabPosition, terminal, groundHeight, random, grass, glass, road, hangars) {
+  function createCloudrestValleyPlus(houses, church, controlCabPosition, terminal, groundHeight, random, grass, glass, road, hangars, towerBase, terminalRoof) {
     const group = new Group();
     group.name = "Cloudrest Valley Plus";
     const plaster = new MeshStandardMaterial({ map: grainTexture(246, 3.5, 0.64), roughness: 0.94 });
@@ -38172,12 +38816,18 @@ ${windshieldOpeningShader(-8e-3)}
     addControlCab(group, controlCabPosition);
     const wornGrass = addRoadsideDetails(group, houses);
     addControlTowerParking(group, terminal, road);
+    addControlTowerHallway(group, terminal, towerBase, terminalRoof);
     addTerminalDoor(group, terminal);
     addTerminalWindows(group, terminal, glass);
     addBuildingWear(group, houses, church, controlCabPosition, hangars, wornGrass);
     addRoofBatches(group, houses, plaster, tile);
     addHouseGarages(group, houses, plaster, tile);
     addChurchDetails(group, church);
+    addChurchSwingSet(group, church, groundHeight);
+    group.userData.municipalObstacles = addMunicipalBlock(group, road, glass);
+    addSolarArray(group, groundHeight);
+    addStreetLights(group, church);
+    addAirportIntersectionFixtures(group);
     addApproachConifers(group, groundHeight, random);
     return group;
   }
@@ -38291,17 +38941,21 @@ ${windshieldOpeningShader(-8e-3)}
     const [west, middleWest, middleEast, east] = cloudrestStreets.northSouth;
     const [first, second, third, fourth, fifth] = cloudrestStreets.eastWest.map((offset) => AIRPORT.z + offset);
     const { x: lotX, y, z: lotZ } = parking2.position;
-    const lotWest = lotX - parking2.geometry.parameters.width / 2;
+    const accessX = lotX + cloudrestAirportAccess.parkingOffsetX;
+    const junctionZ = cloudrestAirportAccess.crossStreetZ;
+    const lotTurn = [accessX, lotZ];
     const stops = [
       [west, first],
       [middleEast, first],
       [middleEast, second],
       // A, B, C
       [east, second],
-      [east, lotZ],
-      [lotX, lotZ],
-      // D via the tower road
-      [east, lotZ],
+      [east, junctionZ],
+      [accessX, junctionZ],
+      lotTurn,
+      // D via the airport junction
+      [accessX, junctionZ],
+      [east, junctionZ],
       [east, fourth],
       [middleEast, fourth],
       [middleWest, fourth],
@@ -38323,14 +38977,14 @@ ${windshieldOpeningShader(-8e-3)}
       return [-(targetZ - z) / length, (targetX - x) / length];
     };
     for (const [index, stop] of stops.entries()) {
-      if (index === 5) {
-        const radius = 4.65, turnX = lotX + 8;
-        drivingPoints.push(point(lotWest + 3, lotZ + laneOffset), point(lotWest + 15, lotZ + radius));
+      if (stop === lotTurn) {
+        const radius = 4.5, turnX = lotX - 8, turnZ = lotZ + 3;
+        drivingPoints.push(point(accessX + laneOffset, turnZ - radius));
         for (let step = 0; step <= 12; step++) {
-          const angle = Math.PI / 2 - Math.PI * step / 12;
-          drivingPoints.push(point(turnX + radius * Math.cos(angle), lotZ + radius * Math.sin(angle)));
+          const angle = -Math.PI / 2 - Math.PI * step / 12;
+          drivingPoints.push(point(turnX + radius * Math.cos(angle), turnZ + radius * Math.sin(angle)));
         }
-        drivingPoints.push(point(lotWest + 15, lotZ - radius), point(lotWest + 3, lotZ - laneOffset));
+        drivingPoints.push(point(accessX - laneOffset, turnZ + radius));
         continue;
       }
       const previous = stops[(index + stops.length - 1) % stops.length], following = stops[(index + 1) % stops.length];
@@ -39593,7 +40247,14 @@ ${windshieldOpeningShader(-8e-3)}
     }
     const lakeSurface = addSouthdellLakeSurface(scene2, water.material.color);
     rippleGeometry.setAttribute("position", new Float32BufferAttribute(ripples, 3));
-    scene2.add(new LineSegments(rippleGeometry, new LineBasicMaterial({ color: 15198932, transparent: true, opacity: 0.18 })));
+    const defaultRiverRippleTint = 15198932;
+    const riverRippleMaterial = new LineBasicMaterial({ color: defaultRiverRippleTint, transparent: true, opacity: 0.18 });
+    const riverRippleLines = new LineSegments(rippleGeometry, riverRippleMaterial);
+    riverRippleLines.name = "Valley river ripples";
+    scene2.add(riverRippleLines);
+    function setValleyPlusRiverRipples(enabled) {
+      riverRippleMaterial.color.setHex(enabled ? 11525119 : defaultRiverRippleTint);
+    }
     const taxiLineWidth = 0.55, parkingLineWidth = 0.45;
     const asphalt = standard(5395544), paint = standard(15262670, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), grass = standard(10464880), road = standard(7829883), roof = standard(10446673), stone = standard(14271648), glass = standard(4484208, { roughness: 0.3 });
     function shadeAsphalt(shader) {
@@ -40033,8 +40694,6 @@ ${windshieldOpeningShader(-8e-3)}
       mesh(hangar, rearPeakWall, metal, 23.5, 0, 0).rotation.y = Math.PI / 2;
       box3(hangar, 49, 0.31, 0.9, wallJoint, 0, ceilingAt(0) - 0.16, 0);
       box3(hangar, 0.26, 0.22, 50.7, wallJoint, -23.38, hangarFloor + 0.08, 0);
-      box3(hangar, 0.25, 7, 3.5, roofMetal, -24.6, 3.5, 17);
-      box3(hangar, 0.3, 0.2, 0.5, trim, -24.8, 3.6, 16);
       box3(hangar, 5, 2, 5, metal, -10, 25.5, 0);
       box3(hangar, 6, 0.4, 6, trim, -10, 26.7, 0);
       const signCanvas = document.createElement("canvas");
@@ -40232,7 +40891,9 @@ ${windshieldOpeningShader(-8e-3)}
           grass,
           glass,
           tarmac,
-          hangars.slice(0, 2).map((hangar) => hangar.position)
+          hangars.slice(0, 2).map((hangar) => hangar.position),
+          controlTowerBase,
+          terminalRoof
         );
         scene2.add(cloudrestValleyPlus);
       }
@@ -40255,6 +40916,7 @@ ${windshieldOpeningShader(-8e-3)}
         });
         receivers.add(cloudrestValleyPlus.getObjectByName("Cloudrest park entry path").material);
         receivers.add(cloudrestValleyPlus.getObjectByName("Cloudrest concrete driveways").material);
+        receivers.add(cloudrestValleyPlus.getObjectByName("Cloudrest terminal entry landing").material);
         for (const material2 of receivers) receiveCloudrestShadows(material2, cloudrestGroundShadows);
       }
       if (enabled && !cloudrestPickup) {
@@ -40269,7 +40931,7 @@ ${windshieldOpeningShader(-8e-3)}
       cloudrestValleyPlus.visible = enabled;
       controlTowerCab.visible = !enabled;
       for (const street of cloudrestRoads) street.material = enabled ? tarmac : road;
-      for (const garage of garageObstacles) {
+      for (const garage of [...garageObstacles, ...cloudrestValleyPlus.userData.municipalObstacles]) {
         const index = obstacles.indexOf(garage);
         if (enabled && index < 0) obstacles.push(garage);
         else if (!enabled && index >= 0) obstacles.splice(index, 1);
@@ -40695,7 +41357,7 @@ ${windshieldOpeningShader(-8e-3)}
     hangars[1].add(homePickup);
     const homeMarker = airportMarkers[0], airportLighting = createAirportLighting(scene2, AIRPORTS, hangarFootprints), hangarLighting = createHangarLighting(scene2, hangars);
     obstacles.push({ ...CLOUDREST_TAXIWAY_LIGHT, w: 0.5, d: 0.5, top: 45.5 }, { x: SECOND_AIRPORT.x + 148, z: SECOND_AIRPORT.z + 60, w: 0.5, d: 0.5, top: SECOND_AIRPORT.elevation + 25.5 });
-    return { sky, sun, water, lakeSurface, setValleyGroves, updateValleyConifers, setCloudrestValleyPlus, updateCloudrestPickup, bridge, southBridge, waterLanding, floatWaterEffects: createFloatWaterEffects(scene2, water, lakeSurface.time), deliveryParking: addDeliveryParking(scene2), homePickup, updateRunwayFocus, setRunwayDarkening, airportLighting, houseLights, hangarLighting, hangars, parkedAircraft, setParkedLivery, remoteAirport: remote, southSettlement: south, dirtRunway, airportMarkers, gates, courseHoops, setObstacleCourse, homeMarker, obstacles, terrain, trees: count };
+    return { sky, sun, water, lakeSurface, setValleyPlusRiverRipples, setValleyGroves, updateValleyConifers, setCloudrestValleyPlus, updateCloudrestPickup, bridge, southBridge, waterLanding, floatWaterEffects: createFloatWaterEffects(scene2, water, lakeSurface.time), deliveryParking: addDeliveryParking(scene2), homePickup, updateRunwayFocus, setRunwayDarkening, airportLighting, houseLights, hangarLighting, hangars, parkedAircraft, setParkedLivery, remoteAirport: remote, southSettlement: south, dirtRunway, airportMarkers, gates, courseHoops, setObstacleCourse, homeMarker, obstacles, terrain, trees: count };
   }
 
   // hangar-reflections.js

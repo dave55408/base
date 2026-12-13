@@ -173,7 +173,8 @@ export function makeHomePickup({bodyColor = 0xc52c23, bedColor = 0x671e1a} = {})
   box(truck, 1.44,.40,.035,glass,0,1.57,.593).rotation.x = -.08;
   box(truck, 1.59,.045,1.82,bed,0,1.225,1.51);
   for(let rib=-3;rib<=3;rib++)box(truck,.055,.018,1.72,bodyPaint,rib*.21,1.252,1.51);
-  box(truck, 1.76,.09,.53,bodyPaint,0,1.20,2.73);
+  box(truck, 1.76, .34, .09, bodyPaint, 0, 1.38, 2.47).name = 'Pickup closed tailgate';
+  box(truck, .24, .045, .035, chrome, 0, 1.46, 2.52);
   box(truck, 1.85,.14,.18,chrome,0,.52,2.52);
 
   box(truck,1.95,.14,.19,chrome,0,.54,-2.62);
