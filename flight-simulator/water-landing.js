@@ -1,10 +1,55 @@
 import { isSouthdellLake, southdellLakeCenter, southdellLakeLevel } from './southdell-water.js';
 
 export const WATER_LANDING_ID = 'water-landing';
+export const FLOAT_KEEL_DEPTH = 2.81;
+// Bow, chine and planing-step stations shared by the hull mesh and water spray.
+export const FLOAT_HULL_STATIONS = [
+  [-3.62, .035, -1.91, -2.05], [-3.35, .23, -1.87, -2.20],
+  [-2.78, .35, -1.88, -2.45], [-1.95, .39, -1.89, -2.70],
+  [-.7, .40, -1.89, -FLOAT_KEEL_DEPTH + .04], [.34, .39, -1.90, -FLOAT_KEEL_DEPTH],
+  [.37, .39, -1.90, -FLOAT_KEEL_DEPTH + .20], [1.20, .35, -1.91, -2.61],
+  [2.20, .26, -1.92, -2.46], [2.86, .12, -1.96, -2.23], [2.99, .035, -2.00, -2.12],
+];
 export const FLOAT_CLEARANCE = 2.16;
+// Resting draft is 0.40 m at the forward keel station (z = -1.95 m)
+// and 0.40 m at the aft keel station (z = 1.20 m).
+export const FLOAT_REST_CLEARANCE = 2.24321;
+export const FLOAT_REST_PITCH = .02856;
 export const FLOAT_HALF_SPAN = 1.51;
 export const FLOAT_LAKE_DATUM = southdellLakeLevel + FLOAT_CLEARANCE;
 export const FLOAT_TAXI_SPEED = 8;
+
+export const FLOAT_STEP_SPEED = 12;
+
+export function cessnaWaterTakeoff(phase, speed, pull) {
+  const onStep = phase === 'water-step' && speed >= FLOAT_STEP_SPEED - 2;
+  const overHump = phase === 'water-hump' && speed >= FLOAT_STEP_SPEED && pull <= .2;
+  if (onStep || overHump) {
+    const rotating = speed >= 23 && pull > .15;
+    const pitch = rotating ? .04 + .15 * pull : .006 + .012 * pull;
+    return {
+      phase: 'water-step', pitch, rotating,
+      clearance: rotating ? 2.70 + .8 * (pitch - .04) : 2.65,
+      resistance: .20 + .00065 * speed ** 2,
+    };
+  }
+  if (phase === 'water-hump' || (speed >= 4 && pull >= .25)) {
+    const loading = Math.min(speed / FLOAT_STEP_SPEED, 1);
+    const backPressure = Math.max(0, pull);
+    return {
+      phase: 'water-hump', pitch: .08 + .06 * backPressure,
+      clearance: 2.14 + .09 * backPressure,
+      resistance: .62 + .45 * loading + .0015 * speed ** 2,
+    };
+  }
+  return { phase: 'water-taxi', pitch: .035, clearance: FLOAT_REST_CLEARANCE, resistance: .4 + .008 * speed ** 2 };
+}
+
+export function floatRestBlend(speed) {
+  const taxi = Math.min(1, speed / 4);
+  return 1 - taxi * taxi * (3 - 2 * taxi);
+}
+
 export const lakeWindHeading = Math.PI / 4;
 const lakeWindSpeed = 3.087;
 export const lakeWindHud = 'WIND NE / 6 KT';

@@ -61,7 +61,7 @@ body:not(.ready):not(.cockpit-view) .flight-controls .flight-instruments>.power-
 @media(max-width:700px){.instrument-stack{--power-column:68px;--instrument-gap:6px}.flight-instruments>.power-metric label,#light-switch-label{font-size:6px;letter-spacing:.3px}body:not(.ready):not(.cockpit-view) .flight-controls .flight-instruments>.power-metric{padding-left:6px}}
 
 .dialog[data-kind="crashed"] .dialog-card{max-height:calc(100dvh - 24px);overflow:auto}
-.dialog[data-kind="crashed"] #dialog-primary{justify-content:center;text-align:center}
+#dialog-primary{justify-content:center;text-align:center}
 #landing-coaching{margin:0 0 18px;color:inherit}
 #landing-coaching h3{margin:0 0 8px;font-size:14px}
 #landing-tips{display:grid;gap:7px;margin:0;padding-left:19px;font-size:13px;line-height:1.5}

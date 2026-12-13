@@ -1,7 +1,7 @@
 import {C150,evaluateAerodynamics,engineRPMTarget} from './aerodynamics.js';
 import {JET,JET_CESSNA_SPEED_FACTOR,KNOTS,evaluateJet} from './jet-flight.js';
 import {shapeSouthdellWaterTerrain,southdellLakeLevel} from './southdell-water.js';
-import {FLOAT_CLEARANCE,FLOAT_TAXI_SPEED,floatWaterAt,lakeObstructionAt} from './water-landing.js';
+import {FLOAT_CLEARANCE,FLOAT_REST_CLEARANCE,FLOAT_REST_PITCH,FLOAT_TAXI_SPEED,cessnaWaterTakeoff,floatRestBlend,floatWaterAt,lakeObstructionAt} from './water-landing.js';
 export const AIRPORT={x:-300,z:950,elevation:20,length:1100,width:56,name:'Cloudrest Airfield',id:'cloudrest'};
 export const SECOND_AIRPORT={x:1450,z:-3900,elevation:28,length:900,width:50,name:'Ridgeview Airfield',id:'ridgeview'};
 export const SOUTH_STRIP={x:-345,z:18950,elevation:24,length:930,width:48,name:'Southdell Strip',id:'southfork',surface:'dirt'};
@@ -82,7 +82,7 @@ export class FlightModel{
   constructor({mass=C150.mass,wind={x:0,y:0,z:0},thrustMultiplier=1,speedMultiplier=1,airframe='cessna'}={}){
     this.setThrustMultiplier(thrustMultiplier);this.setSpeedMultiplier(speedMultiplier);this.cessnaMass=mass;
     this.airframe=airframe;this.setJetHandling(1);
-    this.wind={...wind};this.floatplane=false;this.state={};this.reset();
+    this.wind={...wind};this.floatplane=false;this.lakeChallenge=false;this.state={};this.reset();
   }
   get mass(){return this.airframe==='jet'?this._jetDynamics.mass:this.cessnaMass;}
   get jetHandling(){return this._jetHandling;}
@@ -209,16 +209,37 @@ export class FlightModel{
     this._syncExternal();const count=Math.max(1,Math.ceil(dt/(1/120))),step=dt/count;
     for(let i=0;i<count&&s.mode==='playing';i++)this._step(step,input);
   }
-  _stepWaterTaxi(dt, steer) {
+  _stepWaterTaxi(dt, steer, pull) {
     const s = this.state;
     const speed = Math.hypot(this._velocity[0], this._velocity[2]);
     const planing = s.phase === 'water-rollout';
     const target = Math.min(FLOAT_TAXI_SPEED, Math.max(0, s.throttle - .035) * 22);
-    const nextSpeed = planing ? Math.max(target, speed - (.64 + .036 * speed) * dt) : smooth(speed, target, dt * 1.25);
+    const takingOff = !planing && !this.lakeChallenge && s.throttle > .80;
+    const waterRun = takingOff && this.airframe === 'cessna' ? cessnaWaterTakeoff(s.phase, speed, pull) : null;
+    if (waterRun) s.phase = waterRun.phase;
+    else if (!planing) s.phase = 'water-taxi';
+    let nextSpeed = planing ? Math.max(target, speed - (.64 + .036 * speed) * dt) : smooth(speed, target, dt * 1.25);
+    if (waterRun) {
+      const {fx,fz}=this._evaluate();
+      const forward=(fx*Math.cos(s.pitch)+fz*Math.sin(s.pitch))/this.mass;
+      const lift=(fx*Math.sin(s.pitch)-fz*Math.cos(s.pitch))/this.mass;
+      nextSpeed=Math.max(0,speed+(forward-waterRun.resistance)*dt);
+      if(waterRun.rotating&&lift>C150.gravity){
+        s.onGround=false;
+        s.phase='airborne';
+        s.wasAirborne=true;
+        s.y+=.025;
+        s.waterImpact=null;
+        this._velocity=[Math.sin(s.heading)*nextSpeed,Math.min(1.5,nextSpeed*Math.sin(s.pitch)),-Math.cos(s.heading)*nextSpeed];
+        return;
+      }
+    }
     const movingSpeed = nextSpeed < .025 && target === 0 ? 0 : nextSpeed;
     const turn = steer * .38 * Math.min(movingSpeed / 2, 1) / (1 + (movingSpeed / 10) ** 2);
     s.heading = wrap(s.heading + turn * dt);
-    s.pitch = smooth(s.pitch, planing ? .045 : Math.PI / 180, dt * 2.4);
+    const restBlend = this.airframe === 'cessna' ? floatRestBlend(movingSpeed) : 0;
+    const taxiPitch = lerp(Math.PI / 180, FLOAT_REST_PITCH, restBlend);
+    s.pitch = smooth(s.pitch, waterRun?.pitch ?? (planing ? .045 : taxiPitch), dt * 2.4);
     s.airborneTime = 0;
     s.waterSteer = steer;
     this._orientation = attitudeQuaternion(s.pitch, s.heading, 0);
@@ -226,8 +247,8 @@ export class FlightModel{
     this._velocity = [Math.sin(s.heading) * movingSpeed, 0, -Math.cos(s.heading) * movingSpeed];
     s.x += this._velocity[0] * dt;
     s.z += this._velocity[2] * dt;
-    s.y = southdellLakeLevel + FLOAT_CLEARANCE;
-    if (movingSpeed <= FLOAT_TAXI_SPEED) s.phase = 'water-taxi';
+    s.y = smooth(s.y, southdellLakeLevel+(waterRun?.clearance ?? lerp(FLOAT_CLEARANCE, FLOAT_REST_CLEARANCE, restBlend)), dt*3);
+    if (planing && movingSpeed <= FLOAT_TAXI_SPEED) s.phase = 'water-taxi';
     if (!floatWaterAt(s.x, s.z, terrainHeight(s.x, s.z))) {
       this.crash('You reached the shore. Stay in the water and approach the dock from the lake.', 'water');
     } else {
@@ -279,7 +300,7 @@ export class FlightModel{
     s.engineRPM=smooth(s.engineRPM,commandedRPM,dt*2);
     const oldX=s.x,oldZ=s.z;
     if(s.onGround&&this.floatplane){
-      this._stepWaterTaxi(dt,clamp(steer+rudder,-1,1));
+      this._stepWaterTaxi(dt,clamp(steer+rudder,-1,1),pull);
     }else if(s.onGround){
       s.airborneTime=0;
       const oldPitch=s.pitch,groundSpeed=Math.hypot(this._velocity[0],this._velocity[2]);

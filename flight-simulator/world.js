@@ -1,4 +1,5 @@
 import * as THREE from './vendor/three.module.js';
+import {makeControlTowerGlass} from './cloudrest-valley-plus.js';
 import {HULL_PATTERN} from './hull-pattern.js';
 import {FRONT_SIDE_WINDOW_PROFILE,REAR_WINDOW_PROFILE,WINDSHIELD_SILL,WINDSHIELD_COLUMNS,windshieldHeader,windshieldSillZ,windshieldSillHeight} from './rear-window-shape.js';
 import {makeJetAircraft} from './jet-aircraft.js';
@@ -1350,7 +1351,7 @@ export function buildWorld(scene){
   const terminalZ=cloudrestZ+50;
   box(scene,36,11,25,stone,-430,25.5,terminalZ).castShadow=true;box(scene,38,1,28,roof,-430,31.5,terminalZ);
   box(scene,9,25,9,stone,-458,32.5,terminalZ).castShadow=true;
-  box(scene,13,7,13,glass,-458,48.5,terminalZ).castShadow=true;
+  box(scene,13,7,13,makeControlTowerGlass(),-458,48.5,terminalZ).castShadow=true;
   box(scene,15,1,15,roof,-458,52.5,terminalZ).castShadow=true;
   obstacles.push({x:-430,z:terminalZ,w:42,d:28,top:32},{x:-458,z:terminalZ,w:16,d:16,top:54});
   const parked=makeAircraft().group;parked.position.set(-414,AIRPORT.elevation+GROUND_CLEARANCE,cloudrestZ+300);parked.rotation.y=Math.PI/2;scene.add(parked);

@@ -1,6 +1,6 @@
 import {C150,engineRPMTarget,trimForSpeed} from './aerodynamics.js';
 import {southdellLakeShore,southdellStreams,southdellLakeLevel} from './southdell-water.js';
-import {FLOAT_CLEARANCE,FLOAT_LAKE_DATUM,floatWaterAt,lakeDock,lakeScout,lakeTarget,lakeWind,lakeWindHud} from './water-landing.js';
+import {FLOAT_CLEARANCE,FLOAT_LAKE_DATUM,FLOAT_REST_CLEARANCE,FLOAT_REST_PITCH,FLOAT_STEP_SPEED,floatWaterAt,lakeDock,lakeScout,lakeTarget,lakeWind,lakeWindHud} from './water-landing.js';
 import {setFloatGear} from './floatplane.js';
 import {JET,JET_CESSNA_SPEED_FACTOR,KNOTS} from './jet-flight.js';
 import {SIDE_WINDOW_SHADER,WINDSHIELD_SHADER,WINDSHIELD_SILL_GLSL} from './rear-window-shape.js';
@@ -179,6 +179,7 @@ let cameraYaw=0,cameraPitch=0,cameraZoom=1,cameraDrag=null,lastCameraTap=null;
 let masterVolume=+$('sound-volume').defaultValue/100,masterAudioGain=null;
 let stallHorn=null,audioContext=null,engine=null,wind=null,soundOn=false,soundChosen=false,crashSound=null,enginePlayPending=false;
 let perimeterWarning=null,perimeterWarned=false;
+let splashSound=null,lastWaterImpact=null;
 const cameraTarget=new THREE.Vector3(),desiredCamera=new THREE.Vector3(),lookAt=new THREE.Vector3(),cameraAnchor=new THREE.Vector3(),cameraFollowDelta=new THREE.Vector3();
 const pilotEyePosition=new THREE.Vector3();
 const trail=[],visited=new Set();let trailTime=0;
@@ -209,7 +210,7 @@ function landingCrashTips(state){
 
 function setDialog(kind){
   dialogKind=kind;const s=model.state;$('dialog').dataset.kind=kind;$('dialog').hidden=false;
-  const content={paused:['FLIGHT PAUSED','Take a breath.',compactViewport.matches?'Tap to continue flying.':'Press any key or click to continue flying.','KEEP FLYING ↗'],crashed:['A LITTLE MORE PRACTICE','Every pilot starts here.',s.reason,'TRY AGAIN']}[kind];
+  const content={paused:['FLIGHT PAUSED','Take a breath.',compactViewport.matches?'Tap to continue flying.':'Press any key or click to continue flying.','KEEP FLYING'],crashed:['A LITTLE MORE PRACTICE','Every pilot starts here.',s.reason,'TRY AGAIN']}[kind];
   $('dialog-label').textContent=content[0];$('dialog-title').textContent=content[1];$('dialog-text').textContent=content[2];$('dialog-primary').textContent=content[3];
   const tips=kind==='crashed'&&s.landingFailure?landingCrashTips(s):[];
   $('landing-coaching').hidden=tips.length===0;
@@ -237,6 +238,7 @@ function resetFlight(mission, playing=true){
   deliveryReceiptTimer=undefined;
   deliverySuccess.textContent='';
   if(crashSound){crashSound.pause();crashSound.currentTime=0;}
+  if(splashSound){splashSound.pause();splashSound.currentTime=0;}
   deliveryRun=mission?(mission.challenge?createChallengeRun(mission):createDeliveryRun(mission)):null;
   world.setObstacleCourse(mission?.id==='obstacle-course');
   const lastFlightHome=mission?.id==='home';
@@ -254,7 +256,7 @@ function resetFlight(mission, playing=true){
       for(const button of $('aircraft-picker').children)button.setAttribute('aria-pressed',String(button.dataset.aircraft==='silver-red'));
     }
   }
-  model.floatplane=Boolean(mission?.floatplane);
+  model.lakeChallenge=model.floatplane=Boolean(mission?.floatplane);
   model.setWind(model.floatplane?lakeWind:0);
   setFloatGear(aircraft,model.floatplane,world.water.material.color);
   world.waterLanding.hazards.visible=model.floatplane;
@@ -292,13 +294,32 @@ function resetFlight(mission, playing=true){
 }
 function restart(){resetFlight(deliveryRun?.mission);}
 function jumpToRunway(index){
-  if(deliveryRun)resetFlight(null);
+  if(deliveryRun||model.floatplane)resetFlight(null);
   if(crashSound){crashSound.pause();crashSound.currentTime=0;}
+  if(splashSound){splashSound.pause();splashSound.currentTime=0;}
   model.placeAtRunway(LANDING_SITES[index]);
   destinationIndex=index;
   $('dialog').hidden=true;dialogKind='';
   trail.length=0;trailTime=0;
   resetCameraView();startFlight();updateAircraft();updateHUD();
+}
+function jumpToLakeDock(){
+  resetFlight(null,false);
+  if(isJetSelected()){
+    selectAircraft('silver-red');
+    for(const button of $('aircraft-picker').querySelectorAll('[data-aircraft]')){
+      button.setAttribute('aria-pressed',String(button.dataset.aircraft==='silver-red'));
+    }
+  }
+  model.floatplane=true;
+  setFloatGear(aircraft,true,world.water.material.color);
+  model.setState({
+    x:lakeDock.x-lakeDock.radius+.5, y:southdellLakeLevel+FLOAT_REST_CLEARANCE, z:lakeDock.z,
+    pitch:FLOAT_REST_PITCH, phase:'water-taxi', landingAirport:'southdell-lake',
+  });
+  startFlight();
+  updateAircraft();
+  updateHUD();
 }
 function startDelivery(mission){
   resetFlight(mission);
@@ -314,7 +335,7 @@ function openStartScreen(showGames){
   if(showGames)deliveryMenu.showMenu();
 }
 function updateDeliveryParking(){
-  world.waterLanding.berth.visible=world.waterLanding.marker.visible=model.floatplane&&deliveryRun?.landed&&cleanViewFraming===null;
+  world.waterLanding.berth.visible=world.waterLanding.marker.visible=deliveryRun?.mission.floatplane===true&&deliveryRun.landed&&cleanViewFraming===null;
   for(const [id,bay] of world.deliveryParking)bay.visible=deliveryRun?.mission.id===id&&deliveryRun.landed&&cleanViewFraming===null;
 }
 function pause(){if(model.state.mode!=='playing'||deliveryReceiptTimer!==undefined)return;model.state.paused=!model.state.paused;clearFlightKeys();if(model.state.paused)setDialog('paused');else{$('dialog').hidden=true;dialogKind='';}}
@@ -401,17 +422,20 @@ function stepPower(direction){model.state.throttle=clamp(model.state.throttle+di
 function stepTrim(direction){model.state.elevatorTrim=clamp(model.state.elevatorTrim+direction*trimIncrement,-trimLimit,trimLimit);}
 const controlKeys=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','w','s',' ','e','r','t','g','b','c','h','n','x',trimDownKey,trimUpKey];
 const flightKey=event=>({KeyW:'w',KeyS:'s',KeyE:'e',KeyR:'r',Digit0:trimDownKey,KeyP:trimUpKey}[event.code]||(event.key.length===1?event.key.toLowerCase():event.key));
-const runwayShortcuts={Numpad1:0,Numpad2:1,Numpad3:2};
+const locationShortcuts={
+  Numpad1:()=>jumpToRunway(0), Numpad2:()=>jumpToRunway(1), Numpad3:()=>jumpToRunway(2),
+  Numpad4:jumpToLakeDock,
+};
 // Consume the resume key, including repeats until release, before focused controls see it.
 window.addEventListener('keydown',event=>{
   if(flightModalIsOpen())return;
   if(event.target.closest('#games-from-flight,#flight-resolution')&&['Enter',' '].includes(event.key))return;
   const code=event.code||event.key;
-  const runwayIndex=runwayShortcuts[event.code];
-  if(runwayIndex!==undefined&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey
+  const jumpToLocation=locationShortcuts[event.code];
+  if(jumpToLocation&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey
     &&!event.target.isContentEditable&&!event.target.matches('textarea,select,input:not([type="range"])')){
     event.preventDefault();event.stopImmediatePropagation();
-    if(!event.repeat&&aircraft)jumpToRunway(runwayIndex);
+    if(!event.repeat&&aircraft)jumpToLocation();
     return;
   }
   if((code==='Backslash'||event.key==='\\')&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey){
@@ -576,6 +600,7 @@ function initSound(){
   engine=new Audio(engineSoundSource());engine.preload='auto';engine.loop=true;engine.volume=0;resetEnginePlaybackRate();
   engine.preservesPitch=false;engine.webkitPreservesPitch=false;
   crashSound=new Audio('assets/sounds/explosion.mp3');crashSound.preload='auto';crashSound.volume=.65*masterVolume;
+  splashSound=new Audio('assets/sounds/splash.mp3');splashSound.preload='auto';splashSound.volume=masterVolume;
   perimeterWarning=new Audio('assets/sounds/perimeter-warning.wav');perimeterWarning.preload='auto';perimeterWarning.volume=masterVolume;
   const horn=audioContext.createOscillator();horn.type='sawtooth';horn.frequency.value=800;
   stallHorn=audioContext.createGain();stallHorn.gain.value=0;horn.connect(stallHorn).connect(masterAudioGain);horn.start();
@@ -595,7 +620,7 @@ async function setSoundEnabled(enabled){
   try{
     initSound();soundOn=enabled;$('sound').textContent=soundOn?'SOUND ON':'SOUND OFF';$('sound').setAttribute('aria-pressed',soundOn);
     if(soundOn){await audioContext.resume();if(model.state.mode==='playing'&&!model.state.paused)startEngineSound();}
-    else{stallHorn.gain.cancelScheduledValues(audioContext.currentTime);stallHorn.gain.setValueAtTime(0,audioContext.currentTime);engine.pause();engine.volume=0;crashSound.pause();perimeterWarning.pause();wind.gain.setTargetAtTime(0,audioContext.currentTime,.05);}
+    else{stallHorn.gain.cancelScheduledValues(audioContext.currentTime);stallHorn.gain.setValueAtTime(0,audioContext.currentTime);engine.pause();engine.volume=0;crashSound.pause();splashSound.pause();perimeterWarning.pause();wind.gain.setTargetAtTime(0,audioContext.currentTime,.05);}
   }catch{soundOn=false;$('sound').textContent='AUDIO UNAVAILABLE';$('sound').setAttribute('aria-pressed','false');}
 }
 $('sound').onclick=()=>{soundChosen=true;setSoundEnabled(!soundOn);$('sound').blur();};
@@ -604,6 +629,7 @@ function setSoundVolume(value){
   if(masterAudioGain){masterAudioGain.gain.cancelScheduledValues(audioContext.currentTime);masterAudioGain.gain.value=masterVolume;}
   if(engine)engine.volume=soundOn&&model.state.mode==='playing'&&!model.state.paused?(.18+model.state.throttle*.42)*masterVolume:0;
   if(crashSound)crashSound.volume=.65*masterVolume;
+  if(splashSound)splashSound.volume=masterVolume;
   if(perimeterWarning)perimeterWarning.volume=masterVolume;
 }
 $('sound-volume').addEventListener('input',event=>setSoundVolume(+event.target.value/100));
@@ -611,6 +637,14 @@ $('sound-volume').addEventListener('pointerup',event=>event.currentTarget.blur()
 $('sound-volume').addEventListener('keydown',event=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End','PageUp','PageDown'].includes(event.key))event.stopPropagation();});
 
 function updateSound(dt){
+  const impact=model.state.waterImpact;
+  if(impact!==lastWaterImpact){
+    lastWaterImpact=impact;
+    if(impact&&soundOn&&splashSound){
+      splashSound.currentTime=0;
+      splashSound.play().catch(()=>{});
+    }
+  }
   if(!audioContext)return;
   const s=model.state,active=soundOn&&s.mode==='playing'&&!s.paused;
   stallHorn.gain.setTargetAtTime(active&&s.stallWarning?.055:0,audioContext.currentTime,.025);
@@ -1048,7 +1082,7 @@ function drawMap(){
   ctx.drawImage(mapBase,mapView.x,mapView.y,mapBase.width/mapView.zoom,mapBase.height/mapView.zoom,0,0,mapSize,mapSize);
   if(trail.length>1){ctx.strokeStyle=nightInterface?'#b8865077':'#ffe2a0a6';ctx.lineWidth=1;ctx.beginPath();trail.forEach((p,i)=>{const q=mapScreenPoint(p.x,p.z);if(i===0)ctx.moveTo(q.x,q.y);else ctx.lineTo(q.x,q.y);});ctx.stroke();}
   if(guide)world.gates.forEach((g,i)=>{const p=mapScreenPoint(g.position.x,g.position.z);ctx.strokeStyle=visited.has(i)?(nightInterface?'#63886b':'#bfeec1'):(nightInterface?'#a58a63':'#fae0a2');ctx.lineWidth=1.4;ctx.beginPath();ctx.arc(p.x,p.y,3.5,0,Math.PI*2);ctx.stroke();});
-  const destination=LANDING_SITES[destinationIndex],goal=model.floatplane?(deliveryRun.landed?lakeDock:deliveryRun.scouted?lakeTarget:lakeScout):deliveryRun?.gate??(deliveryRun?.landed?deliveryRun.mission.bay:destination);
+  const destination=LANDING_SITES[destinationIndex],goal=deliveryRun?.mission.floatplane?(deliveryRun.landed?lakeDock:deliveryRun.scouted?lakeTarget:lakeScout):deliveryRun?.gate??(deliveryRun?.landed?deliveryRun.mission.bay:destination);
   const target=mapScreenPoint(goal.x,goal.z),plane=mapScreenPoint(s.x,s.z);
   if(deliveryRun?.gate){
     ctx.strokeStyle='#ffc969';ctx.lineWidth=2;ctx.beginPath();ctx.arc(target.x,target.y,5,0,Math.PI*2);ctx.stroke();
@@ -1134,7 +1168,16 @@ function updateHUD(){
     else if(!jet&&s.explored&&range<1800)tip='Approaching '+destination.name+': line up, reduce power, and descend gently. Aim for 45–65 knots.';
     else tip=s.explored?'Follow the selected airport marker whenever you’re ready. Your runway is waiting.':compact?'Follow the river north to Ridgeview. Use the map to select a destination.':'Follow the river north to Ridgeview, or press N to switch airport guidance.';
   }
-  if(deliveryRun?.mission.challenge){
+  if(model.floatplane&&!deliveryRun&&s.onGround){
+    $('phase').textContent='SOUTHDELL LAKE / WATER TAXI';
+    if(s.phase==='water-hump'){
+      $('phase').textContent='WATER TAKEOFF / HUMP';
+      tip=s.groundSpeed<FLOAT_STEP_SPEED?'Hold back pressure as the nose rises.':'Ease off back pressure to get on the step.';
+    }else if(s.phase==='water-step'){
+      $('phase').textContent='WATER TAKEOFF / ON THE STEP';
+      tip='Keep the nose nearly level to accelerate, then pull back gently to lift off.';
+    }else tip=s.throttle>.80?'Pull back to raise the nose.':'Use low power and rudder to steer away from the dock.';
+  }else if(deliveryRun?.mission.challenge){
     tip=deliveryRun.tip;
     $('phase').textContent=deliveryRun.progress;
     $('map-coordinates').textContent=deliveryRun.progress;

@@ -300,18 +300,64 @@
   // water-landing.js
   var WATER_LANDING_ID = "water-landing";
   var FLOAT_KEEL_DEPTH = 2.81;
+  var FLOAT_HULL_STATIONS = [
+    [-3.62, 0.035, -1.91, -2.05],
+    [-3.35, 0.23, -1.87, -2.2],
+    [-2.78, 0.35, -1.88, -2.45],
+    [-1.95, 0.39, -1.89, -2.7],
+    [-0.7, 0.4, -1.89, -FLOAT_KEEL_DEPTH + 0.04],
+    [0.34, 0.39, -1.9, -FLOAT_KEEL_DEPTH],
+    [0.37, 0.39, -1.9, -FLOAT_KEEL_DEPTH + 0.2],
+    [1.2, 0.35, -1.91, -2.61],
+    [2.2, 0.26, -1.92, -2.46],
+    [2.86, 0.12, -1.96, -2.23],
+    [2.99, 0.035, -2, -2.12]
+  ];
   var FLOAT_WHEEL_EXTENSION = 0.36;
   var FLOAT_WHEELS = [
     { name: "nose", radius: 0.13, width: 0.09, outboard: 0, hingeY: -2.04, hingeZ: -3.13, axleOffsetZ: -0.17, fold: -1.58 },
     { name: "main", radius: 0.23, width: 0.15, outboard: 0.21, hingeY: -2.46, hingeZ: 0.19, axleOffsetZ: 0.04, fold: 1.52 }
   ];
   var FLOAT_CLEARANCE = 2.16;
+  var FLOAT_REST_CLEARANCE = 2.24321;
+  var FLOAT_REST_PITCH = 0.02856;
   var FLOAT_HALF_SPAN = 1.51;
   var FLOAT_LAKE_DATUM = southdellLakeLevel + FLOAT_CLEARANCE;
   var FLOAT_TAXI_SPEED = 8;
+  var FLOAT_STEP_SPEED = 12;
+  function cessnaWaterTakeoff(phase, speed, pull) {
+    const onStep = phase === "water-step" && speed >= FLOAT_STEP_SPEED - 2;
+    const overHump = phase === "water-hump" && speed >= FLOAT_STEP_SPEED && pull <= 0.2;
+    if (onStep || overHump) {
+      const rotating = speed >= 23 && pull > 0.15;
+      const pitch = rotating ? 0.04 + 0.15 * pull : 6e-3 + 0.012 * pull;
+      return {
+        phase: "water-step",
+        pitch,
+        rotating,
+        clearance: rotating ? 2.7 + 0.8 * (pitch - 0.04) : 2.65,
+        resistance: 0.2 + 65e-5 * speed ** 2
+      };
+    }
+    if (phase === "water-hump" || speed >= 4 && pull >= 0.25) {
+      const loading = Math.min(speed / FLOAT_STEP_SPEED, 1);
+      const backPressure = Math.max(0, pull);
+      return {
+        phase: "water-hump",
+        pitch: 0.08 + 0.06 * backPressure,
+        clearance: 2.14 + 0.09 * backPressure,
+        resistance: 0.62 + 0.45 * loading + 15e-4 * speed ** 2
+      };
+    }
+    return { phase: "water-taxi", pitch: 0.035, clearance: FLOAT_REST_CLEARANCE, resistance: 0.4 + 8e-3 * speed ** 2 };
+  }
+  function floatRestBlend(speed) {
+    const taxi = Math.min(1, speed / 4);
+    return 1 - taxi * taxi * (3 - 2 * taxi);
+  }
   var FLOAT_PROFILES = Object.freeze({
-    cessna: Object.freeze({ halfSpan: FLOAT_HALF_SPAN, clearance: FLOAT_CLEARANCE, restRise: 0.32, heightScale: 1, lengthScale: 1, offsetZ: 0, dragCoefficient: 0.023, wheelDragCoefficient: 0.012 }),
-    jet: Object.freeze({ halfSpan: 2.42, clearance: 3.03, restRise: 0, heightScale: 1.34, lengthScale: 1.6, offsetZ: 0.2, dragCoefficient: 0.035, wheelDragCoefficient: 0.017 })
+    cessna: Object.freeze({ halfSpan: FLOAT_HALF_SPAN, clearance: FLOAT_CLEARANCE, restOffset: FLOAT_REST_CLEARANCE - FLOAT_CLEARANCE, restPitch: FLOAT_REST_PITCH, heightScale: 1, lengthScale: 1, offsetZ: 0, dragCoefficient: 0.023, wheelDragCoefficient: 0.012 }),
+    jet: Object.freeze({ halfSpan: 2.42, clearance: 3.03, restOffset: 0, heightScale: 1.34, lengthScale: 1.6, offsetZ: 0.2, dragCoefficient: 0.035, wheelDragCoefficient: 0.017 })
   });
   var lakeWindHeading = Math.PI / 4;
   var lakeWindSpeed = 3.087;
@@ -31551,20 +31597,7 @@ void main() {
     return strut;
   }
   function floatGeometry() {
-    const keel = -FLOAT_KEEL_DEPTH;
-    const stations2 = [
-      [-3.62, 0.035, -1.91, -2.05],
-      [-3.35, 0.23, -1.87, -2.2],
-      [-2.78, 0.35, -1.88, -2.45],
-      [-1.95, 0.39, -1.89, -2.7],
-      [-0.7, 0.4, -1.89, keel + 0.04],
-      [0.34, 0.39, -1.9, keel],
-      [0.37, 0.39, -1.9, keel + 0.2],
-      [1.2, 0.35, -1.91, -2.61],
-      [2.2, 0.26, -1.92, -2.46],
-      [2.86, 0.12, -1.96, -2.23],
-      [2.99, 0.035, -2, -2.12]
-    ];
+    const stations2 = FLOAT_HULL_STATIONS;
     const positions = [], uvs = [], indices = [];
     const ringSize = 9;
     for (const [z, w, top2, bottom2] of stations2) {
@@ -31715,6 +31748,7 @@ void main() {
       const hull = finish.skin.clone(), hardware = finish.hardware.clone();
       const detailPaint = finish.redTrim?.clone() ?? hardware;
       const rubber = new MeshStandardMaterial({ color: 2106405, roughness: 0.86 });
+      const noseHubcap = aircraft2.group.userData.livery === "silver-red" ? rubber : detailPaint;
       hull.side = DoubleSide;
       const waterLevel = { value: southdellLakeLevel };
       for (const surface of /* @__PURE__ */ new Set([hull, hardware, rubber, detailPaint])) shadeSubmergedParts(surface, lakeColor, waterLevel);
@@ -31726,7 +31760,10 @@ void main() {
         const mountX = side * (jet ? 0.32 : 0.43);
         const mountY = jet ? -0.63 : -0.54;
         part(group, side < 0 ? "Port pontoon" : "Starboard pontoon", geometry, hull, x);
-        for (const wheel of FLOAT_WHEELS) floatWheels.push(addFloatWheel(group, hardware, rubber, detailPaint, side, wheel));
+        for (const wheel of FLOAT_WHEELS) {
+          const hubcap = wheel.name === "nose" ? noseHubcap : detailPaint;
+          floatWheels.push(addFloatWheel(group, hardware, rubber, hubcap, side, wheel));
+        }
         for (const z of [-1.34, 0.84]) {
           brace(group, hardware, [mountX, mountY, z + 0.19], [x, -1.88, z], 0.046);
           box(group, "Float mounting plate", hardware, [0.27, 0.034, 0.22], x, -1.86, z);
@@ -32482,10 +32519,9 @@ float windshieldSillZ(vec3 p){
       return FLOAT_PROFILES[this.airframe];
     }
     get waterClearance() {
-      const { clearance, restRise } = this.floatProfile;
-      if (!this.state.onGround || this.state.waterLevel === null || !restRise) return clearance;
-      const taxi = clamp4(this.state.waterSpeed / 4, 0, 1);
-      return clearance + restRise * (1 - taxi * taxi * (3 - 2 * taxi));
+      const { clearance, restOffset } = this.floatProfile;
+      if (!this.state.onGround || this.state.waterLevel === null || !restOffset) return clearance;
+      return clearance + restOffset * floatRestBlend(this.state.waterSpeed);
     }
     get groundClearance() {
       if (!this.floatplane) return GROUND_CLEARANCE;
@@ -32768,23 +32804,30 @@ float windshieldSillZ(vec3 p){
       const target = Math.min(FLOAT_TAXI_SPEED, Math.max(0, s.throttle - 0.035) * 22);
       const waterDrag = this.airframe === "jet" ? 1.03 + 0.068 * speed : 0.64 + 0.036 * speed;
       const jet = this.airframe === "jet";
-      const takingOff = !planing && s.throttle > 0.65 && s.floatGearPosition >= 0.9 && !this.lakeChallenge;
+      const takingOff = !planing && s.throttle > (jet ? 0.65 : 0.8) && s.floatGearPosition >= 0.9 && !this.lakeChallenge;
       const rotationSpeed = jet ? s.rotationKias / KNOTS : 23;
       const rotate = takingOff && speed >= rotationSpeed;
+      const waterRun = takingOff && this.airframe === "cessna" ? cessnaWaterTakeoff(s.phase, speed, pull) : null;
+      if (waterRun) s.phase = waterRun.phase;
+      else if (!planing) s.phase = "water-taxi";
       let nextSpeed = planing ? Math.max(target, speed - waterDrag * dt) : smooth(speed, target, dt * 1.25);
       if (takingOff) {
         const { fx, fz } = this._evaluate();
         const forward = (fx * Math.cos(s.pitch) + fz * Math.sin(s.pitch)) / this.mass;
         const lift = (fx * Math.sin(s.pitch) - fz * Math.cos(s.pitch)) / this.mass;
-        const resistance = 0.4 + 0.48 * Math.max(0, 1 - lift / C150.gravity) + 9e-3 * speed;
+        const resistance = waterRun?.resistance ?? 0.4 + 0.48 * Math.max(0, 1 - lift / C150.gravity) + 9e-3 * speed;
         nextSpeed = Math.max(0, speed + (forward - resistance) * dt);
-        if (rotate && pull > 0 && lift > C150.gravity) {
+        if ((waterRun ? waterRun.rotating : rotate && pull > 0) && lift > C150.gravity) {
           s.onGround = false;
           s.phase = "airborne";
           s.wasAirborne = true;
           s.y += 0.025;
           s.waterLevel = s.waterImpact = null;
           s.waterSpeed = 0;
+          if (waterRun) {
+            this._velocity[0] += Math.sin(s.heading) * (nextSpeed - speed);
+            this._velocity[2] -= Math.cos(s.heading) * (nextSpeed - speed);
+          }
           this._velocity[1] = Math.min(1.5, nextSpeed * Math.sin(s.pitch));
           return;
         }
@@ -32792,7 +32835,9 @@ float windshieldSillZ(vec3 p){
       const movingSpeed = nextSpeed < 0.025 && target === 0 ? 0 : nextSpeed;
       const turn = steer * 0.38 * Math.min(movingSpeed / 2, 1) / (1 + (movingSpeed / 10) ** 2);
       s.heading = wrap2(s.heading + turn * dt);
-      s.pitch = smooth(s.pitch, rotate ? 0.035 + 0.18 * Math.max(0, pull) : planing ? 0.045 : Math.PI / 180, dt * 2.4);
+      const { restPitch = Math.PI / 180 } = this.floatProfile;
+      const taxiPitch = lerp3(Math.PI / 180, restPitch, floatRestBlend(movingSpeed));
+      s.pitch = smooth(s.pitch, waterRun?.pitch ?? (rotate ? 0.035 + 0.18 * Math.max(0, pull) : planing ? 0.045 : taxiPitch), dt * 2.4);
       s.airborneTime = 0;
       s.waterSteer = steer;
       this._orientation = attitudeQuaternion(s.pitch, s.heading, 0);
@@ -32802,8 +32847,8 @@ float windshieldSillZ(vec3 p){
       this._velocity = [Math.sin(s.heading) * movingSpeed + currentX / dt, 0, -Math.cos(s.heading) * movingSpeed + current];
       s.x += this._velocity[0] * dt;
       s.z += this._velocity[2] * dt;
-      s.y = s.waterLevel + this.waterClearance;
-      if (movingSpeed <= FLOAT_TAXI_SPEED) s.phase = "water-taxi";
+      s.y = smooth(s.y, s.waterLevel + (waterRun?.clearance ?? this.waterClearance), dt * 3);
+      if (planing && movingSpeed <= FLOAT_TAXI_SPEED) s.phase = "water-taxi";
       const ground = terrainHeight(s.x, s.z);
       if (river ? !riverWaterAt(s.x, s.z, ground, this.floatProfile.halfSpan) : !floatWaterAt(s.x, s.z, ground)) {
         this.crash(river ? "You reached the riverbank. Steer toward open water." : "You reached the shore. Stay in the water and approach the dock from the lake.", "water");
@@ -33299,7 +33344,8 @@ float windshieldSillZ(vec3 p){
       shader.uniforms.cessnaCoat = { value: coat };
       if (polished) {
         shader.uniforms.cessnaDaylightContrast = tint.contrast;
-        shader.fragmentShader = "uniform float cessnaCoat,cessnaDaylightContrast;\n" + shader.fragmentShader.replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
+        shader.uniforms.cessnaReflectionGain = tint.reflectionGain;
+        shader.fragmentShader = "uniform float cessnaCoat,cessnaDaylightContrast,cessnaReflectionGain;\n" + shader.fragmentShader.replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
 // The clear finish samples the same sky as the underlying airframe.
 #ifdef USE_ENVMAP
 if(gl_FrontFacing){
@@ -33311,7 +33357,7 @@ if(gl_FrontFacing){
   // Roll off the strongest sky reflections so the metal finish keeps its detail.
   float reflectedLuma=dot(reflectedLight.indirectSpecular,vec3(.2126,.7152,.0722));
   float glare=smoothstep(.18,.85,reflectedLuma);
-  reflectedLight.indirectSpecular*=1.0-.68*cessnaDaylightContrast*glare;
+  reflectedLight.indirectSpecular*=cessnaReflectionGain*(1.0-.68*cessnaDaylightContrast*glare);
 }
 #endif
 `).replace("#include <opaque_fragment>", `
@@ -33857,7 +33903,7 @@ void main(){
     material2.customProgramCacheKey = () => `landscape-haze-${strength}-${Boolean(coniferHaze)}`;
     material2.needsUpdate = true;
   }
-  function createCessnaEnvironment(renderer2, scene2, world2, hemi, peaks) {
+  function createSceneryEnvironment(renderer2, scene2, world2, hemi, peaks) {
     const capture = new Scene();
     capture.fog = scene2.fog;
     const sky = world2.sky.clone(false);
@@ -33873,9 +33919,10 @@ void main(){
     const position = new Vector3(AIRPORT.x, AIRPORT.elevation + 36, AIRPORT.z + 100);
     sky.position.copy(position);
     const prefilter = new PMREMGenerator(renderer2), maps = /* @__PURE__ */ new Map();
-    function get(id) {
-      if (!maps.has(id)) {
-        const skyDominant = AIRFRAME_DAYLIGHT_CONTRAST.has(id);
+    function get(id, reflectGround = false) {
+      const skyDominant = !reflectGround && AIRFRAME_DAYLIGHT_CONTRAST.has(id);
+      const key = skyDominant ? id + ":sky" : id;
+      if (!maps.has(key)) {
         skyDominantReflection.value = skyDominant ? 1 : 0;
         terrain.visible = water.visible = runway.visible = !skyDominant;
         distantTerrain.visible = peaks.visible && !skyDominant;
@@ -33885,10 +33932,10 @@ void main(){
         direct.intensity = world2.sun.intensity;
         direct.position.copy(sky.material.uniforms.sun.value);
         const map = prefilter.fromScene(capture, 0, 1, 38e3, { size: 128, position });
-        map.texture.name = "Cessna scenery reflection: " + id;
-        maps.set(id, map);
+        map.texture.name = "Scenery reflection: " + key;
+        maps.set(key, map);
       }
-      return maps.get(id).texture;
+      return maps.get(key).texture;
     }
     renderer2.domElement.addEventListener("webglcontextrestored", () => {
       for (const map of maps.values()) map.dispose();
@@ -33948,14 +33995,16 @@ void main(){
       sunDirection: new Vector3(),
       atmosphere: { value: 0 },
       contrast: { value: 0 },
+      reflectionGain: { value: 1 },
       controlReflectionNeutrality: { value: 0 }
     };
-    const getCessnaEnvironment = createCessnaEnvironment(renderer2, scene2, world2, hemi, peaks);
+    const getSceneryEnvironment = createSceneryEnvironment(renderer2, scene2, world2, hemi, peaks);
     function refreshMaterials() {
       const twilight = ["rose-dawn", "sunrise", "sunset"].includes(current.id);
       const night = current.id === "night";
       reflectionTint.atmosphere.value = twilight ? 1 : 0;
       reflectionTint.contrast.value = AIRFRAME_DAYLIGHT_CONTRAST.get(current.id) ?? 0;
+      reflectionTint.reflectionGain.value = AIRFRAME_DAYLIGHT_CONTRAST.has(current.id) ? 0.74 : 1;
       reflectionTint.controlReflectionNeutrality.value = twilight || night ? 0.85 : 0;
       if (twilight) {
         reflectionTint.horizon.copy(uniforms.skyHorizon.value).convertSRGBToLinear();
@@ -33967,8 +34016,10 @@ void main(){
       scene2.traverse((part2) => {
         for (const material2 of Array.isArray(part2.material) ? part2.material : [part2.material]) {
           if (!material2) continue;
-          if (material2.userData.cessnaEnvironment) {
-            cessnaEnvironment ?? (cessnaEnvironment = getCessnaEnvironment(current.id));
+          if (material2.userData.controlTowerMirror) {
+            material2.envMap = getSceneryEnvironment(current.id, true);
+          } else if (material2.userData.cessnaEnvironment) {
+            cessnaEnvironment ?? (cessnaEnvironment = getSceneryEnvironment(current.id));
             material2.envMap = cessnaEnvironment;
           } else if (material2.envMap) {
             if (!environmentIntensities.has(material2)) environmentIntensities.set(material2, material2.envMapIntensity);
@@ -36161,11 +36212,11 @@ ${fade}`);
     if (postal) postalSideArt(truck, width / 2 + 0.019, 2.04, boxCenter, 2.15, 0.96);
     return truck;
   }
-  function makeHomePickup() {
+  function makeHomePickup({ bodyColor = 12921891, bedColor = 6757914 } = {}) {
     const truck = new Group();
     truck.name = "Last Flight Home vintage pickup";
-    const red = material(12921891, 0.32);
-    const bed = material(6757914, 0.65);
+    const bodyPaint = material(bodyColor, 0.32);
+    const bed = material(bedColor, 0.65);
     const chrome = material(12502211, 0.28);
     const rubber = material(2237220, 0.9);
     const glass = material(2638410, 0.23);
@@ -36192,7 +36243,7 @@ ${fade}`);
       [-1.84, 0.85],
       [-2.01, 0.73],
       [-2.08, 0.51]
-    ], red);
+    ], bodyPaint);
     cabBody(truck, 1.76, [
       [-0.94, 1.21],
       [-0.56, 1.85],
@@ -36200,13 +36251,13 @@ ${fade}`);
       [0.31, 1.91],
       [0.48, 1.82],
       [0.53, 1.21]
-    ], red);
+    ], bodyPaint);
     const windshield = box2(truck, 1.49, 0.57, 0.035, glass, 0, 1.56, -0.85);
     windshield.rotation.x = Math.atan2(0.38, 0.64);
     box2(truck, 1.44, 0.4, 0.035, glass, 0, 1.57, 0.593).rotation.x = -0.08;
     box2(truck, 1.59, 0.045, 1.82, bed, 0, 1.225, 1.51);
-    for (let rib = -3; rib <= 3; rib++) box2(truck, 0.055, 0.018, 1.72, red, rib * 0.21, 1.252, 1.51);
-    box2(truck, 1.76, 0.09, 0.53, red, 0, 1.2, 2.73);
+    for (let rib = -3; rib <= 3; rib++) box2(truck, 0.055, 0.018, 1.72, bodyPaint, rib * 0.21, 1.252, 1.51);
+    box2(truck, 1.76, 0.09, 0.53, bodyPaint, 0, 1.2, 2.73);
     box2(truck, 1.85, 0.14, 0.18, chrome, 0, 0.52, 2.52);
     box2(truck, 1.95, 0.14, 0.19, chrome, 0, 0.54, -2.62);
     box2(truck, 1.77, 0.31, 0.09, rubber, 0, 0.94, -2.6);
@@ -36224,7 +36275,7 @@ ${fade}`);
       const sideWindow = addMesh(truck, new ShapeGeometry(windowShape), glass, side * 0.96, 0, 0);
       sideWindow.rotation.y = -Math.PI / 2;
       sideWindow.castShadow = false;
-      box2(truck, 0.18, 0.35, 1.94, red, x, 1.37, 1.5);
+      box2(truck, 0.18, 0.35, 1.94, bodyPaint, x, 1.37, 1.5);
       box2(truck, 0.03, 0.044, 4.78, chrome, side * 0.965, 1.13, -0.035);
       box2(truck, 0.04, 0.042, 0.16, chrome, x, 1.27, 0.21);
       box2(truck, 0.11, 0.044, 0.043, chrome, side * 1.02, 1.38, -0.66);
@@ -37066,15 +37117,17 @@ ${windshieldOpeningShader(-8e-3)}
       diffuseColor.a*=1.0-floatWaterClarity*localClarity;
       #include <opaque_fragment>`);
     };
+    const sprayCapacity = 224;
     const spray = new InstancedMesh(
       new IcosahedronGeometry(0.12, 0),
       new MeshBasicMaterial({ color: 14415349, transparent: true, opacity: 0.83, depthWrite: false }),
-      96
+      sprayCapacity
     );
-    spray.name = "Floatplane touchdown spray";
+    spray.name = "Floatplane spray";
     spray.frustumCulled = false;
     spray.renderOrder = 2;
     spray.count = 0;
+    spray.instanceMatrix.setUsage(DynamicDrawUsage);
     scene2.add(spray);
     const maxRipples = 50, bowRippleCount = 4, segments = 12;
     const rippleCapacity = maxRipples + bowRippleCount;
@@ -37098,7 +37151,7 @@ ${windshieldOpeningShader(-8e-3)}
     const droplets = [];
     const ripples = [];
     let impact = null;
-    let nextRipple = 0, bowIntensity = 0;
+    let nextRipple = 0, bowIntensity = 0, sprayCarry = 0;
     let seed = 86261;
     function random() {
       seed = Math.imul(seed, 1664525) + 1013904223 >>> 0;
@@ -37129,14 +37182,65 @@ ${windshieldOpeningShader(-8e-3)}
         }
       }
     }
+    function emitTakeoffSpray(state, dt) {
+      const speed = state.waterSpeed ?? state.groundSpeed;
+      const level = state.waterLevel ?? southdellLakeLevel;
+      const sinPitch = Math.sin(state.pitch), cosPitch = Math.cos(state.pitch);
+      const sources = [];
+      for (const [z, width, top2, bottom2] of FLOAT_HULL_STATIONS) {
+        const waterline = (level - state.y + z * sinPitch) / cosPitch;
+        if (waterline <= bottom2 || waterline >= top2 + 0.035) continue;
+        const chine = top2 + (bottom2 - top2) * 0.75;
+        const edge = [
+          [0, bottom2],
+          [0.78 * width, chine],
+          [width, chine + 0.07],
+          [0.93 * width, top2],
+          [0, top2 + 0.035]
+        ];
+        const index = edge.findIndex(([, y]) => y >= waterline);
+        const [lowerX, lowerY] = edge[index - 1];
+        const [upperX, upperY] = edge[index];
+        const offset = MathUtils.lerp(lowerX, upperX, (waterline - lowerY) / (upperY - lowerY));
+        sources.push({ lateral: FLOAT_HALF_SPAN + offset, aft: z * cosPitch + waterline * sinPitch });
+      }
+      if (!sources.length) return;
+      const sine = forward.x, cosine = -forward.y;
+      sprayCarry += (24 + Math.min(speed, 30) * 2.2) * dt;
+      const pairs = Math.floor(sprayCarry);
+      sprayCarry -= pairs;
+      for (let i = 0; i < pairs && droplets.length + 2 <= sprayCapacity; i++) {
+        const { lateral, aft } = sources[Math.floor(random() * sources.length)];
+        for (const side of [-1, 1]) {
+          const x = side * (lateral + 0.02);
+          const outward = side * (0.45 + 1.85 * random());
+          const back2 = 1.4 + speed * 0.16 + 2 * random();
+          droplets.push({
+            x: state.x + cosine * x - sine * aft,
+            level,
+            z: state.z + sine * x + cosine * aft,
+            vx: cosine * outward - sine * back2,
+            vz: sine * outward + cosine * back2,
+            vy: 1.25 + speed * 0.085 + 1.15 * random(),
+            size: 0.34 + 0.54 * random(),
+            age: 0,
+            delay: random() * dt
+          });
+        }
+      }
+    }
     function advanceSpray(dt) {
-      let visible = 0;
+      let visible = 0, remaining = 0;
       for (const drop of droplets) {
         drop.age += dt;
         const t = drop.age - drop.delay;
-        if (t < 0) continue;
+        if (t < 0) {
+          droplets[remaining++] = drop;
+          continue;
+        }
         const height = drop.vy * t - 5.4 * t * t;
         if (height < 0) continue;
+        droplets[remaining++] = drop;
         pose.position.set(drop.x + drop.vx * t, drop.level + 0.07 + height, drop.z + drop.vz * t);
         const size = drop.size * Math.max(0.23, 1 - t * 0.51);
         pose.scale.set(size * 0.72, size * 1.28, size * 0.72);
@@ -37145,7 +37249,7 @@ ${windshieldOpeningShader(-8e-3)}
       }
       spray.count = visible;
       if (visible) spray.instanceMatrix.needsUpdate = true;
-      else if (droplets.every((drop) => drop.age > drop.delay)) droplets.length = 0;
+      droplets.length = remaining;
     }
     function addRipples(state) {
       const sine = Math.sin(state.heading), cosine = Math.cos(state.heading);
@@ -37218,7 +37322,7 @@ ${windshieldOpeningShader(-8e-3)}
     }
     function reset(previousImpact = null) {
       impact = previousImpact;
-      nextRipple = bowIntensity = 0;
+      nextRipple = bowIntensity = sprayCarry = 0;
       droplets.length = ripples.length = 0;
       clarity.value = 0;
       subsurface.visible = false;
@@ -37241,8 +37345,11 @@ ${windshieldOpeningShader(-8e-3)}
           nextRipple = MathUtils.clamp(1.3 / state.waterSpeed, 0.12, 0.4);
         }
       } else nextRipple = 0;
+      const takingOff = afloat && (state.phase === "water-hump" || state.phase === "water-step");
+      if (takingOff && dt > 0) emitTakeoffSpray(state, dt);
+      else sprayCarry = 0;
       advanceSpray(dt);
-      const bowTarget = afloat ? MathUtils.clamp((state.waterSpeed - 0.35) / 5, 0, 0.88) : 0;
+      const bowTarget = afloat && !takingOff ? MathUtils.clamp((state.waterSpeed - 0.35) / 5, 0, 0.88) : 0;
       bowIntensity = MathUtils.damp(bowIntensity, bowTarget, 8, dt);
       advanceWake(dt, state);
     }
@@ -37266,7 +37373,15 @@ ${windshieldOpeningShader(-8e-3)}
     eastWest: [-310, -90, 130, 350, 570]
   };
   var drivewayStreets = [-310, -90, 130, 350, 350];
+  var fencedHouseIndex = 9;
+  var additionalGarageLots = /* @__PURE__ */ new Set([2, 13, 18, 27, 38]);
+  var drivewayPickups = /* @__PURE__ */ new Map([
+    [2, ["white", 15592677]],
+    [13, ["silver", 11778752]],
+    [38, ["blue", 2707075]]
+  ]);
   var cloudrestAsphaltTileSize = 128;
+  var cloudrestCrossStreetWidth = 10;
   function mapCloudrestAsphalt(geometry, x, z) {
     const { position, normal, uv } = geometry.attributes;
     for (let i = 0; i < uv.count; i++) {
@@ -37280,9 +37395,10 @@ ${windshieldOpeningShader(-8e-3)}
       const row = Math.floor(index / columns.length), column = index % columns.length;
       const xOffset = house.x - (-1025 + column * 58);
       const zOffset = house.z - (AIRPORT.z - 225 + row * 180);
-      const x = columns[column] + xOffset * 0.65, z = AIRPORT.z + rows[row] + zOffset * 0.62;
       const driveDirection = Math.sign(drivewayStreets[row] - rows[row]);
-      const garage = (column * 2 + row) % 5 === 0 ? {
+      const x = columns[column] + xOffset * 0.65;
+      const z = AIRPORT.z + rows[row] + zOffset * 0.32 + driveDirection * (23 - house.d) * 0.35;
+      const garage = (column * 2 + row) % 5 === 0 || additionalGarageLots.has(index) ? {
         x: x - house.w / 2 - 3.3,
         z: z + driveDirection * (house.d / 2 - 3.7),
         w: 7,
@@ -37505,6 +37621,15 @@ ${windshieldOpeningShader(-8e-3)}
       [-20, 0.16, 14, 0.91, 0.035]
     ], "Cloudrest park tree");
   }
+  function makeControlTowerGlass() {
+    return new MeshStandardMaterial({
+      color: 11913680,
+      metalness: 0.98,
+      roughness: 0.075,
+      envMapIntensity: 1.2,
+      userData: { controlTowerMirror: true }
+    });
+  }
   function addControlCab(group, position) {
     const cab = new Group();
     cab.name = "Cloudrest glazed control cab";
@@ -37513,10 +37638,10 @@ ${windshieldOpeningShader(-8e-3)}
     const shell = new Mesh(new BoxGeometry(13, 7, 13), frame);
     shell.castShadow = shell.receiveShadow = true;
     cab.add(shell);
-    const glass = new MeshStandardMaterial({ color: 6395818, roughness: 0.38 });
+    const glass = makeControlTowerGlass();
     const panes = new InstancedMesh(new BoxGeometry(3.84, 5.52, 0.16), glass, 12);
     panes.name = "Cloudrest control tower windows";
-    const transform = new Object3D(), tint = new Color();
+    const transform = new Object3D();
     for (let side = 0; side < 4; side++) {
       const yaw = side * Math.PI / 2, facingX = Math.sin(yaw), facingZ = Math.cos(yaw);
       transform.rotation.y = yaw;
@@ -37526,7 +37651,6 @@ ${windshieldOpeningShader(-8e-3)}
         transform.position.set(facingX * 6.55 + facingZ * along, 0.13, facingZ * 6.55 - facingX * along);
         transform.updateMatrix();
         panes.setMatrixAt(index, transform.matrix);
-        panes.setColorAt(index, tint.setScalar([0.85, 1, 0.93, 0.79][side] * (pane === 1 ? 1 : 0.95)));
       }
     }
     cab.add(panes);
@@ -37552,25 +37676,117 @@ ${windshieldOpeningShader(-8e-3)}
     entrance.add(surround, door, handle);
     group.add(entrance);
   }
-  function addRoadsideDetails(group, houses, roadMaterial) {
+  function parkPickup(group, [colorName, bodyColor], x, y, z, yaw) {
+    const bedColor = new Color(bodyColor).multiplyScalar(0.46);
+    const pickup = makeHomePickup({ bodyColor, bedColor });
+    pickup.name = `Cloudrest parked ${colorName} pickup`;
+    pickup.position.set(x, y, z);
+    pickup.rotation.y = yaw;
+    group.add(pickup);
+  }
+  function addDrivewayFence(group, x, front2, depth, gateWidth) {
+    const fence = new Group();
+    fence.name = "Cloudrest wooden yard fence";
+    fence.position.set(x, AIRPORT.elevation + 0.146, front2);
+    group.add(fence);
+    const halfWidth = 21, halfGate = gateWidth / 2;
+    const corners = [
+      [-halfGate, 0],
+      [-halfWidth, 0],
+      [-halfWidth, depth],
+      [halfWidth, depth],
+      [halfWidth, 0],
+      [halfGate, 0]
+    ];
+    const postPositions = [], rails = [];
+    for (let i = 0; i < corners.length - 1; i++) {
+      const [ax, az] = corners[i], [bx, bz] = corners[i + 1];
+      const dx = bx - ax, dz = bz - az, length = Math.hypot(dx, dz);
+      const spans = Math.ceil(length / 4.3);
+      for (let post = 0; post < spans; post++) {
+        postPositions.push([ax + dx * post / spans, az + dz * post / spans]);
+      }
+      for (const y of [0.42, 0.9, 1.38]) {
+        rails.push([(ax + bx) / 2, y, (az + bz) / 2, length, Math.atan2(-dz, dx)]);
+      }
+    }
+    postPositions.push([halfGate, 0]);
+    const postMaterial = new MeshStandardMaterial({ color: 7754551, roughness: 0.9 });
+    const railMaterial = new MeshStandardMaterial({ color: 10516304, roughness: 0.82 });
+    const posts = new InstancedMesh(new BoxGeometry(0.25, 1.7, 0.25), postMaterial, postPositions.length);
+    posts.name = "Cloudrest cedar fence posts";
+    const railGeometry = new BoxGeometry(1, 0.16, 0.11);
+    const fenceRails = new InstancedMesh(railGeometry, railMaterial, rails.length);
+    fenceRails.name = "Cloudrest cedar fence rails";
+    const transform = new Object3D();
+    for (const [i, [postX, postZ]] of postPositions.entries()) {
+      transform.position.set(postX, 0.83, postZ);
+      transform.updateMatrix();
+      posts.setMatrixAt(i, transform.matrix);
+    }
+    for (const [i, [railX, railY, railZ, length, yaw]] of rails.entries()) {
+      transform.position.set(railX, railY, railZ);
+      transform.rotation.y = yaw;
+      transform.scale.x = length;
+      transform.updateMatrix();
+      fenceRails.setMatrixAt(i, transform.matrix);
+    }
+    posts.castShadow = posts.receiveShadow = fenceRails.castShadow = fenceRails.receiveShadow = true;
+    fence.add(posts, fenceRails);
+    const gate = new Group();
+    gate.name = "Cloudrest wooden driveway gate";
+    fence.add(gate);
+    const leafWidth = halfGate - 0.22;
+    const gateBeams = new InstancedMesh(railGeometry, postMaterial, 8);
+    gateBeams.castShadow = gateBeams.receiveShadow = true;
+    let beam = 0;
+    for (const side of [-1, 1]) {
+      const centerX = side * (halfGate / 2 - 0.03);
+      for (const y of [0.36, 0.84, 1.32]) {
+        transform.position.set(centerX, y, 0);
+        transform.rotation.set(0, 0, 0);
+        transform.scale.set(leafWidth, 1, 1);
+        transform.updateMatrix();
+        gateBeams.setMatrixAt(beam++, transform.matrix);
+      }
+      transform.position.set(centerX, 0.84, 0.05);
+      transform.rotation.z = side * Math.atan2(0.96, leafWidth);
+      transform.scale.x = Math.hypot(leafWidth, 0.96);
+      transform.updateMatrix();
+      gateBeams.setMatrixAt(beam++, transform.matrix);
+    }
+    gate.add(gateBeams);
+  }
+  function addRoadsideDetails(group, houses) {
     const paving = [], uv = [];
     function drivewayPatch(minX, maxX, minZ, maxZ, y) {
       for (const [x, z] of [[minX, minZ], [minX, maxZ], [maxX, minZ], [maxX, minZ], [minX, maxZ], [maxX, maxZ]]) {
         paving.push(x, y, z);
-        uv.push(x / cloudrestAsphaltTileSize, -z / cloudrestAsphaltTileSize);
+        uv.push((x - minX) / (maxX - minX), (z - minZ) / 4.5);
       }
     }
     const base = AIRPORT.elevation;
+    const pickups = new Group();
+    pickups.name = "Cloudrest parked pickups";
+    group.add(pickups);
     const hedges = [], wornGrass = [];
     for (const [index, house] of houses.entries()) {
       const column = index % 8, row = Math.floor(index / 8);
       const street = AIRPORT.z + drivewayStreets[row];
-      if (house.garage || (column + row) % 3 !== 2) {
-        const direction = Math.sign(street - house.z);
+      const direction = Math.sign(street - house.z);
+      const streetEdge = street - direction * cloudrestCrossStreetWidth / 2;
+      if (index === fencedHouseIndex) {
+        const front2 = house.z - house.d / 2 - 10;
+        const gateWidth = 5.2;
+        drivewayPatch(house.x - gateWidth / 2, house.x + gateWidth / 2, streetEdge, front2, base + 0.146);
+        addDrivewayFence(group, house.x, front2, house.d + 60, gateWidth);
+      } else if (house.garage || (column + row) % 3 !== 2) {
         const driveX = house.garage?.x ?? house.x;
         const front2 = house.garage ? house.garage.z + direction * house.garage.d / 2 : house.z + direction * (house.d / 2 + 2.5);
         const halfWidth = house.garage ? 2.7 : 1.9;
-        drivewayPatch(driveX - halfWidth, driveX + halfWidth, Math.min(front2, street), Math.max(front2, street), base + 0.146);
+        drivewayPatch(driveX - halfWidth, driveX + halfWidth, Math.min(front2, streetEdge), Math.max(front2, streetEdge), base + 0.146);
+        const pickup = drivewayPickups.get(index);
+        if (pickup) parkPickup(pickups, pickup, driveX, base + 0.146, front2 + direction * 8, direction > 0 ? Math.PI : 0);
         const edge = index % 2 ? -1 : 1;
         wornGrass.push([driveX + edge * halfWidth, front2 + direction * 1.7, 5.4, 6.4, base + 0.157]);
         if (index % 3 === 0) wornGrass.push([driveX - edge * halfWidth, front2 + direction * 4.8, 3.4, 5.2, base + 0.157]);
@@ -37584,12 +37800,18 @@ ${windshieldOpeningShader(-8e-3)}
         for (let i = 0; i < 5; i++) hedges.push([house.x + (i - 2) * 2.45, z, 2 * index + i, Math.PI / 2]);
       }
     }
-    const roadGeometry = new BufferGeometry();
-    roadGeometry.setAttribute("position", new Float32BufferAttribute(paving, 3));
-    roadGeometry.setAttribute("uv", new Float32BufferAttribute(uv, 2));
-    roadGeometry.computeVertexNormals();
-    const driveways = new Mesh(roadGeometry, roadMaterial);
-    driveways.name = "Cloudrest asphalt driveways";
+    parkPickup(pickups, ["black", 2369065], -640, base + 0.115, AIRPORT.z + cloudrestStreets.eastWest[0] + 3.65, -Math.PI / 2);
+    parkPickup(pickups, ["green", 3757639], -659, base + 0.115, AIRPORT.z + cloudrestStreets.eastWest[4] - 3.65, Math.PI / 2);
+    const drivewayGeometry = new BufferGeometry();
+    drivewayGeometry.setAttribute("position", new Float32BufferAttribute(paving, 3));
+    drivewayGeometry.setAttribute("uv", new Float32BufferAttribute(uv, 2));
+    drivewayGeometry.computeVertexNormals();
+    const concreteGrain = grainTexture(247, 2.4, 0.3);
+    const { data, width } = concreteGrain.image;
+    for (let i = 0; i < width * 4; i += 4) data[i] = data[i + 1] = data[i + 2] = 202;
+    const concrete = new MeshStandardMaterial({ color: 12237232, map: concreteGrain, roughness: 0.96 });
+    const driveways = new Mesh(drivewayGeometry, concrete);
+    driveways.name = "Cloudrest concrete driveways";
     driveways.receiveShadow = true;
     group.add(driveways);
     const leaves = new MeshStandardMaterial({ color: 5860419, roughness: 1, flatShading: true });
@@ -37801,48 +38023,42 @@ ${windshieldOpeningShader(-8e-3)}
     }
     group.add(walls, roofs, frames, doors);
   }
-  function addChurchSquare(group, church) {
-    const square = new Group();
-    square.name = "Cloudrest church square";
-    square.position.copy(church.position);
-    group.add(square);
+  function addChurchDetails(group, church) {
+    const details = new Group();
+    details.name = "Cloudrest church exterior details";
+    details.position.copy(church.position);
+    details.rotation.copy(church.rotation);
+    group.add(details);
     const edging = new MeshStandardMaterial({ color: 9800566, roughness: 0.95 });
-    const pavers = new MeshStandardMaterial({ color: 11840926, map: masonryTexture(7, 5), roughness: 0.96 });
     const limestone = new MeshStandardMaterial({ color: 13156520, roughness: 0.92 });
     const timber = new MeshStandardMaterial({ color: 6702901, roughness: 0.88 });
-    function add(geometry, material2, x, y, z, parent = square) {
+    function add(geometry, material2, x, y, z, parent = details) {
       const mesh2 = new Mesh(geometry, material2);
       mesh2.position.set(x, y, z);
       mesh2.receiveShadow = true;
       parent.add(mesh2);
       return mesh2;
     }
-    function pavedArea(width, depth, surface, height) {
-      const w = width / 2, d = depth / 2, corner = 7;
-      const outline = new Shape();
-      outline.moveTo(-w + corner, -d);
-      outline.lineTo(w - corner, -d);
-      outline.lineTo(w, -d + corner);
-      outline.lineTo(w, d - corner);
-      outline.lineTo(w - corner, d);
-      outline.lineTo(-w + corner, d);
-      outline.lineTo(-w, d - corner);
-      outline.lineTo(-w, -d + corner);
-      outline.closePath();
-      const geometry = new ShapeGeometry(outline).rotateX(-Math.PI / 2);
-      const uv = geometry.attributes.uv;
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 7, uv.getY(i) / 7);
-      add(geometry, surface, 0, height, 22);
-    }
-    pavedArea(112, 67, edging, 0.14);
-    pavedArea(107, 62, pavers, 0.16);
     const slate = new MeshStandardMaterial({ color: 6520712, map: masonryTexture(15, 10), roughness: 0.92 });
     const naveRoof = add(roofGeometry(0, 0.16), slate, 0, 14.98, 0);
     naveRoof.name = "Cloudrest church nave roof";
     naveRoof.scale.set(32, 9, 46.8);
     naveRoof.castShadow = true;
     add(new BoxGeometry(0.55, 0.38, 32.4), edging, 0, 23.96, 0);
-    add(new BoxGeometry(7, 0.26, 3.3), limestone, 0, 0.26, 23.9);
+    const stepCenter = 23.9, stepDepth = 3.3;
+    add(new BoxGeometry(7, 0.26, stepDepth), limestone, 0, 0.26, stepCenter);
+    const streetEdge = AIRPORT.z + cloudrestStreets.eastWest.at(-1) + cloudrestCrossStreetWidth / 2;
+    const walkStart = stepCenter + stepDepth / 2;
+    const walkEnd = church.position.z - streetEdge;
+    const walkSurface = new MeshStandardMaterial({ color: 12236974, roughness: 0.96 });
+    const walk = add(
+      new PlaneGeometry(3.8, walkEnd - walkStart).rotateX(-Math.PI / 2),
+      walkSurface,
+      0,
+      0.158,
+      (walkStart + walkEnd) / 2
+    );
+    walk.name = "Cloudrest church entrance walk";
     add(new BoxGeometry(5.8, 0.29, 2.2), limestone, 0, 0.51, 23.5);
     const arch = new Shape();
     arch.moveTo(-3.15, 0);
@@ -37866,7 +38082,7 @@ ${windshieldOpeningShader(-8e-3)}
     towerEntrance.name = "Cloudrest church tower entrance";
     towerEntrance.position.z = -32.06;
     towerEntrance.rotation.y = Math.PI;
-    square.add(towerEntrance);
+    details.add(towerEntrance);
     const towerArch = add(portal, limestone, 0, 0.35, 0, towerEntrance);
     towerArch.scale.set(0.74, 0.78, 1);
     const towerDoor = add(portal, timber, 0, 0.36, 0.085, towerEntrance);
@@ -37875,62 +38091,6 @@ ${windshieldOpeningShader(-8e-3)}
     add(new BoxGeometry(4.9, 0.23, 1.65), limestone, 0, 0.25, 0.61, towerEntrance);
     add(new BoxGeometry(2.65, 2.82, 0.12), insetWood, 0, 2.17, 0.11, towerEntrance);
     add(new BoxGeometry(0.12, 0.54, 0.18), hardware, 1.14, 2.64, 0.23, towerEntrance);
-    const fountain = new Group();
-    fountain.name = "Cloudrest stone fountain";
-    fountain.position.z = 42;
-    square.add(fountain);
-    function fountainPart(geometry, material2, height) {
-      const part2 = new Mesh(geometry, material2);
-      part2.position.y = height;
-      part2.receiveShadow = true;
-      fountain.add(part2);
-    }
-    fountainPart(new CylinderGeometry(6.3, 6.7, 0.44, 16), limestone, 0.38);
-    fountainPart(new RingGeometry(4.98, 6.14, 16).rotateX(-Math.PI / 2), limestone, 1.27);
-    const rimMaterial = new MeshStandardMaterial({ color: 10722699, roughness: 0.88, side: DoubleSide });
-    fountainPart(new CylinderGeometry(6.14, 6.14, 0.69, 16, 1, true), rimMaterial, 0.92);
-    const fountainWater = new MeshStandardMaterial({ color: 5279122, roughness: 0.32 });
-    fountainPart(new CircleGeometry(5.02, 16).rotateX(-Math.PI / 2), fountainWater, 1.06);
-    fountainPart(new CylinderGeometry(0.65, 1.05, 2.03, 12), limestone, 1.67);
-    fountainPart(new CylinderGeometry(1.85, 0.69, 0.45, 16), limestone, 2.77);
-    fountainPart(new CylinderGeometry(0.27, 0.39, 0.5, 8), rimMaterial, 3.12);
-    const streamCount = 6, segments = 6;
-    const streamMaterial = new MeshStandardMaterial({ color: 11523287, roughness: 0.28 });
-    const streams = new InstancedMesh(new CylinderGeometry(0.14, 0.14, 1, 5), streamMaterial, streamCount * segments);
-    const up = new Vector3(0, 1, 0), start = new Vector3(), end = new Vector3(), direction = new Vector3();
-    const transform = new Object3D();
-    for (let stream = 0; stream < streamCount; stream++) {
-      const angle = stream * Math.PI * 2 / streamCount;
-      for (let segment = 0; segment <= segments; segment++) {
-        const t = segment / segments, radius = 0.24 + 4.2 * t;
-        end.set(Math.cos(angle) * radius, 3.37 + 3.9 * t - 6.2 * t * t, Math.sin(angle) * radius);
-        if (segment > 0) {
-          direction.subVectors(end, start);
-          transform.position.addVectors(start, end).multiplyScalar(0.5);
-          transform.scale.set(1, direction.length() + 0.025, 1);
-          transform.quaternion.setFromUnitVectors(up, direction.normalize());
-          transform.updateMatrix();
-          streams.setMatrixAt(stream * segments + segment - 1, transform.matrix);
-        }
-        start.copy(end);
-      }
-    }
-    fountain.add(streams);
-    const benchPositions = [[-15, 36], [15, 36], [-15, 48], [15, 48]];
-    const seats = new InstancedMesh(new BoxGeometry(4.7, 0.22, 1.12), timber, benchPositions.length);
-    const backs = new InstancedMesh(new BoxGeometry(4.7, 0.71, 0.19), timber, benchPositions.length);
-    const supports = new InstancedMesh(new BoxGeometry(0.48, 1.4, 0.95), limestone, benchPositions.length * 2);
-    const placement = new Matrix4(), partMatrix = new Matrix4();
-    for (const [index, [x, z]] of benchPositions.entries()) {
-      placement.makeRotationY(Math.sign(x) * Math.PI / 2);
-      placement.setPosition(x, 0, z);
-      seats.setMatrixAt(index, partMatrix.makeTranslation(0, 0.79, 0).premultiply(placement));
-      backs.setMatrixAt(index, partMatrix.makeTranslation(0, 1.25, -0.47).premultiply(placement));
-      supports.setMatrixAt(index * 2, partMatrix.makeTranslation(-1.77, 0.87, -0.05).premultiply(placement));
-      supports.setMatrixAt(index * 2 + 1, partMatrix.makeTranslation(1.77, 0.87, -0.05).premultiply(placement));
-    }
-    backs.name = "Cloudrest square bench backs";
-    square.add(seats, supports, backs);
   }
   function makeDetailedConiferCrown() {
     const positions = [], colors = [], indices = [];
@@ -38010,14 +38170,14 @@ ${windshieldOpeningShader(-8e-3)}
     addYardTrees(group, houses, groundHeight);
     addCloudrestPark(group, grass);
     addControlCab(group, controlCabPosition);
-    const wornGrass = addRoadsideDetails(group, houses, road);
+    const wornGrass = addRoadsideDetails(group, houses);
     addControlTowerParking(group, terminal, road);
     addTerminalDoor(group, terminal);
     addTerminalWindows(group, terminal, glass);
     addBuildingWear(group, houses, church, controlCabPosition, hangars, wornGrass);
     addRoofBatches(group, houses, plaster, tile);
     addHouseGarages(group, houses, plaster, tile);
-    addChurchSquare(group, church);
+    addChurchDetails(group, church);
     addApproachConifers(group, groundHeight, random);
     return group;
   }
@@ -39913,7 +40073,7 @@ ${windshieldOpeningShader(-8e-3)}
     const controlTowerBase = box3(scene2, 9, 25, 9, stone, -458, 32.5, terminalZ);
     controlTowerBase.name = "Cloudrest control tower shaft";
     controlTowerBase.castShadow = true;
-    const controlTowerCab = box3(scene2, 13, 7, 13, glass, -458, 48.5, terminalZ);
+    const controlTowerCab = box3(scene2, 13, 7, 13, makeControlTowerGlass(), -458, 48.5, terminalZ);
     controlTowerCab.name = "Cloudrest original control cab";
     controlTowerCab.castShadow = true;
     const controlTowerRoof = box3(scene2, 15, 1, 15, roof, -458, 52.5, terminalZ);
@@ -39987,7 +40147,7 @@ ${windshieldOpeningShader(-8e-3)}
       cloudrestRoads.push(street);
     }
     for (const x of cloudrestStreets.northSouth) addCloudrestStreet(x, 20.08, cloudrestZ + 115, 11, 1100);
-    for (const offset of cloudrestStreets.eastWest) addCloudrestStreet(-810, 20.09, cloudrestZ + offset, 520, 10);
+    for (const offset of cloudrestStreets.eastWest) addCloudrestStreet(-810, 20.09, cloudrestZ + offset, 520, cloudrestCrossStreetWidth);
     const houseLights = createHouseLights(scene2, randomGenerator(86753));
     const houseMaterials = [14796957, 13223594, 14931126, 13941388, 12830382].map((c) => standard(c));
     const cloudrestHouses = [];
@@ -40008,10 +40168,14 @@ ${windshieldOpeningShader(-8e-3)}
       houseLights.addHouse({ x, z, w, d, h });
       obstacles.push(obstacle);
     }
+    const originalChurchZ = cloudrestZ + 555;
+    const valleyPlusChurchZ = cloudrestZ + cloudrestStreets.eastWest.at(-1) + cloudrestCrossStreetWidth / 2 + 43;
     const church = new Group();
     church.name = "Cloudrest church";
-    church.position.set(-815, 20, cloudrestZ + 555);
+    church.position.set(-815, 20, originalChurchZ);
     scene2.add(church);
+    const churchObstacle = { x: church.position.x, z: originalChurchZ - 10, w: 32, d: 70, top: 76 };
+    obstacles.push(churchObstacle);
     box3(church, 30, 15, 45, stone, 0, 7.5, 0).castShadow = true;
     box3(church, 10, 36, 10, stone, 0, 18, -27).castShadow = true;
     mesh(church, new ConeGeometry(8, 20, 4), standard(5076078), 0, 46, -27).rotation.y = Math.PI / 4;
@@ -40049,8 +40213,13 @@ ${windshieldOpeningShader(-8e-3)}
     }
     let cloudrestValleyPlus, valleyHouseLots, garageObstacles, cloudrestGroundShadows, cloudrestPickup;
     function setCloudrestValleyPlus(enabled, sunOffset) {
+      if (!enabled && !cloudrestValleyPlus) return;
+      church.position.z = enabled ? valleyPlusChurchZ : originalChurchZ;
+      church.rotation.y = enabled ? Math.PI : 0;
+      churchWindowLights.position.copy(church.position);
+      churchWindowLights.rotation.copy(church.rotation);
+      churchObstacle.z = church.position.z + (enabled ? 10 : -10);
       if (!cloudrestValleyPlus) {
-        if (!enabled) return;
         valleyHouseLots = layoutCloudrestHouses(cloudrestHouses);
         garageObstacles = valleyHouseLots.flatMap((house) => house.garage ? [house.garage] : []);
         cloudrestValleyPlus = createCloudrestValleyPlus(
@@ -40080,11 +40249,12 @@ ${windshieldOpeningShader(-8e-3)}
           polishedConcrete,
           ...[cloudrestRunway, cloudrestApron, cloudrestTaxiway].map((surface) => surface.material[2])
         ]);
-        const square = cloudrestValleyPlus.getObjectByName("Cloudrest church square");
-        square.traverse((part2) => {
+        const churchDetails = cloudrestValleyPlus.getObjectByName("Cloudrest church exterior details");
+        churchDetails.traverse((part2) => {
           if (part2.isMesh) receivers.add(part2.material);
         });
         receivers.add(cloudrestValleyPlus.getObjectByName("Cloudrest park entry path").material);
+        receivers.add(cloudrestValleyPlus.getObjectByName("Cloudrest concrete driveways").material);
         for (const material2 of receivers) receiveCloudrestShadows(material2, cloudrestGroundShadows);
       }
       if (enabled && !cloudrestPickup) {
@@ -40115,7 +40285,6 @@ ${windshieldOpeningShader(-8e-3)}
     function updateCloudrestPickup(dt) {
       if (cloudrestValleyPlus?.visible) cloudrestPickup.update(dt);
     }
-    obstacles.push({ x: -815, z: church.position.z - 10, w: 32, d: 65, top: 76 });
     const south = new Group(), strip = SOUTH_STRIP, village = SOUTH_SETTLEMENT;
     south.name = "Southdell settlement and dirt strip";
     south.position.y = strip.elevation;
@@ -41802,6 +41971,8 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   var enginePlayPending = false;
   var perimeterWarning = null;
   var perimeterWarned = false;
+  var splashSound = null;
+  var lastWaterImpact = null;
   var cameraTarget = new Vector3();
   var desiredCamera = new Vector3();
   var lookAt = new Vector3();
@@ -41837,8 +42008,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     const s = model.state;
     $("dialog").dataset.kind = kind;
     $("dialog").hidden = false;
-    $("pause-town-map").hidden = kind !== "paused";
-    const content = { paused: ["FLIGHT PAUSED", "Take a breath.", compactViewport.matches ? "Tap to continue flying." : "Press any key or click to continue flying.", "KEEP FLYING \u2197"], crashed: ["A LITTLE MORE PRACTICE", "Every pilot starts here.", s.reason, "TRY AGAIN"] }[kind];
+    const content = { paused: ["FLIGHT PAUSED", "Take a breath.", compactViewport.matches ? "Tap to continue flying." : "Press any key or click to continue flying.", "KEEP FLYING"], crashed: ["A LITTLE MORE PRACTICE", "Every pilot starts here.", s.reason, "TRY AGAIN"] }[kind];
     $("dialog-label").textContent = content[0];
     $("dialog-title").textContent = content[1];
     $("dialog-text").textContent = content[2];
@@ -41904,6 +42074,10 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     if (crashSound) {
       crashSound.pause();
       crashSound.currentTime = 0;
+    }
+    if (splashSound) {
+      splashSound.pause();
+      splashSound.currentTime = 0;
     }
     deliveryRun = mission ? mission.challenge ? createChallengeRun(mission) : createDeliveryRun(mission) : null;
     world.setObstacleCourse(mission?.id === "obstacle-course");
@@ -41983,6 +42157,10 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       crashSound.pause();
       crashSound.currentTime = 0;
     }
+    if (splashSound) {
+      splashSound.pause();
+      splashSound.currentTime = 0;
+    }
     model.placeAtRunway(LANDING_SITES[index]);
     destinationIndex = index;
     $("dialog").hidden = true;
@@ -41990,6 +42168,30 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     trail.length = 0;
     trailTime = 0;
     resetCameraView();
+    startFlight();
+    updateAircraft();
+    updateHUD();
+  }
+  function jumpToLakeDock() {
+    resetFlight(null, false);
+    if (isJetSelected()) {
+      selectAircraft("silver-red");
+      for (const button of $("aircraft-picker").querySelectorAll("[data-aircraft]")) {
+        button.setAttribute("aria-pressed", String(button.dataset.aircraft === "silver-red"));
+      }
+    }
+    toggleFloatplane(true);
+    model.setState({
+      x: lakeDock.x - lakeDock.radius + 0.5,
+      y: southdellLakeLevel + FLOAT_REST_CLEARANCE,
+      z: lakeDock.z,
+      pitch: FLOAT_REST_PITCH,
+      phase: "water-taxi",
+      landingAirport: "southdell-lake",
+      waterLevel: southdellLakeLevel,
+      floatGearPosition: 1,
+      floatGearTarget: 1
+    });
     startFlight();
     updateAircraft();
     updateHUD();
@@ -42009,7 +42211,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     if (showGames) deliveryMenu.showMenu();
   }
   function updateDeliveryParking() {
-    world.waterLanding.berth.visible = world.waterLanding.marker.visible = model.floatplane && deliveryRun?.landed && cleanViewFraming === null;
+    world.waterLanding.berth.visible = world.waterLanding.marker.visible = deliveryRun?.mission.floatplane === true && deliveryRun.landed && cleanViewFraming === null;
     for (const [id, bay] of world.deliveryParking) bay.visible = deliveryRun?.mission.id === id && deliveryRun.landed && cleanViewFraming === null;
   }
   function pause() {
@@ -42168,16 +42370,21 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   }
   var controlKeys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "w", "s", " ", "e", "r", "t", "g", "b", "c", "h", "n", "l", "x", trimDownKey, trimUpKey];
   var flightKey = (event) => ({ KeyW: "w", KeyS: "s", KeyE: "e", KeyR: "r", Digit0: trimDownKey, KeyP: trimUpKey })[event.code] || (event.key.length === 1 ? event.key.toLowerCase() : event.key);
-  var runwayShortcuts = { Numpad1: 0, Numpad2: 1, Numpad3: 2 };
+  var locationShortcuts = {
+    Numpad1: () => jumpToRunway(0),
+    Numpad2: () => jumpToRunway(1),
+    Numpad3: () => jumpToRunway(2),
+    Numpad4: jumpToLakeDock
+  };
   window.addEventListener("keydown", (event) => {
     if (flightModalIsOpen()) return;
-    if (event.target.closest("#games-from-flight,#flight-resolution,#flight-map,#mobile-map-toggle,#pause-town-map") && ["Enter", " "].includes(event.key)) return;
+    if (event.target.closest("#games-from-flight,#flight-resolution,#flight-map,#mobile-map-toggle") && ["Enter", " "].includes(event.key)) return;
     const code = event.code || event.key;
-    const runwayIndex = runwayShortcuts[event.code];
-    if (runwayIndex !== void 0 && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.target.isContentEditable && !event.target.matches('textarea,select,input:not([type="range"])')) {
+    const jumpToLocation = locationShortcuts[event.code];
+    if (jumpToLocation && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.target.isContentEditable && !event.target.matches('textarea,select,input:not([type="range"])')) {
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (!event.repeat && aircraft) jumpToRunway(runwayIndex);
+      if (!event.repeat && aircraft) jumpToLocation();
       return;
     }
     if ((code === "Backslash" || event.key === "\\") && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
@@ -42210,7 +42417,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   var suppressResumeClick = false;
   window.addEventListener("pointerdown", (event) => {
     suppressResumeClick = false;
-    if (flightModalIsOpen() || model.state.mode !== "playing" || !model.state.paused || event.target.closest("#restart,#games-from-flight,#flight-resolution,#flight-map,#mobile-map-toggle,#pause-town-map")) return;
+    if (flightModalIsOpen() || model.state.mode !== "playing" || !model.state.paused || event.target.closest("#restart,#games-from-flight,#flight-resolution,#flight-map,#mobile-map-toggle")) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     resumePointerId = event.pointerId;
@@ -42418,6 +42625,9 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     crashSound = new Audio("assets/sounds/explosion.mp3");
     crashSound.preload = "auto";
     crashSound.volume = 0.65 * masterVolume;
+    splashSound = new Audio("assets/sounds/splash.mp3");
+    splashSound.preload = "auto";
+    splashSound.volume = masterVolume;
     perimeterWarning = new Audio("assets/sounds/perimeter-warning.wav");
     perimeterWarning.preload = "auto";
     perimeterWarning.volume = masterVolume;
@@ -42473,6 +42683,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
         engine.pause();
         engine.volume = 0;
         crashSound.pause();
+        splashSound.pause();
         perimeterWarning.pause();
         wind.gain.setTargetAtTime(0, audioContext.currentTime, 0.05);
       }
@@ -42496,6 +42707,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     }
     if (engine) engine.volume = soundOn && model.state.mode === "playing" && !model.state.paused ? (0.18 + model.state.throttle * 0.42) * masterVolume : 0;
     if (crashSound) crashSound.volume = 0.65 * masterVolume;
+    if (splashSound) splashSound.volume = masterVolume;
     if (perimeterWarning) perimeterWarning.volume = masterVolume;
   }
   $("sound-volume").addEventListener("input", (event) => setSoundVolume(+event.target.value / 100));
@@ -42504,6 +42716,15 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"].includes(event.key)) event.stopPropagation();
   });
   function updateSound(dt) {
+    const impact = model.state.waterImpact;
+    if (impact !== lastWaterImpact) {
+      lastWaterImpact = impact;
+      if (impact && soundOn && splashSound) {
+        splashSound.currentTime = 0;
+        splashSound.play().catch(() => {
+        });
+      }
+    }
     if (!audioContext) return;
     const s = model.state, active = soundOn && s.mode === "playing" && !s.paused;
     stallHorn.gain.setTargetAtTime(active && s.stallWarning ? 0.055 : 0, audioContext.currentTime, 0.025);
@@ -43229,7 +43450,17 @@ ${SIDE_WINDOW_SHADER}  return false;
       if (s.waterLevel !== null) {
         const river = s.landingAirport === "valley-river";
         $("phase").textContent = river ? "VALLEY RIVER / WATER TAXI" : "SOUTHDELL LAKE / WATER TAXI";
-        tip = s.throttle > 0.65 ? "Keep the wheels up and pull back gently once you reach takeoff speed." : river ? "The current carries you downstream. Use low power and rudder to steer." : "Use low power and rudder to steer. Add takeoff power when you have clear water ahead.";
+        if (!isJetSelected() && s.throttle > 0.8) {
+          if (s.phase === "water-hump") {
+            $("phase").textContent = "WATER TAKEOFF / HUMP";
+            tip = s.waterSpeed < FLOAT_STEP_SPEED ? "Hold back pressure as the nose rises." : "Ease off back pressure to get on the step.";
+          } else if (s.phase === "water-step") {
+            $("phase").textContent = "WATER TAKEOFF / ON THE STEP";
+            tip = "Keep the nose nearly level to accelerate, then pull back gently to lift off.";
+          } else {
+            tip = "With the wheels up and clear water ahead, pull back to raise the nose.";
+          }
+        } else tip = s.throttle > 0.65 ? "Keep the wheels up and pull back gently once you reach takeoff speed." : river ? "The current carries you downstream. Use low power and rudder to steer." : "Use low power and rudder to steer. Add takeoff power when you have clear water ahead.";
       } else if (!s.onGround && agl < 150 && !s.stallWarning) {
         tip = "Lower the float wheels for a runway. Retract them for a river or lake landing.";
       }

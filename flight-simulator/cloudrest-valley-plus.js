@@ -1,12 +1,21 @@
 import * as THREE from './vendor/three.module.js';
 import { AIRPORT } from './flight.js';
+import { makeHomePickup } from './delivery-trucks.js';
 
 export const cloudrestStreets = {
   northSouth: [-1060, -895, -730, -565],
   eastWest: [-310, -90, 130, 350, 570],
 };
 const drivewayStreets = [-310, -90, 130, 350, 350];
+const fencedHouseIndex = 9; // Middle house in the west block off the second cross street.
+const additionalGarageLots = new Set([2, 13, 18, 27, 38]);
+const drivewayPickups = new Map([
+  [2, ['white', 0xedece5]],
+  [13, ['silver', 0xb3bac0]],
+  [38, ['blue', 0x294e83]],
+]);
 export const cloudrestAsphaltTileSize = 128;
+export const cloudrestCrossStreetWidth = 10;
 
 export function mapCloudrestAsphalt(geometry,x,z) {
   const {position,normal,uv}=geometry.attributes;
@@ -23,9 +32,11 @@ export function layoutCloudrestHouses(houses) {
     const row = Math.floor(index / columns.length), column = index % columns.length;
     const xOffset = house.x - (-1025 + column * 58);
     const zOffset = house.z - (AIRPORT.z - 225 + row * 180);
-    const x=columns[column]+xOffset*.65, z=AIRPORT.z+rows[row]+zOffset*.62;
     const driveDirection=Math.sign(drivewayStreets[row]-rows[row]);
-    const garage = (column*2+row)%5===0 ? {
+    const x=columns[column]+xOffset*.65;
+    // Bring the street-facing walls into a more even row while keeping some variation.
+    const z=AIRPORT.z+rows[row]+zOffset*.32+driveDirection*(23-house.d)*.35;
+    const garage = (column*2+row)%5===0 || additionalGarageLots.has(index) ? {
       x:x-house.w/2-3.3,z:z+driveDirection*(house.d/2-3.7),w:7,d:8.2,
       height:4.35,rise:1.45,top:AIRPORT.elevation+5.8,direction:driveDirection,
     } : null;
@@ -238,6 +249,13 @@ function addCloudrestPark(group, grass) {
     [9,.16,-15,1.06,.05],[18,.16,13,1.19,-.06],[-20,.16,14,.91,.035]],'Cloudrest park tree');
 }
 
+export function makeControlTowerGlass() {
+  return new THREE.MeshStandardMaterial({
+    color: 0xb5c9d0, metalness: .98, roughness: .075, envMapIntensity: 1.2,
+    userData: { controlTowerMirror: true },
+  });
+}
+
 function addControlCab(group, position) {
   const cab = new THREE.Group();
   cab.name = 'Cloudrest glazed control cab';
@@ -247,10 +265,10 @@ function addControlCab(group, position) {
   shell.castShadow = shell.receiveShadow = true;
   cab.add(shell);
 
-  const glass = new THREE.MeshStandardMaterial({ color: 0x6197aa, roughness: .38 });
+  const glass = makeControlTowerGlass();
   const panes = new THREE.InstancedMesh(new THREE.BoxGeometry(3.84, 5.52, .16), glass, 12);
   panes.name = 'Cloudrest control tower windows';
-  const transform = new THREE.Object3D(), tint = new THREE.Color();
+  const transform = new THREE.Object3D();
   for (let side = 0; side < 4; side++) {
     const yaw = side * Math.PI / 2, facingX = Math.sin(yaw), facingZ = Math.cos(yaw);
     transform.rotation.y = yaw;
@@ -260,7 +278,6 @@ function addControlCab(group, position) {
       transform.position.set(facingX * 6.55 + facingZ * along, .13, facingZ * 6.55 - facingX * along);
       transform.updateMatrix();
       panes.setMatrixAt(index, transform.matrix);
-      panes.setColorAt(index, tint.setScalar([.85, 1, .93, .79][side] * (pane === 1 ? 1 : .95)));
     }
   }
   cab.add(panes);
@@ -288,26 +305,115 @@ function addTerminalDoor(group,terminal){
   group.add(entrance);
 }
 
-function addRoadsideDetails(group, houses, roadMaterial) {
+function parkPickup(group, [colorName, bodyColor], x, y, z, yaw) {
+  const bedColor = new THREE.Color(bodyColor).multiplyScalar(.46);
+  const pickup = makeHomePickup({bodyColor, bedColor});
+  pickup.name = `Cloudrest parked ${colorName} pickup`;
+  pickup.position.set(x, y, z);
+  pickup.rotation.y = yaw;
+  group.add(pickup);
+}
+
+function addDrivewayFence(group, x, front, depth, gateWidth) {
+  const fence = new THREE.Group();
+  fence.name = 'Cloudrest wooden yard fence';
+  fence.position.set(x, AIRPORT.elevation + .146, front);
+  group.add(fence);
+  const halfWidth = 21, halfGate = gateWidth / 2;
+  const corners = [[-halfGate, 0], [-halfWidth, 0], [-halfWidth, depth],
+    [halfWidth, depth], [halfWidth, 0], [halfGate, 0]];
+  const postPositions = [], rails = [];
+  for (let i = 0; i < corners.length - 1; i++) {
+    const [ax, az] = corners[i], [bx, bz] = corners[i + 1];
+    const dx = bx - ax, dz = bz - az, length = Math.hypot(dx, dz);
+    const spans = Math.ceil(length / 4.3);
+    for (let post = 0; post < spans; post++) {
+      postPositions.push([ax + dx * post / spans, az + dz * post / spans]);
+    }
+    for (const y of [.42, .90, 1.38]) {
+      rails.push([(ax + bx) / 2, y, (az + bz) / 2, length, Math.atan2(-dz, dx)]);
+    }
+  }
+  postPositions.push([halfGate, 0]);
+  const postMaterial = new THREE.MeshStandardMaterial({color:0x765337, roughness:.9});
+  const railMaterial = new THREE.MeshStandardMaterial({color:0xa07750, roughness:.82});
+  const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(.25, 1.7, .25), postMaterial, postPositions.length);
+  posts.name = 'Cloudrest cedar fence posts';
+  const railGeometry = new THREE.BoxGeometry(1, .16, .11);
+  const fenceRails = new THREE.InstancedMesh(railGeometry, railMaterial, rails.length);
+  fenceRails.name = 'Cloudrest cedar fence rails';
+  const transform = new THREE.Object3D();
+  for (const [i, [postX, postZ]] of postPositions.entries()) {
+    transform.position.set(postX, .83, postZ);
+    transform.updateMatrix();
+    posts.setMatrixAt(i, transform.matrix);
+  }
+  for (const [i, [railX, railY, railZ, length, yaw]] of rails.entries()) {
+    transform.position.set(railX, railY, railZ);
+    transform.rotation.y = yaw;
+    transform.scale.x = length;
+    transform.updateMatrix();
+    fenceRails.setMatrixAt(i, transform.matrix);
+  }
+  posts.castShadow = posts.receiveShadow = fenceRails.castShadow = fenceRails.receiveShadow = true;
+  fence.add(posts, fenceRails);
+
+  const gate = new THREE.Group();
+  gate.name = 'Cloudrest wooden driveway gate';
+  fence.add(gate);
+  const leafWidth = halfGate - .22;
+  const gateBeams = new THREE.InstancedMesh(railGeometry, postMaterial, 8);
+  gateBeams.castShadow = gateBeams.receiveShadow = true;
+  let beam = 0;
+  for (const side of [-1, 1]) {
+    const centerX = side * (halfGate / 2 - .03);
+    for (const y of [.36, .84, 1.32]) {
+      transform.position.set(centerX, y, 0);
+      transform.rotation.set(0, 0, 0);
+      transform.scale.set(leafWidth, 1, 1);
+      transform.updateMatrix();
+      gateBeams.setMatrixAt(beam++, transform.matrix);
+    }
+    transform.position.set(centerX, .84, .05);
+    transform.rotation.z = side * Math.atan2(.96, leafWidth);
+    transform.scale.x = Math.hypot(leafWidth, .96);
+    transform.updateMatrix();
+    gateBeams.setMatrixAt(beam++, transform.matrix);
+  }
+  gate.add(gateBeams);
+}
+
+function addRoadsideDetails(group, houses) {
   const paving = [], uv = [];
   function drivewayPatch(minX, maxX, minZ, maxZ, y) {
     for (const [x, z] of [[minX, minZ], [minX, maxZ], [maxX, minZ], [maxX, minZ], [minX, maxZ], [maxX, maxZ]]) {
       paving.push(x, y, z);
-      uv.push(x/cloudrestAsphaltTileSize,-z/cloudrestAsphaltTileSize);
+      uv.push((x - minX) / (maxX - minX), (z - minZ) / 4.5);
     }
   }
   const base = AIRPORT.elevation;
+  const pickups = new THREE.Group();
+  pickups.name = 'Cloudrest parked pickups';
+  group.add(pickups);
 
   const hedges = [], wornGrass = [];
   for (const [index, house] of houses.entries()) {
     const column = index % 8, row = Math.floor(index / 8);
     const street = AIRPORT.z + drivewayStreets[row];
-    if (house.garage||(column + row) % 3 !== 2) {
-      const direction = Math.sign(street - house.z);
+    const direction = Math.sign(street - house.z);
+    const streetEdge = street - direction * cloudrestCrossStreetWidth / 2;
+    if (index === fencedHouseIndex) {
+      const front = house.z - house.d / 2 - 10;
+      const gateWidth = 5.2;
+      drivewayPatch(house.x-gateWidth/2,house.x+gateWidth/2,streetEdge,front,base+.146);
+      addDrivewayFence(group, house.x, front, house.d+60, gateWidth);
+    } else if (house.garage||(column + row) % 3 !== 2) {
       const driveX=house.garage?.x??house.x;
       const front=house.garage ? house.garage.z+direction*house.garage.d/2 : house.z+direction*(house.d/2+2.5);
       const halfWidth=house.garage ? 2.7 : 1.9;
-      drivewayPatch(driveX-halfWidth,driveX+halfWidth,Math.min(front,street),Math.max(front,street),base+.146);
+      drivewayPatch(driveX-halfWidth,driveX+halfWidth,Math.min(front,streetEdge),Math.max(front,streetEdge),base+.146);
+      const pickup = drivewayPickups.get(index);
+      if (pickup) parkPickup(pickups, pickup, driveX, base+.146, front+direction*8, direction>0?Math.PI:0);
       const edge = (index % 2 ? -1 : 1);
       wornGrass.push([driveX+edge*halfWidth,front+direction*1.7,5.4,6.4,base+.157]);
       if(index%3===0)wornGrass.push([driveX-edge*halfWidth,front+direction*4.8,3.4,5.2,base+.157]);
@@ -322,12 +428,20 @@ function addRoadsideDetails(group, houses, roadMaterial) {
       for (let i = 0; i < 5; i++) hedges.push([house.x + (i - 2) * 2.45, z, 2 * index + i, Math.PI / 2]);
     }
   }
-  const roadGeometry = new THREE.BufferGeometry();
-  roadGeometry.setAttribute('position', new THREE.Float32BufferAttribute(paving, 3));
-  roadGeometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  roadGeometry.computeVertexNormals();
-  const driveways = new THREE.Mesh(roadGeometry,roadMaterial);
-  driveways.name = 'Cloudrest asphalt driveways';
+  // Use blocks outside the moving pickup's route and leave the intersections open.
+  parkPickup(pickups, ['black', 0x242629], -640, base+.115, AIRPORT.z+cloudrestStreets.eastWest[0]+3.65, -Math.PI/2);
+  parkPickup(pickups, ['green', 0x395647], -659, base+.115, AIRPORT.z+cloudrestStreets.eastWest[4]-3.65, Math.PI/2);
+  const drivewayGeometry = new THREE.BufferGeometry();
+  drivewayGeometry.setAttribute('position', new THREE.Float32BufferAttribute(paving, 3));
+  drivewayGeometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  drivewayGeometry.computeVertexNormals();
+  const concreteGrain = grainTexture(247, 2.4, .3);
+  // The first row of each repeating panel forms a narrow expansion joint.
+  const {data, width} = concreteGrain.image;
+  for (let i = 0; i < width * 4; i += 4) data[i] = data[i + 1] = data[i + 2] = 202;
+  const concrete = new THREE.MeshStandardMaterial({color:0xbab9b0, map:concreteGrain, roughness:.96});
+  const driveways = new THREE.Mesh(drivewayGeometry, concrete);
+  driveways.name = 'Cloudrest concrete driveways';
   driveways.receiveShadow = true;
   group.add(driveways);
 
@@ -539,17 +653,17 @@ function addHouseGarages(group,houses,plaster,tile) {
   group.add(walls,roofs,frames,doors);
 }
 
-function addChurchSquare(group, church) {
-  const square = new THREE.Group();
-  square.name = 'Cloudrest church square';
-  square.position.copy(church.position);
-  group.add(square);
+function addChurchDetails(group, church) {
+  const details = new THREE.Group();
+  details.name = 'Cloudrest church exterior details';
+  details.position.copy(church.position);
+  details.rotation.copy(church.rotation);
+  group.add(details);
   const edging = new THREE.MeshStandardMaterial({ color: 0x958b76, roughness: .95 });
-  const pavers = new THREE.MeshStandardMaterial({ color: 0xb4ad9e, map: masonryTexture(7, 5), roughness: .96 });
   const limestone = new THREE.MeshStandardMaterial({ color: 0xc8c0a8, roughness: .92 });
   const timber = new THREE.MeshStandardMaterial({ color: 0x664735, roughness: .88 });
 
-  function add(geometry, material, x, y, z, parent = square) {
+  function add(geometry, material, x, y, z, parent = details) {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(x, y, z);
     mesh.receiveShadow = true;
@@ -557,33 +671,21 @@ function addChurchSquare(group, church) {
     return mesh;
   }
 
-  function pavedArea(width, depth, surface, height) {
-    const w = width / 2, d = depth / 2, corner = 7;
-    const outline = new THREE.Shape();
-    outline.moveTo(-w + corner, -d);
-    outline.lineTo(w - corner, -d);
-    outline.lineTo(w, -d + corner);
-    outline.lineTo(w, d - corner);
-    outline.lineTo(w - corner, d);
-    outline.lineTo(-w + corner, d);
-    outline.lineTo(-w, d - corner);
-    outline.lineTo(-w, -d + corner);
-    outline.closePath();
-    const geometry = new THREE.ShapeGeometry(outline).rotateX(-Math.PI / 2);
-    const uv = geometry.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 7, uv.getY(i) / 7);
-    add(geometry, surface, 0, height, 22);
-  }
-
-  pavedArea(112, 67, edging, .14);
-  pavedArea(107, 62, pavers, .16);
   const slate = new THREE.MeshStandardMaterial({ color: 0x637f88, map: masonryTexture(15, 10), roughness: .92 });
   const naveRoof = add(roofGeometry(0, .16), slate, 0, 14.98, 0);
   naveRoof.name = 'Cloudrest church nave roof';
   naveRoof.scale.set(32, 9, 46.8);
   naveRoof.castShadow = true;
   add(new THREE.BoxGeometry(.55, .38, 32.4), edging, 0, 23.96, 0);
-  add(new THREE.BoxGeometry(7, .26, 3.3), limestone, 0, .26, 23.9);
+  const stepCenter = 23.9, stepDepth = 3.3;
+  add(new THREE.BoxGeometry(7, .26, stepDepth), limestone, 0, .26, stepCenter);
+  const streetEdge = AIRPORT.z + cloudrestStreets.eastWest.at(-1) + cloudrestCrossStreetWidth / 2;
+  const walkStart = stepCenter + stepDepth / 2;
+  const walkEnd = church.position.z - streetEdge;
+  const walkSurface = new THREE.MeshStandardMaterial({color:0xbab8ae, roughness:.96});
+  const walk = add(new THREE.PlaneGeometry(3.8, walkEnd - walkStart).rotateX(-Math.PI / 2),
+    walkSurface, 0, .158, (walkStart + walkEnd) / 2);
+  walk.name = 'Cloudrest church entrance walk';
   add(new THREE.BoxGeometry(5.8, .29, 2.2), limestone, 0, .51, 23.5);
   const arch = new THREE.Shape();
   arch.moveTo(-3.15, 0);
@@ -607,7 +709,7 @@ function addChurchSquare(group, church) {
   towerEntrance.name = 'Cloudrest church tower entrance';
   towerEntrance.position.z = -32.06;
   towerEntrance.rotation.y = Math.PI;
-  square.add(towerEntrance);
+  details.add(towerEntrance);
   const towerArch = add(portal, limestone, 0, .35, 0, towerEntrance);
   towerArch.scale.set(.74, .78, 1);
   const towerDoor = add(portal, timber, 0, .36, .085, towerEntrance);
@@ -616,65 +718,6 @@ function addChurchSquare(group, church) {
   add(new THREE.BoxGeometry(4.9,.23,1.65),limestone,0,.25,.61,towerEntrance);
   add(new THREE.BoxGeometry(2.65,2.82,.12),insetWood,0,2.17,.11,towerEntrance);
   add(new THREE.BoxGeometry(.12,.54,.18),hardware,1.14,2.64,.23,towerEntrance);
-
-  const fountain = new THREE.Group();
-  fountain.name = 'Cloudrest stone fountain';
-  fountain.position.z = 42;
-  square.add(fountain);
-  function fountainPart(geometry, material, height) {
-    const part = new THREE.Mesh(geometry, material);
-    part.position.y = height;
-    part.receiveShadow = true;
-    fountain.add(part);
-  }
-  fountainPart(new THREE.CylinderGeometry(6.3, 6.7, .44, 16), limestone, .38);
-  fountainPart(new THREE.RingGeometry(4.98, 6.14, 16).rotateX(-Math.PI / 2), limestone, 1.27);
-  const rimMaterial = new THREE.MeshStandardMaterial({ color: 0xa39d8b, roughness: .88, side: THREE.DoubleSide });
-  fountainPart(new THREE.CylinderGeometry(6.14, 6.14, .69, 16, 1, true), rimMaterial, .92);
-  const fountainWater = new THREE.MeshStandardMaterial({ color: 0x508d92, roughness: .32 });
-  fountainPart(new THREE.CircleGeometry(5.02, 16).rotateX(-Math.PI / 2), fountainWater, 1.06);
-  fountainPart(new THREE.CylinderGeometry(.65, 1.05, 2.03, 12), limestone, 1.67);
-  fountainPart(new THREE.CylinderGeometry(1.85, .69, .45, 16), limestone, 2.77);
-  fountainPart(new THREE.CylinderGeometry(.27, .39, .5, 8), rimMaterial, 3.12);
-
-  const streamCount = 6, segments = 6;
-  const streamMaterial = new THREE.MeshStandardMaterial({ color: 0xafd4d7, roughness: .28 });
-  const streams = new THREE.InstancedMesh(new THREE.CylinderGeometry(.14, .14, 1, 5), streamMaterial, streamCount * segments);
-  const up = new THREE.Vector3(0, 1, 0), start = new THREE.Vector3(), end = new THREE.Vector3(), direction = new THREE.Vector3();
-  const transform = new THREE.Object3D();
-  for (let stream = 0; stream < streamCount; stream++) {
-    const angle = stream * Math.PI * 2 / streamCount;
-    for (let segment = 0; segment <= segments; segment++) {
-      const t = segment / segments, radius = .24 + 4.2 * t;
-      end.set(Math.cos(angle) * radius, 3.37 + 3.9 * t - 6.2 * t * t, Math.sin(angle) * radius);
-      if (segment > 0) {
-        direction.subVectors(end, start);
-        transform.position.addVectors(start, end).multiplyScalar(.5);
-        transform.scale.set(1, direction.length() + .025, 1);
-        transform.quaternion.setFromUnitVectors(up, direction.normalize());
-        transform.updateMatrix();
-        streams.setMatrixAt(stream * segments + segment - 1, transform.matrix);
-      }
-      start.copy(end);
-    }
-  }
-  fountain.add(streams);
-
-  const benchPositions = [[-15, 36], [15, 36], [-15, 48], [15, 48]];
-  const seats = new THREE.InstancedMesh(new THREE.BoxGeometry(4.7, .22, 1.12), timber, benchPositions.length);
-  const backs = new THREE.InstancedMesh(new THREE.BoxGeometry(4.7, .71, .19), timber, benchPositions.length);
-  const supports = new THREE.InstancedMesh(new THREE.BoxGeometry(.48, 1.4, .95), limestone, benchPositions.length * 2);
-  const placement = new THREE.Matrix4(), partMatrix = new THREE.Matrix4();
-  for (const [index, [x, z]] of benchPositions.entries()) {
-    placement.makeRotationY(Math.sign(x) * Math.PI / 2);
-    placement.setPosition(x, 0, z);
-    seats.setMatrixAt(index, partMatrix.makeTranslation(0, .79, 0).premultiply(placement));
-    backs.setMatrixAt(index, partMatrix.makeTranslation(0, 1.25, -.47).premultiply(placement));
-    supports.setMatrixAt(index * 2, partMatrix.makeTranslation(-1.77, .87, -.05).premultiply(placement));
-    supports.setMatrixAt(index * 2 + 1, partMatrix.makeTranslation(1.77, .87, -.05).premultiply(placement));
-  }
-  backs.name = 'Cloudrest square bench backs';
-  square.add(seats, supports, backs);
 }
 
 export function makeDetailedConiferCrown() {
@@ -755,14 +798,14 @@ export function createCloudrestValleyPlus(houses, church, controlCabPosition, te
   addYardTrees(group, houses, groundHeight);
   addCloudrestPark(group,grass);
   addControlCab(group, controlCabPosition);
-  const wornGrass=addRoadsideDetails(group,houses,road);
+  const wornGrass=addRoadsideDetails(group,houses);
   addControlTowerParking(group, terminal, road);
   addTerminalDoor(group,terminal);
   addTerminalWindows(group,terminal,glass);
   addBuildingWear(group,houses,church,controlCabPosition,hangars,wornGrass);
   addRoofBatches(group,houses,plaster,tile);
   addHouseGarages(group,houses,plaster,tile);
-  addChurchSquare(group, church);
+  addChurchDetails(group, church);
   addApproachConifers(group, groundHeight, random);
   return group;
 }

@@ -123,7 +123,7 @@ function applyLandscapeHaze(material,strength,midgroundHaze,aerialHaze,forest=fa
   material.customProgramCacheKey=()=>`landscape-haze-${strength}-${forest}`;material.needsUpdate=true;
 }
 
-function createCessnaEnvironment(renderer,scene,world,hemi,peaks){
+function createSceneryEnvironment(renderer,scene,world,hemi,peaks){
   const capture=new THREE.Scene();
   capture.fog=scene.fog;
   const sky=world.sky.clone(false);
@@ -140,9 +140,10 @@ function createCessnaEnvironment(renderer,scene,world,hemi,peaks){
   sky.position.copy(position);
   const prefilter=new THREE.PMREMGenerator(renderer),maps=new Map();
 
-  function get(id){
-    if(!maps.has(id)){
-      const skyDominant=AIRFRAME_DAYLIGHT_CONTRAST.has(id);
+  function get(id, reflectGround=false){
+    const skyDominant=!reflectGround&&AIRFRAME_DAYLIGHT_CONTRAST.has(id);
+    const key=skyDominant?id+':sky':id;
+    if(!maps.has(key)){
       skyDominantReflection.value=skyDominant?1:0;
       terrain.visible=water.visible=runway.visible=!skyDominant;
       distantTerrain.visible=peaks.visible&&!skyDominant;
@@ -152,10 +153,10 @@ function createCessnaEnvironment(renderer,scene,world,hemi,peaks){
       direct.intensity=world.sun.intensity;
       direct.position.copy(sky.material.uniforms.sun.value);
       const map=prefilter.fromScene(capture,0,1,38000,{size:128,position});
-      map.texture.name='Cessna scenery reflection: '+id;
-      maps.set(id,map);
+      map.texture.name='Scenery reflection: '+key;
+      maps.set(key,map);
     }
-    return maps.get(id).texture;
+    return maps.get(key).texture;
   }
 
   renderer.domElement.addEventListener('webglcontextrestored',()=>{
@@ -188,13 +189,14 @@ export function createSceneryController(scene,world,renderer,onChange=()=>{},ini
   const tintedCessnaMaterials=new WeakSet();
   const reflectionTint={horizon:new THREE.Color(),
     zenith:new THREE.Color(),sunGlow:new THREE.Color(),sunDirection:new THREE.Vector3(),
-    atmosphere:{value:0},contrast:{value:0},controlReflectionNeutrality:{value:0}};
-  const getCessnaEnvironment=createCessnaEnvironment(renderer,scene,world,hemi,peaks);
+    atmosphere:{value:0},contrast:{value:0},reflectionGain:{value:1},controlReflectionNeutrality:{value:0}};
+  const getSceneryEnvironment=createSceneryEnvironment(renderer,scene,world,hemi,peaks);
   function refreshMaterials(){
     const twilight=['rose-dawn','sunrise','sunset'].includes(current.id);
     const night=current.id==='night';
     reflectionTint.atmosphere.value=twilight?1:0;
     reflectionTint.contrast.value=AIRFRAME_DAYLIGHT_CONTRAST.get(current.id)??0;
+    reflectionTint.reflectionGain.value=AIRFRAME_DAYLIGHT_CONTRAST.has(current.id) ? .74 : 1;
     reflectionTint.controlReflectionNeutrality.value=twilight||night?.85:0;
     if(twilight){
       reflectionTint.horizon.copy(uniforms.skyHorizon.value).convertSRGBToLinear();
@@ -205,8 +207,10 @@ export function createSceneryController(scene,world,renderer,onChange=()=>{},ini
     let cessnaEnvironment;
     scene.traverse(part=>{for(const material of (Array.isArray(part.material)?part.material:[part.material])){
       if(!material)continue;
-      if(material.userData.cessnaEnvironment){
-        cessnaEnvironment??=getCessnaEnvironment(current.id);
+      if(material.userData.controlTowerMirror){
+        material.envMap=getSceneryEnvironment(current.id,true);
+      }else if(material.userData.cessnaEnvironment){
+        cessnaEnvironment??=getSceneryEnvironment(current.id);
         material.envMap=cessnaEnvironment;
       }else if(material.envMap){
         if(!environmentIntensities.has(material))environmentIntensities.set(material,material.envMapIntensity);

@@ -146,11 +146,11 @@ function buildTruck(postal) {
   return truck;
 }
 
-export function makeHomePickup() {
+export function makeHomePickup({bodyColor = 0xc52c23, bedColor = 0x671e1a} = {}) {
   const truck = new THREE.Group();
   truck.name = 'Last Flight Home vintage pickup';
-  const red = material(0xc52c23, 0.32);
-  const bed = material(0x671e1a, 0.65);
+  const bodyPaint = material(bodyColor, 0.32);
+  const bed = material(bedColor, 0.65);
   const chrome = material(0xbec4c3, 0.28);
   const rubber = material(0x222324, 0.9);
   const glass = material(0x28424a, 0.23); glass.side = THREE.DoubleSide;
@@ -163,17 +163,17 @@ export function makeHomePickup() {
     [-2.56,.52],[-2.56,1.13],[-2.35,1.25],[-.86,1.29],[2.48,1.20],[2.48,.51],
     [2.09,.51],[2.02,.73],[1.85,.85],[1.49,.85],[1.31,.72],[1.24,.51],
     [-1.22,.51],[-1.30,.72],[-1.48,.85],[-1.84,.85],[-2.01,.73],[-2.08,.51]
-  ], red);
+  ], bodyPaint);
   cabBody(truck, 1.76, [
     [-.94,1.21],[-.56,1.85],[-.43,1.91],[.31,1.91],[.48,1.82],[.53,1.21]
-  ], red);
+  ], bodyPaint);
 
   const windshield = box(truck, 1.49,.57,.035,glass,0,1.56,-.85);
   windshield.rotation.x = Math.atan2(.38,.64);
   box(truck, 1.44,.40,.035,glass,0,1.57,.593).rotation.x = -.08;
   box(truck, 1.59,.045,1.82,bed,0,1.225,1.51);
-  for(let rib=-3;rib<=3;rib++)box(truck,.055,.018,1.72,red,rib*.21,1.252,1.51);
-  box(truck, 1.76,.09,.53,red,0,1.20,2.73);
+  for(let rib=-3;rib<=3;rib++)box(truck,.055,.018,1.72,bodyPaint,rib*.21,1.252,1.51);
+  box(truck, 1.76,.09,.53,bodyPaint,0,1.20,2.73);
   box(truck, 1.85,.14,.18,chrome,0,.52,2.52);
 
   box(truck,1.95,.14,.19,chrome,0,.54,-2.62);
@@ -187,7 +187,7 @@ export function makeHomePickup() {
     const sideWindow = addMesh(truck,new THREE.ShapeGeometry(windowShape),glass,side*.96,0,0);
     sideWindow.rotation.y = -Math.PI/2;
     sideWindow.castShadow = false;
-    box(truck,.18,.35,1.94,red,x,1.37,1.50);
+    box(truck,.18,.35,1.94,bodyPaint,x,1.37,1.50);
     box(truck,.03,.044,4.78,chrome,side*.965,1.13,-.035);
     box(truck,.04,.042,.16,chrome,x,1.27,.21);
     box(truck,.11,.044,.043,chrome,side*1.02,1.38,-.66);

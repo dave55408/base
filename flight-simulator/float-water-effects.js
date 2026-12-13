@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.js';
-import { FLOAT_HALF_SPAN } from './water-landing.js';
+import { FLOAT_HALF_SPAN, FLOAT_HULL_STATIONS } from './water-landing.js';
 import { southdellLakeCenter, southdellLakeLevel, southdellLakeShore } from './southdell-water.js';
 
 function makeSubsurfaceWater(water) {
@@ -92,12 +92,14 @@ export function createFloatWaterEffects(scene, water) {
       #include <opaque_fragment>`);
   };
 
+  const sprayCapacity = 224;
   const spray = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.12, 0),
-    new THREE.MeshBasicMaterial({ color: 0xdbf5f5, transparent: true, opacity: .83, depthWrite: false }), 96);
-  spray.name = 'Floatplane touchdown spray';
+    new THREE.MeshBasicMaterial({ color: 0xdbf5f5, transparent: true, opacity: .83, depthWrite: false }), sprayCapacity);
+  spray.name = 'Floatplane spray';
   spray.frustumCulled = false;
   spray.renderOrder = 2;
   spray.count = 0;
+  spray.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   scene.add(spray);
 
   const maxRipples = 50, bowRippleCount = 4, segments = 12;
@@ -121,7 +123,7 @@ export function createFloatWaterEffects(scene, water) {
   const droplets = [];
   const ripples = [];
   let impact = null;
-  let nextRipple = 0, bowIntensity = 0;
+  let nextRipple = 0, bowIntensity = 0, sprayCarry = 0;
   let seed = 86261;
   function random() {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -150,15 +152,61 @@ export function createFloatWaterEffects(scene, water) {
     }
   }
 
+  function emitTakeoffSpray(state, dt) {
+    const speed = state.waterSpeed ?? state.groundSpeed;
+    const level = state.waterLevel ?? southdellLakeLevel;
+    const sinPitch = Math.sin(state.pitch), cosPitch = Math.cos(state.pitch);
+    const sources = [];
+    for (const [z, width, top, bottom] of FLOAT_HULL_STATIONS) {
+      const waterline = (level - state.y + z * sinPitch) / cosPitch;
+      if (waterline <= bottom || waterline >= top + .035) continue;
+      // Intersect the waterline with the outboard face of this hull section.
+      const chine = top + (bottom - top) * .75;
+      const edge = [
+        [0, bottom], [.78 * width, chine], [width, chine + .07],
+        [.93 * width, top], [0, top + .035],
+      ];
+      const index = edge.findIndex(([, y]) => y >= waterline);
+      const [lowerX, lowerY] = edge[index - 1];
+      const [upperX, upperY] = edge[index];
+      const offset = THREE.MathUtils.lerp(lowerX, upperX, (waterline - lowerY) / (upperY - lowerY));
+      sources.push({ lateral: FLOAT_HALF_SPAN + offset, aft: z * cosPitch + waterline * sinPitch });
+    }
+    if (!sources.length) return;
+    const sine = forward.x, cosine = -forward.y;
+    sprayCarry += (24 + Math.min(speed, 30) * 2.2) * dt;
+    const pairs = Math.floor(sprayCarry);
+    sprayCarry -= pairs;
+    for (let i = 0; i < pairs && droplets.length + 2 <= sprayCapacity; i++) {
+      const { lateral, aft } = sources[Math.floor(random() * sources.length)];
+      for (const side of [-1, 1]) {
+        const x = side * (lateral + .02);
+        const outward = side * (.45 + 1.85 * random());
+        const back = 1.4 + speed * .16 + 2 * random();
+        droplets.push({
+          x: state.x + cosine * x - sine * aft, level,
+          z: state.z + sine * x + cosine * aft,
+          vx: cosine * outward - sine * back, vz: sine * outward + cosine * back,
+          vy: 1.25 + speed * .085 + 1.15 * random(),
+          size: .34 + .54 * random(), age: 0, delay: random() * dt,
+        });
+      }
+    }
+  }
+
   function advanceSpray(dt) {
-    let visible = 0;
+    let visible = 0, remaining = 0;
     for (const drop of droplets) {
       drop.age += dt;
       const t = drop.age - drop.delay;
-      if (t < 0) continue;
+      if (t < 0) {
+        droplets[remaining++] = drop;
+        continue;
+      }
       const height = drop.vy * t - 5.4 * t * t;
       if (height < 0) continue;
-      pose.position.set(drop.x + drop.vx * t, southdellLakeLevel + .07 + height, drop.z + drop.vz * t);
+      droplets[remaining++] = drop;
+      pose.position.set(drop.x + drop.vx * t, (drop.level ?? southdellLakeLevel) + .07 + height, drop.z + drop.vz * t);
       const size = drop.size * Math.max(.23, 1 - t * .51);
       pose.scale.set(size * .72, size * 1.28, size * .72);
       pose.updateMatrix();
@@ -166,7 +214,7 @@ export function createFloatWaterEffects(scene, water) {
     }
     spray.count = visible;
     if (visible) spray.instanceMatrix.needsUpdate = true;
-    else if (droplets.every(drop => drop.age > drop.delay)) droplets.length = 0;
+    droplets.length = remaining;
   }
 
   function addRipples(state) {
@@ -234,7 +282,7 @@ export function createFloatWaterEffects(scene, water) {
 
   function reset() {
     impact = null;
-    nextRipple = bowIntensity = 0;
+    nextRipple = bowIntensity = sprayCarry = 0;
     droplets.length = ripples.length = 0;
     clarity.value = 0;
     subsurface.visible = false;
@@ -257,8 +305,11 @@ export function createFloatWaterEffects(scene, water) {
         nextRipple = THREE.MathUtils.clamp(1.3 / state.groundSpeed, .12, .4);
       }
     } else nextRipple = 0;
+    const takingOff = afloat && (state.phase === 'water-hump' || state.phase === 'water-step');
+    if (takingOff && dt > 0) emitTakeoffSpray(state, dt);
+    else sprayCarry = 0;
     advanceSpray(dt);
-    const bowTarget = afloat ? THREE.MathUtils.clamp((state.groundSpeed - .35) / 5, 0, .88) : 0;
+    const bowTarget = afloat && !takingOff ? THREE.MathUtils.clamp((state.groundSpeed - .35) / 5, 0, .88) : 0;
     bowIntensity = THREE.MathUtils.damp(bowIntensity, bowTarget, 8, dt);
     advanceWake(dt, state);
   }

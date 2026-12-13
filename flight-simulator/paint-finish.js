@@ -14,7 +14,8 @@ export function addCessnaSceneryLighting(material,tint){
     shader.uniforms.cessnaCoat={value:coat};
     if(polished){
       shader.uniforms.cessnaDaylightContrast=tint.contrast;
-      shader.fragmentShader='uniform float cessnaCoat,cessnaDaylightContrast;\n'+shader.fragmentShader.replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+      shader.uniforms.cessnaReflectionGain=tint.reflectionGain;
+      shader.fragmentShader='uniform float cessnaCoat,cessnaDaylightContrast,cessnaReflectionGain;\n'+shader.fragmentShader.replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
 // The clear finish samples the same sky as the underlying airframe.
 #ifdef USE_ENVMAP
 if(gl_FrontFacing){
@@ -26,7 +27,7 @@ if(gl_FrontFacing){
   // Roll off the strongest sky reflections so the metal finish keeps its detail.
   float reflectedLuma=dot(reflectedLight.indirectSpecular,vec3(.2126,.7152,.0722));
   float glare=smoothstep(.18,.85,reflectedLuma);
-  reflectedLight.indirectSpecular*=1.0-.68*cessnaDaylightContrast*glare;
+  reflectedLight.indirectSpecular*=cessnaReflectionGain*(1.0-.68*cessnaDaylightContrast*glare);
 }
 #endif
 `).replace('#include <opaque_fragment>',`

@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.js';
-import { FLOAT_CLEARANCE, FLOAT_HALF_SPAN, lakeDock, lakeHazards, lakeScout, lakeWind } from './water-landing.js';
+import { FLOAT_CLEARANCE, FLOAT_HALF_SPAN, FLOAT_HULL_STATIONS, lakeDock, lakeHazards, lakeScout, lakeWind } from './water-landing.js';
 import { southdellLakeLevel } from './southdell-water.js';
 
 function part(parent, name, geometry, material, x = 0, y = 0, z = 0) {
@@ -24,15 +24,7 @@ function brace(parent, material, a, b, radius = .034) {
 }
 
 function floatGeometry() {
-  const keel = -2.81;
-  // Long rising bows, a hard chine, a planing step, and tapered sterns.
-  const stations = [
-    [-3.62, .035, -1.91, -2.05], [-3.35, .23, -1.87, -2.20],
-    [-2.78, .35, -1.88, -2.45], [-1.95, .39, -1.89, -2.70],
-    [-.7, .40, -1.89, keel + .04], [.34, .39, -1.90, keel],
-    [.37, .39, -1.90, keel + .20], [1.20, .35, -1.91, -2.61],
-    [2.20, .26, -1.92, -2.46], [2.86, .12, -1.96, -2.23], [2.99, .035, -2.00, -2.12],
-  ];
+  const stations = FLOAT_HULL_STATIONS;
   const positions = [], colors = [], indices = [];
   const shades = [0xe7e6d9, 0xf0efe5, 0xe7e6d9, 0xc5c8c5, 0x535957, 0x343a3a, 0x535957, 0xc5c8c5].map(hex=>new THREE.Color(hex));
   for (const [z, w, top, bottom] of stations) {
