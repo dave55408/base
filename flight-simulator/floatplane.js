@@ -1,5 +1,6 @@
 import * as THREE from './vendor/three.module.js';
-import { FLOAT_CLEARANCE, FLOAT_HALF_SPAN, FLOAT_HULL_STATIONS, lakeDock, lakeHazards, lakeScout, lakeWind } from './water-landing.js';
+import { makeJetFloatCamouflage } from './jet-camouflage.js';
+import { FLOAT_CLEARANCE, FLOAT_HALF_SPAN, FLOAT_HULL_STATIONS, FLOAT_KEEL_DEPTH, FLOAT_WHEEL_EXTENSION, FLOAT_WHEELS, FLOAT_PROFILES, lakeDock, lakeHazards, lakeScout, lakeWind } from './water-landing.js';
 import { southdellLakeLevel } from './southdell-water.js';
 
 function part(parent, name, geometry, material, x = 0, y = 0, z = 0) {
@@ -25,41 +26,48 @@ function brace(parent, material, a, b, radius = .034) {
 
 function floatGeometry() {
   const stations = FLOAT_HULL_STATIONS;
-  const positions = [], colors = [], indices = [];
-  const shades = [0xe7e6d9, 0xf0efe5, 0xe7e6d9, 0xc5c8c5, 0x535957, 0x343a3a, 0x535957, 0xc5c8c5].map(hex=>new THREE.Color(hex));
+  const positions = [], uvs = [], indices = [];
+  const ringSize = 9;
   for (const [z, w, top, bottom] of stations) {
     const chine = top + (bottom - top) * .75;
     const crossSection = [
       [-.93 * w, top], [0, top + .035], [.93 * w, top], [w, chine + .07],
       [.78 * w, chine], [0, bottom], [-.78 * w, chine], [-w, chine + .07],
     ];
-    for (let i = 0; i < crossSection.length; i++) {
-      const [x, y] = crossSection[i];
+    for (let i = 0; i < ringSize; i++) {
+      const [x, y] = crossSection[i % crossSection.length];
       positions.push(x, y, z);
-      colors.push(shades[i].r, shades[i].g, shades[i].b);
+      uvs.push(z / 8, i / 16);
     }
   }
-  const count = shades.length;
   for (let station = 0; station < stations.length - 1; station++) {
-    for (let i = 0; i < count; i++) {
-      const a = station * count + i, b = station * count + (i + 1) % count;
-      indices.push(a, a + count, b, b, a + count, b + count);
+    for (let i = 0; i < ringSize - 1; i++) {
+      const a = station * ringSize + i, b = a + 1;
+      indices.push(a, a + ringSize, b, b, a + ringSize, b + ringSize);
     }
   }
-  const tail = (stations.length - 1) * count;
-  for (let i = 1; i < count - 1; i++) indices.push(0, i, i + 1, tail, tail + i + 1, tail + i);
+  const tail = (stations.length - 1) * ringSize;
+  for (let i = 1; i < ringSize - 2; i++) indices.push(0, i, i + 1, tail, tail + i + 1, tail + i);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
+  const normals = geometry.attributes.normal;
+  const seam = new THREE.Vector3(), otherSide = new THREE.Vector3();
+  for (let start = 0; start <= tail; start += ringSize) {
+    const end = start + ringSize - 1;
+    seam.fromBufferAttribute(normals,start).add(otherSide.fromBufferAttribute(normals,end)).normalize();
+    normals.setXYZ(start,seam.x,seam.y,seam.z);
+    normals.setXYZ(end,seam.x,seam.y,seam.z);
+  }
   return geometry;
 }
 
-function shadeSubmergedParts(material, lakeColor) {
+function shadeSubmergedParts(material, lakeColor, waterLevel) {
   material.onBeforeCompile = shader => {
     shader.uniforms.floatLakeColor = { value: lakeColor };
-    shader.uniforms.floatLakeLevel = { value: southdellLakeLevel };
+    shader.uniforms.floatLakeLevel = waterLevel;
     shader.vertexShader = 'varying float floatPartHeight;\n' + shader.vertexShader;
     shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\nfloatPartHeight=(modelMatrix*vec4(transformed,1.0)).y;');
@@ -72,41 +80,131 @@ function shadeSubmergedParts(material, lakeColor) {
   };
 }
 
+function paintPontoon(material, {stripe,pinstripe}, camouflage) {
+  if (!stripe && !camouflage) return;
+  const compile = material.onBeforeCompile;
+  material.customProgramCacheKey = () => camouflage ? 'float-water-and-sky-camouflage' : 'float-water-and-painted-trim';
+  material.onBeforeCompile = function(shader,renderer) {
+    compile.call(this,shader,renderer);
+    shader.vertexShader = 'varying vec3 floatSkinPoint;\n' + shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nfloatSkinPoint=position;');
+    shader.fragmentShader = 'varying vec3 floatSkinPoint;\n' + shader.fragmentShader;
+    if (camouflage) {
+      shader.uniforms.floatCamouflage = { value: camouflage };
+      shader.fragmentShader = 'uniform sampler2D floatCamouflage;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
+        #include <color_fragment>
+        vec2 floatCamoUv=vec2((floatSkinPoint.z+3.62)/6.61,1.0-(floatSkinPoint.y+2.82)/.99);
+        diffuseColor.rgb=texture2D(floatCamouflage,floatCamoUv).rgb;
+      `);
+      return;
+    }
+    shader.uniforms.floatStripeColor = { value: new THREE.Color(stripe.userData.paintColor ?? stripe.color) };
+    shader.uniforms.floatPinstripeColor = { value: pinstripe?.color ?? stripe.color };
+    shader.uniforms.floatStripeFinish = { value: new THREE.Vector2(stripe.roughness, stripe.metalness) };
+    shader.uniforms.floatStripeOpacity = { value: stripe.userData.paintOpacity ?? 1 };
+    shader.uniforms.floatHasPinstripe = { value: pinstripe ? 1 : 0 };
+    shader.fragmentShader = 'uniform vec3 floatStripeColor,floatPinstripeColor; uniform vec2 floatStripeFinish; uniform float floatStripeOpacity,floatHasPinstripe;\n' +
+      shader.fragmentShader.replace('#include <color_fragment>', `
+        #include <color_fragment>
+        float height=floatSkinPoint.y;
+        float edge=max(fwidth(height)*.5,.001);
+        float stripe=smoothstep(-2.13-edge,-2.13+edge,height)*(1.0-smoothstep(-2.03-edge,-2.03+edge,height));
+        float pin=floatHasPinstripe*smoothstep(-2.019-edge,-2.019+edge,height)*(1.0-smoothstep(-1.995-edge,-1.995+edge,height));
+        diffuseColor.rgb=mix(mix(diffuseColor.rgb,floatStripeColor,stripe*floatStripeOpacity),floatPinstripeColor,pin);
+        float trimCoverage=max(stripe,pin);
+      `).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,floatStripeFinish.x,trimCoverage);')
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor=mix(metalnessFactor,floatStripeFinish.y,trimCoverage);');
+  };
+}
+
+function paintedHubcapGeometry(radius,width) {
+  const rim=radius*.64, shoulder=width/2+.004, face=shoulder+radius*.10;
+  const geometry=new THREE.LatheGeometry([
+    [0,-face],[rim*.78,-face],[rim*.95,-face+radius*.035],[rim,-shoulder],
+    [rim,shoulder],[rim*.95,face-radius*.035],[rim*.78,face],[0,face],
+  ].map(([r,y])=>new THREE.Vector2(r,y)),20);
+  // Use the aircraft paint's physical texture scale across the face of the cap.
+  const {position,uv}=geometry.attributes;
+  for(let i=0;i<position.count;i++)uv.setXY(i,.05+position.getX(i)/8,.08+position.getZ(i)/5);
+  return geometry;
+}
+
+function addFloatWheel(group, hardware, rubber, hubcap, side, {name,radius,width,outboard,hingeY,hingeZ,axleOffsetZ,fold}) {
+  const pivot = new THREE.Group();
+  pivot.name = 'Pontoon '+name+' wheel hinge';
+  pivot.position.set(side*(FLOAT_HALF_SPAN+outboard),hingeY,hingeZ);
+  group.add(pivot);
+  const axle = [0, -FLOAT_KEEL_DEPTH - FLOAT_WHEEL_EXTENSION + radius - hingeY, axleOffsetZ];
+  brace(pivot, hardware, [0,0,0], axle, radius*.22);
+  const wheel = new THREE.Group();
+  wheel.name = 'Pontoon '+name+' wheel';
+  wheel.position.set(...axle);
+  pivot.add(wheel);
+  const tire = part(wheel, 'Pontoon tire', new THREE.CylinderGeometry(radius,radius,width,16), rubber);
+  const hubGeometry=hubcap===hardware?new THREE.CylinderGeometry(radius*.55,radius*.55,width+.012,12):paintedHubcapGeometry(radius,width);
+  const hub = part(wheel, 'Pontoon wheel hub', hubGeometry, hubcap);
+  tire.rotation.z = hub.rotation.z = Math.PI/2;
+  return {pivot,wheel,radius,fold};
+}
+
+export function updateFloatWheels(aircraft, position, speed=0, dt=0) {
+  const tuck = THREE.MathUtils.smoothstep(position,0,1);
+  for (const {pivot,wheel,radius,fold} of aircraft.floatGear.wheels) {
+    pivot.rotation.x = fold*tuck;
+    pivot.visible = position < .98;
+    if (pivot.visible) wheel.rotation.x = (wheel.rotation.x-speed*dt/radius) % (2*Math.PI);
+  }
+}
+
 export function setFloatGear(aircraft, enabled, lakeColor = new THREE.Color(0x3bafb2)) {
-  if (!aircraft.wheelGear) return;
+  const jet=aircraft.group.userData.livery==='jet';
+  const wheels=jet?aircraft.gearLegs.map(leg=>leg.pivot):aircraft.wheelGear;
   if (enabled && !aircraft.floatGear) {
     const group = new THREE.Group();
     group.name = 'Twin floatplane pontoons';
-    const hull = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: .18, roughness: .46, side: THREE.DoubleSide });
-    const alloy = new THREE.MeshStandardMaterial({ color: 0xa1a7a5, metalness: .38, roughness: .38 });
-    const stripe = new THREE.MeshStandardMaterial({ color: 0x466d71, roughness: .56 });
-    for (const surface of [hull, alloy, stripe]) shadeSubmergedParts(surface, lakeColor);
+    const profile=jet?FLOAT_PROFILES.jet:FLOAT_PROFILES.cessna;
+    group.scale.set(profile.halfSpan/FLOAT_HALF_SPAN,profile.heightScale,profile.lengthScale);
+    group.position.z=profile.offsetZ;
+    const finish = aircraft.floatFinish;
+    const hull = finish.skin.clone(), hardware = finish.hardware.clone();
+    const detailPaint = finish.redTrim?.clone() ?? hardware;
+    const rubber = new THREE.MeshStandardMaterial({color:0x202425,roughness:.86});
+    const noseHubcap = aircraft.group.userData.livery === 'silver-red' ? rubber : detailPaint;
+    hull.side = THREE.DoubleSide;
+    const waterLevel = { value: southdellLakeLevel };
+    for (const surface of new Set([hull, hardware, rubber, detailPaint])) shadeSubmergedParts(surface, lakeColor, waterLevel);
+    paintPontoon(hull, finish, jet ? makeJetFloatCamouflage() : null);
     const geometry = floatGeometry();
-    const rudders = [];
+    const rudders = [], floatWheels = [];
     for (const side of [-1, 1]) {
       const x = side * FLOAT_HALF_SPAN;
+      const mountX = side * (jet ? .32 : .43);
+      const mountY = jet ? -.63 : -.54;
       part(group, side < 0 ? 'Port pontoon' : 'Starboard pontoon', geometry, hull, x);
-      box(group, 'Pontoon side stripe', stripe, [.023, .048, 2.27], x + side * .378, -2.09, -.73);
-      for (const z of [-1.34, .84]) {
-        brace(group, alloy, [side * .43, -.54, z + .19], [x, -1.88, z], .046);
-        box(group, 'Float mounting plate', alloy, [.27, .034, .22], x, -1.86, z);
+      for (const wheel of FLOAT_WHEELS) {
+        const hubcap = wheel.name === 'nose' ? noseHubcap : detailPaint;
+        floatWheels.push(addFloatWheel(group, hardware, rubber, hubcap, side, wheel));
       }
-      brace(group, alloy, [side * .44, -.53, -.86], [x, -1.88, .84]);
-      brace(group, alloy, [side * .44, -.55, .65], [x, -1.88, -1.34], .023);
+      for (const z of [-1.34, .84]) {
+        brace(group, hardware, [mountX, mountY, z + .19], [x, -1.88, z], .046);
+        box(group, 'Float mounting plate', hardware, [.27, .034, .22], x, -1.86, z);
+      }
+      brace(group, hardware, [mountX, mountY + .01, -.86], [x, -1.88, .84]);
+      brace(group, hardware, [mountX, mountY - .01, .65], [x, -1.88, -1.34], .023);
       const rudder = new THREE.Group();
       rudder.position.set(x, -FLOAT_CLEARANCE - .03, 2.94);
       const blade = new THREE.Group();
       rudder.add(blade);
-      box(blade, 'Water rudder', alloy, [.055, .68, .41], 0, -.31, .12);
+      box(blade, 'Water rudder', detailPaint, [.055, .68, .41], 0, -.31, .12);
       rudder.userData.blade = blade;
       group.add(rudder);
       rudders.push(rudder);
     }
-    for (const z of [-1.34, .84]) brace(group, alloy, [-FLOAT_HALF_SPAN, -1.82, z], [FLOAT_HALF_SPAN, -1.82, z], .053);
+    for (const z of [-1.34, .84]) brace(group, hardware, [-FLOAT_HALF_SPAN, -1.82, z], [FLOAT_HALF_SPAN, -1.82, z], .053);
     aircraft.group.add(group);
-    aircraft.floatGear = { group, rudders };
+    aircraft.floatGear = { group, rudders, waterLevel, wheels:floatWheels };
   }
-  for (const part of aircraft.wheelGear) part.visible = !enabled;
+  for (const part of wheels) part.visible = !enabled&&(!jet||aircraft.gearPosition<1);
   if (aircraft.floatGear) aircraft.floatGear.group.visible = enabled;
 }
 

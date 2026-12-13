@@ -10,6 +10,11 @@ export const FLOAT_HULL_STATIONS = [
   [.37, .39, -1.90, -FLOAT_KEEL_DEPTH + .20], [1.20, .35, -1.91, -2.61],
   [2.20, .26, -1.92, -2.46], [2.86, .12, -1.96, -2.23], [2.99, .035, -2.00, -2.12],
 ];
+export const FLOAT_WHEEL_EXTENSION = .36;
+export const FLOAT_WHEELS = [
+  {name:'nose', radius:.13, width:.09, outboard:0, hingeY:-2.04, hingeZ:-3.13, axleOffsetZ:-.17, fold:-1.58},
+  {name:'main', radius:.23, width:.15, outboard:.21, hingeY:-2.46, hingeZ:.19, axleOffsetZ:.04, fold:1.52},
+];
 export const FLOAT_CLEARANCE = 2.16;
 // Resting draft is 0.40 m at the forward keel station (z = -1.95 m)
 // and 0.40 m at the aft keel station (z = 1.20 m).
@@ -50,6 +55,10 @@ export function floatRestBlend(speed) {
   return 1 - taxi * taxi * (3 - 2 * taxi);
 }
 
+export const FLOAT_PROFILES = Object.freeze({
+  cessna:Object.freeze({halfSpan:FLOAT_HALF_SPAN,clearance:FLOAT_CLEARANCE,restOffset:FLOAT_REST_CLEARANCE-FLOAT_CLEARANCE,restPitch:FLOAT_REST_PITCH,heightScale:1,lengthScale:1,offsetZ:0,dragCoefficient:.023,wheelDragCoefficient:.012}),
+  jet:Object.freeze({halfSpan:2.42,clearance:3.03,restOffset:0,heightScale:1.34,lengthScale:1.60,offsetZ:.20,dragCoefficient:.035,wheelDragCoefficient:.017}),
+});
 export const lakeWindHeading = Math.PI / 4;
 const lakeWindSpeed = 3.087;
 export const lakeWindHud = 'WIND NE / 6 KT';

@@ -9,6 +9,7 @@ export const cloudrestStreets = {
 export const cloudrestAirportAccess = {
   crossStreetZ: AIRPORT.z + cloudrestStreets.eastWest[2],
   parkingOffsetX: 14,
+  eastStopOffsetX: 15.5,
 };
 const drivewayStreets = [-310, -90, 130, 350, 570];
 const extraFrontYardDepth = 4;
@@ -738,7 +739,7 @@ function addAirportIntersectionFixtures(group) {
   map.colorSpace = THREE.SRGBColorSpace;
   const signPaint = new THREE.MeshStandardMaterial({ map, alphaTest: .5, roughness: .68 });
   const signFace = new THREE.PlaneGeometry(1.06, 1.06);
-  for (const [x, z, yaw] of [[15.5, -8.5, Math.PI / 2], [-13.5, 8.5, -Math.PI / 2]]) {
+  for (const [x, z, yaw] of [[cloudrestAirportAccess.eastStopOffsetX, -8.5, Math.PI / 2], [-13.5, 8.5, -Math.PI / 2]]) {
     const sign = new THREE.Group();
     sign.name = 'Cloudrest airport intersection stop sign';
     sign.position.set(intersectionX + x, AIRPORT.elevation, intersectionZ + z);
@@ -1261,12 +1262,23 @@ function addApproachConifers(group, groundHeight, random) {
   group.add(trunks, crowns);
 }
 
-export function createCloudrestValleyPlus(houses, church, controlCabPosition, terminal, groundHeight, random, grass, glass, road, hangars,
-  towerBase, terminalRoof) {
-  const group = new THREE.Group();
-  group.name = 'Cloudrest Valley Plus';
+export function makeCloudrestHouseMaterials() {
   const plaster = new THREE.MeshStandardMaterial({ map: grainTexture(246, 3.5, .64), roughness: .94 });
   const tile = new THREE.MeshStandardMaterial({ map: masonryTexture(12, 9), roughness: .88, side: THREE.DoubleSide });
+  return {plaster, tile};
+}
+
+export function createCloudrestHouseRoofs(houses, {plaster, tile}) {
+  const roofs = new THREE.Group();
+  roofs.name = 'Cloudrest house roofs';
+  addRoofBatches(roofs, houses, plaster, tile);
+  return roofs;
+}
+
+export function createCloudrestValleyPlus(houses, church, controlCabPosition, terminal, groundHeight, random, grass, glass, road, hangars,
+  towerBase, terminalRoof, {plaster, tile}) {
+  const group = new THREE.Group();
+  group.name = 'Cloudrest Valley Plus';
   addHouseLots(group, houses, plaster, grass, glass);
   addYardTrees(group, houses, groundHeight);
   addCloudrestPark(group,grass);
@@ -1277,7 +1289,6 @@ export function createCloudrestValleyPlus(houses, church, controlCabPosition, te
   addTerminalDoor(group,terminal);
   addTerminalWindows(group,terminal,glass);
   addBuildingWear(group,houses,church,controlCabPosition,hangars,wornGrass);
-  addRoofBatches(group,houses,plaster,tile);
   addHouseGarages(group,houses,plaster,tile);
   addChurchDetails(group, church);
   addChurchSwingSet(group, church, groundHeight);

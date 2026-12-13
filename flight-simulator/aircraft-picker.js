@@ -1,4 +1,4 @@
-export function createAircraftPicker(onSelect){
+export function createAircraftPicker(onSelect,onToggleFloats){
   const nav=document.getElementById('aircraft-picker');
   for(const [id,label,color] of [['silver-red','Red Cessna','#bd1825'],['classic','Green Cessna','#235d59'],['jet','Jet','#91a3b0']]){
     const button=document.createElement('button');button.type='button';button.dataset.aircraft=id;button.title=id==='jet'?'Northrop F-5E Tiger II':'Cessna 150';button.setAttribute('aria-pressed',String(id==='silver-red'));
@@ -12,7 +12,17 @@ export function createAircraftPicker(onSelect){
     shape('M30 8H34V36H30ZM4 18H9V24H4ZM55 18H60V24H55ZM21 41 31 39 33 39 43 41 43 43 33 41 31 41 21 43Z',color);
     }
     button.append(icon,document.createTextNode(label));
-    button.addEventListener('click',()=>{onSelect(id);for(const b of nav.children)b.setAttribute('aria-pressed',String(b===button));if(!nav.closest('dialog'))button.blur();});
+    button.addEventListener('click',()=>{onSelect(id);for(const b of nav.querySelectorAll('[data-aircraft]'))b.setAttribute('aria-pressed',String(b===button));if(!nav.closest('dialog'))button.blur();});
     button.addEventListener('keydown',event=>{if(event.key===' '||event.key==='Enter')event.stopPropagation();});nav.append(button);
   }
+  const floats=document.createElement('button');
+  floats.type='button';floats.id='aircraft-floats';floats.textContent='Floats';
+  floats.title='Toggle pontoons on the selected aircraft';
+  floats.setAttribute('aria-pressed','false');
+  floats.addEventListener('click',()=>{
+    onToggleFloats(floats.getAttribute('aria-pressed')!=='true');
+    if(!nav.closest('dialog'))floats.blur();
+  });
+  floats.addEventListener('keydown',event=>{if(event.key===' '||event.key==='Enter')event.stopPropagation();});
+  nav.append(floats);
 }

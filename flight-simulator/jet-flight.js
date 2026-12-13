@@ -20,7 +20,7 @@ export function jetThrust(throttle,mach,sigma){
   return available*Math.pow(sigma,.68)*(1+.24*Math.min(mach,1.5))/(1+.50*Math.max(0,mach-1.1));
 }
 
-export function evaluateJet({u,v,w,p,q,r,elevator,aileron,rudder,flaps,throttle,altitude,height,mass,gear,time=0}){
+export function evaluateJet({u,v,w,p,q,r,elevator,aileron,rudder,flaps,throttle,altitude,height,mass,gear,time=0,parasiteDrag=0}){
   const {rho,sigma}=atmosphere(altitude);
   const speed=Math.hypot(u,v,w),alpha=speed>.001?Math.atan2(w,u):0;
   const beta=speed>.001?Math.asin(clamp(v/speed,-1,1)):0;
@@ -31,7 +31,7 @@ export function evaluateJet({u,v,w,p,q,r,elevator,aileron,rudder,flaps,throttle,
   const aspectRatio=JET.span**2/JET.area,phi=groundEffect(height,JET.span);
   const induced=curve.cl**2/(Math.PI*aspectRatio*.78)*phi;
   const waveDrag=.022*Math.exp(-(((mach-1.08)/.20)**2))+.016*clamp((mach-.86)/.72,0,1);
-  const cd=.018+induced+.09*flap**1.5+.027*gearDown+waveDrag+.45*beta**2
+  const cd=.018+parasiteDrag+induced+.09*flap**1.5+.027*gearDown+waveDrag+.45*beta**2
     +separation*(.19+1.4*Math.sin(alpha)**2)+Math.max(0,-Math.cos(alpha))**2;
   const scale=qbar*JET.area,lift=scale*curve.cl,drag=scale*cd;
   const velocity=Math.max(10,speed),phat=p*JET.span/(2*velocity);

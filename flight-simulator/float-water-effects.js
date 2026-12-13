@@ -1,6 +1,7 @@
 import * as THREE from './vendor/three.module.js';
-import { FLOAT_HALF_SPAN, FLOAT_HULL_STATIONS } from './water-landing.js';
+import { FLOAT_HALF_SPAN, FLOAT_HULL_STATIONS, FLOAT_PROFILES } from './water-landing.js';
 import { southdellLakeCenter, southdellLakeLevel, southdellLakeShore } from './southdell-water.js';
+import { lakeWavePhases, lakeWindDirection } from './lake-surface-ripples.js';
 
 function makeSubsurfaceWater(water) {
   const depth = southdellLakeLevel - 1.12;
@@ -26,38 +27,46 @@ function makeSubsurfaceWater(water) {
   return subsurface;
 }
 
-export function createFloatWaterEffects(scene, water) {
+export function createFloatWaterEffects(scene, water, lakeWaveTime) {
   const subsurface = makeSubsurfaceWater(water);
   scene.add(subsurface);
   const center = new THREE.Vector2(), forward = new THREE.Vector2(0, -1);
   const clarity = { value: 0 };
   const reflections = { value: 0 };
+  let profile=FLOAT_PROFILES.cessna;
+  const floatDimensions={value:new THREE.Vector3(profile.halfSpan,profile.lengthScale,1)};
   const reflectedHorizon = new THREE.Color(), reflectedZenith = new THREE.Color();
   water.material.onBeforeCompile = shader => {
     shader.uniforms.floatWaterCenter = { value: center };
     shader.uniforms.floatWaterForward = { value: forward };
-    shader.uniforms.floatWaterHalfSpan = { value: FLOAT_HALF_SPAN };
+    shader.uniforms.floatWaterDimensions = floatDimensions;
     shader.uniforms.floatWaterClarity = clarity;
     shader.uniforms.floatWaterLevel = { value: southdellLakeLevel };
     shader.uniforms.valleyLakeReflection = reflections;
     shader.uniforms.valleyLakeHorizon = { value: reflectedHorizon };
     shader.uniforms.valleyLakeZenith = { value: reflectedZenith };
-    shader.vertexShader = 'attribute float valleyLakeVertex;\nvarying float valleyLakeMask;\nvarying vec2 floatWaterPosition;\n' + shader.vertexShader;
+    shader.uniforms.lakeWaveTime = lakeWaveTime;
+    shader.uniforms.lakeWindDirection = { value: lakeWindDirection };
+    shader.vertexShader = 'attribute float valleyLakeVertex;\nvarying float valleyLakeMask;\nvarying vec3 floatWaterWorld;\n' + shader.vertexShader;
     shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\nfloatWaterPosition=(modelMatrix*vec4(transformed,1.0)).xz;\nvalleyLakeMask=valleyLakeVertex;');
+      '#include <begin_vertex>\nfloatWaterWorld=(modelMatrix*vec4(transformed,1.0)).xyz;\nvalleyLakeMask=valleyLakeVertex;');
     shader.fragmentShader = `
-      varying vec2 floatWaterPosition;
+      varying vec3 floatWaterWorld;
       uniform vec2 floatWaterCenter, floatWaterForward;
       varying float valleyLakeMask;
       uniform vec3 valleyLakeHorizon, valleyLakeZenith;
       uniform float valleyLakeReflection;
-      uniform float floatWaterHalfSpan, floatWaterClarity, floatWaterLevel;
+      uniform float lakeWaveTime;
+      uniform vec2 lakeWindDirection;
+      uniform vec3 floatWaterDimensions;
+      uniform float floatWaterClarity, floatWaterLevel;
       float floatFootprint(vec2 offset) {
-        float besideFloat=abs(abs(offset.x)-floatWaterHalfSpan);
-        return (1.0-smoothstep(0.35,0.73,besideFloat))*(1.0-smoothstep(3.22,4.03,abs(offset.y)));
+        float besideFloat=abs(abs(offset.x)-floatWaterDimensions.x)/floatWaterDimensions.z;
+        return (1.0-smoothstep(0.35,0.73,besideFloat))*(1.0-smoothstep(3.22,4.03,abs(offset.y)/floatWaterDimensions.y));
       }
-    ` + shader.fragmentShader;
+    ` + lakeWavePhases + shader.fragmentShader;
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      vec2 floatWaterPosition=floatWaterWorld.xz;
       vec2 offset=floatWaterPosition-floatWaterCenter;
       vec2 right=vec2(-floatWaterForward.y,floatWaterForward.x);
       vec2 surface=vec2(dot(offset,right),dot(offset,floatWaterForward));
@@ -65,20 +74,28 @@ export function createFloatWaterEffects(scene, water) {
       vec2 raySlope=(floatWaterPosition-cameraPosition.xz)/max(0.3,cameraPosition.y-floatWaterLevel);
       raySlope/=max(1.0,length(raySlope)/8.0);
       vec2 slope=vec2(dot(raySlope,right),dot(raySlope,floatWaterForward));
-      float oppositeX=(surface.x+floatWaterHalfSpan);
-      float sameX=(surface.x-floatWaterHalfSpan);
+      float oppositeX=(surface.x+floatWaterDimensions.x);
+      float sameX=(surface.x-floatWaterDimensions.x);
       float invSlope=1.0/(slope.x*slope.x+0.00001);
       float portDepth=clamp(-oppositeX*slope.x*invSlope,0.0,0.82);
       float starboardDepth=clamp(-sameX*slope.x*invSlope,0.0,0.82);
       float localClarity=max(floatFootprint(surface),floatFootprint(surface+slope*0.82));
       localClarity=max(localClarity,floatFootprint(surface+slope*portDepth));
       localClarity=max(localClarity,floatFootprint(surface+slope*starboardDepth));
-      if(valleyLakeReflection>0.0 && valleyLakeMask>0.5) {
-        outgoingLight-=reflectedLight.directSpecular*valleyLakeReflection*0.72;
-        vec3 toEye=normalize(cameraPosition-vec3(floatWaterPosition.x,floatWaterLevel,floatWaterPosition.y));
-        float elevation=max(0.0,toEye.y);
-        vec3 reflectionRay=vec3(-toEye.x,elevation,-toEye.z);
-        float fresnel=0.018+0.982*pow(1.0-elevation,4.2);
+      float reflectionWeight=valleyLakeReflection*valleyLakeMask;
+      if(reflectionWeight>0.001) {
+        outgoingLight-=reflectedLight.directSpecular*reflectionWeight*0.72;
+        vec3 toEye=normalize(cameraPosition-floatWaterWorld);
+        vec2 phase=lakeWindPhases(lakeWindCoordinates(floatWaterPosition));
+        vec2 resolved=1.0-smoothstep(vec2(0.15),vec2(0.52),fwidth(phase));
+        vec2 slope=cos(phase*6.2831853)*resolved*vec2(0.026,0.013);
+        vec2 crosswind=vec2(lakeWindDirection.y,-lakeWindDirection.x);
+        vec2 tilt=lakeWindDirection*(slope.x+slope.y)+crosswind*slope.y*0.25;
+        vec3 rippleNormal=normalize(vec3(tilt.x,1.0,tilt.y));
+        vec3 reflectionRay=reflect(-toEye,rippleNormal);
+        float elevation=max(0.0,reflectionRay.y);
+        float facing=clamp(dot(toEye,rippleNormal),0.0,1.0);
+        float fresnel=0.018+0.982*pow(1.0-facing,4.2);
         vec3 skyColor=mix(valleyLakeHorizon,valleyLakeZenith,pow(elevation,0.70));
         vec2 cloudSample=floatWaterPosition*0.0032+reflectionRay.xz*(3.4/max(0.10,elevation));
         float billows=sin(cloudSample.x*0.73+0.8)*cos(cloudSample.y*0.66)
@@ -86,7 +103,7 @@ export function createFloatWaterEffects(scene, water) {
         float cloud=smoothstep(0.2,1.1,billows);
         skyColor=mix(skyColor,valleyLakeHorizon,cloud*0.28);
         outgoingLight=mix(outgoingLight,skyColor*0.67,
-          valleyLakeReflection*fresnel*(1.0-0.66*floatWaterClarity*localClarity));
+          reflectionWeight*fresnel*(1.0-0.66*floatWaterClarity*localClarity));
       }
       diffuseColor.a*=1.0-floatWaterClarity*localClarity;
       #include <opaque_fragment>`);
@@ -137,12 +154,12 @@ export function createFloatWaterEffects(scene, water) {
     const intensity = THREE.MathUtils.clamp(.72 + contact.sink * .24 + contact.speed * .011, .85, 1.8);
     for (const side of [-1, 1]) {
       for (let i = 0; i < 48; i++) {
-        const lateral = side * FLOAT_HALF_SPAN + (random() - .5) * .72;
-        const aft = (random() - .65) * 4;
+        const lateral = side * profile.halfSpan + (random() - .5) * .72;
+        const aft = (random() - .65) * 4 * profile.lengthScale + profile.offsetZ;
         const outward = side * (.65 + 2.55 * random()) * intensity;
         const back = (1.5 + 4.5 * random()) * intensity;
         droplets.push({
-          x: contact.x + cosine * lateral - sine * aft,
+          x: contact.x + cosine * lateral - sine * aft, level: contact.level,
           z: contact.z + sine * lateral + cosine * aft,
           vx: cosine * outward - sine * back, vz: sine * outward + cosine * back,
           vy: (1.2 + 3.7 * random()) * intensity,
@@ -206,7 +223,7 @@ export function createFloatWaterEffects(scene, water) {
       const height = drop.vy * t - 5.4 * t * t;
       if (height < 0) continue;
       droplets[remaining++] = drop;
-      pose.position.set(drop.x + drop.vx * t, (drop.level ?? southdellLakeLevel) + .07 + height, drop.z + drop.vz * t);
+      pose.position.set(drop.x + drop.vx * t, drop.level + .07 + height, drop.z + drop.vz * t);
       const size = drop.size * Math.max(.23, 1 - t * .51);
       pose.scale.set(size * .72, size * 1.28, size * .72);
       pose.updateMatrix();
@@ -220,17 +237,17 @@ export function createFloatWaterEffects(scene, water) {
   function addRipples(state) {
     const sine = Math.sin(state.heading), cosine = Math.cos(state.heading);
     for (const side of [-1, 1]) {
-      const lateral = side * FLOAT_HALF_SPAN;
-      const stern = 3.18;
+      const lateral = side * profile.halfSpan;
+      const stern = 3.18*profile.lengthScale+profile.offsetZ;
       if (ripples.length >= maxRipples) ripples.shift();
       ripples.push({
         x: state.x + cosine * lateral - sine * stern, z: state.z + sine * lateral + cosine * stern,
-        sine, cosine, age: 0, distance: state.distance, strength: Math.min(1, .26 + state.groundSpeed / 12)
+        sine, cosine, level: state.waterLevel, age: 0, distance: state.distance, strength: Math.min(1, .26 + state.waterSpeed / 12)
       });
     }
   }
 
-  function writeRipple(vertex, x, z, sine, cosine, spread, reach, opacity) {
+  function writeRipple(vertex, x, z, level, sine, cosine, spread, reach, opacity) {
     for (let i = 0; i < segments; i++) {
       for (let end = 0; end <= 1; end++) {
         const t = (i + end) / segments;
@@ -238,7 +255,7 @@ export function createFloatWaterEffects(scene, water) {
         const lateral = Math.sin(angle) * spread;
         const aft = Math.cos(angle) * reach;
         wakePositions.setXYZ(vertex, x + cosine * lateral - sine * aft,
-          southdellLakeLevel + .105, z + sine * lateral + cosine * aft);
+          level + .105, z + sine * lateral + cosine * aft);
         wakeColors.setXYZW(vertex++, .68, .88, .94, opacity * Math.sin(t * Math.PI) ** .6);
       }
     }
@@ -247,9 +264,9 @@ export function createFloatWaterEffects(scene, water) {
 
   function addBowRipples(vertex, state) {
     const sine = forward.x, cosine = -forward.y;
-    const bow = 3.05;
+    const bow = 3.05*profile.lengthScale-profile.offsetZ;
     for (const side of [-1, 1]) {
-      const float = side * FLOAT_HALF_SPAN;
+      const float = side * profile.halfSpan;
       const x = state.x + cosine * float + sine * bow;
       const z = state.z + sine * float - cosine * bow;
       for (let i = 0; i < bowRippleCount / 2; i++) {
@@ -257,7 +274,7 @@ export function createFloatWaterEffects(scene, water) {
         const spread = .24 + phase * .57;
         const reach = -.16 - phase * .64;
         const opacity = bowIntensity * (.55 + .45 * Math.sin(Math.PI * phase)) * (1 - .74 * phase);
-        vertex = writeRipple(vertex, x, z, sine, cosine, spread, reach, opacity);
+        vertex = writeRipple(vertex, x, z, state.waterLevel, sine, cosine, spread, reach, opacity);
       }
     }
     return vertex;
@@ -272,7 +289,7 @@ export function createFloatWaterEffects(scene, water) {
       const distanceBehind = Math.max(0, state.distance - ripple.distance);
       const spread = .11 + 2.9 * (1 - Math.exp(-distanceBehind / 18));
       const trail = .10 + ripple.age * .9;
-      vertex = writeRipple(vertex, ripple.x, ripple.z, ripple.sine, ripple.cosine, spread, trail, fade);
+      vertex = writeRipple(vertex, ripple.x, ripple.z, ripple.level, ripple.sine, ripple.cosine, spread, trail, fade);
     }
     while (ripples.length && ripples[0].age >= 3.2) ripples.shift();
     if (bowIntensity > .015) vertex = addBowRipples(vertex, state);
@@ -280,8 +297,8 @@ export function createFloatWaterEffects(scene, water) {
     if (vertex) wakePositions.needsUpdate = wakeColors.needsUpdate = true;
   }
 
-  function reset() {
-    impact = null;
+  function reset(previousImpact = null) {
+    impact = previousImpact;
     nextRipple = bowIntensity = sprayCarry = 0;
     droplets.length = ripples.length = 0;
     clarity.value = 0;
@@ -292,24 +309,25 @@ export function createFloatWaterEffects(scene, water) {
 
   function update(state, dt, enabled) {
     if (!enabled) return;
-    const afloat = state.onGround && state.landingAirport === 'southdell-lake' && state.mode === 'playing';
-    clarity.value = afloat ? .62 : 0;
-    subsurface.visible = afloat;
+    const afloat = state.onGround && state.waterLevel !== null && state.mode === 'playing';
+    const onLake = afloat && state.landingAirport === 'southdell-lake';
+    clarity.value = onLake ? .62 : 0;
+    subsurface.visible = onLake;
     center.set(state.x, state.z);
     forward.set(Math.sin(state.heading), -Math.cos(state.heading));
     if (state.waterImpact && state.waterImpact !== impact) addSplash(state.waterImpact);
-    if (afloat && state.groundSpeed > .52) {
+    if (afloat && state.waterSpeed > .52) {
       nextRipple -= dt;
       if (nextRipple <= 0) {
         addRipples(state);
-        nextRipple = THREE.MathUtils.clamp(1.3 / state.groundSpeed, .12, .4);
+        nextRipple = THREE.MathUtils.clamp(1.3 / state.waterSpeed, .12, .4);
       }
     } else nextRipple = 0;
     const takingOff = afloat && (state.phase === 'water-hump' || state.phase === 'water-step');
     if (takingOff && dt > 0) emitTakeoffSpray(state, dt);
     else sprayCarry = 0;
     advanceSpray(dt);
-    const bowTarget = afloat && !takingOff ? THREE.MathUtils.clamp((state.groundSpeed - .35) / 5, 0, .88) : 0;
+    const bowTarget = afloat && !takingOff ? THREE.MathUtils.clamp((state.waterSpeed - .35) / 5, 0, .88) : 0;
     bowIntensity = THREE.MathUtils.damp(bowIntensity, bowTarget, 8, dt);
     advanceWake(dt, state);
   }
@@ -317,5 +335,9 @@ export function createFloatWaterEffects(scene, water) {
     reflections.value = amount;
     if (amount) { reflectedHorizon.set(horizon); reflectedZenith.set(zenith); }
   }
-  return { reset, update, setReflection };
+  function setProfile(next) {
+    profile=next;
+    floatDimensions.value.set(profile.halfSpan,profile.lengthScale,profile.halfSpan/FLOAT_PROFILES.cessna.halfSpan);
+  }
+  return { reset, update, setReflection, setProfile };
 }

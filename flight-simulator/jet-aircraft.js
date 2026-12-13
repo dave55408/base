@@ -137,10 +137,11 @@ export function makeJetAircraft(){
       const z1=hingeZ(x1),z2=hingeZ(x2);
       const aileron=name==='aileron';
       // Match the fixed wing thickness, with enough front clearance for the hinge to rotate.
-      const gap=aileron?.024:0;
+      const gap=aileron?.024:.048;
       const outline=[[side*x1,z1+gap],[side*x2,z2+gap],[side*x2,z2+d2],[side*x1,z1+d1]];
       const control=hinged((side<0?'Left':'Right')+' jet '+name,outline,[side*x1,z1],[side*x2,z2],-.225,controlPaint,target,aileron?wingThickness:undefined);
       control.userData.side=side;
+      if(!aileron)add(control,new THREE.BoxGeometry(Math.hypot(x2-x1,z2-z1)-.09,.014,.036),plainDarkPaint,'Jet flap hinge seal',[0,.05,.076]);
     }
     hinged((side<0?'Left':'Right')+' jet elevator',[[side*.62,3.35],[side*2.30,4.45],[side*2.30,5.35],[side*.62,4.80]],[side*.62,4.08],[side*2.30,4.82],-.10,controlPaint,elevators,.10,.135);
     add(group,new THREE.SphereGeometry(.055,12,8),paint,'Wingtip light',[side*4.60,-.17,1.80]);
@@ -348,7 +349,8 @@ export function makeJetAircraft(){
   const propeller=new THREE.Group();propeller.name='Jet engine reference';propeller.visible=false;group.add(propeller);
   const identity=point=>point.slice();
   const aircraft={group,propeller,flaps,ailerons,elevators,rudder,rudderAxis,wheels,bodyPoint:identity,reference:{wingPoint:identity,stabilizerPoint:identity,finPoint:identity},registration:tailCode+registrationNumber,
-    cameraSpan:15.5,chaseTargetHeight:-1.2,chaseTargetZ:-.8,cockpitEye:[-.18,.24,-2.85],pilotEye:[0,.80,-4.2],cockpitPitch:.25,cockpitFov:74,dashboardPose:{position:[0,-.72,-2.75],scale:[.78,.85,.75]}};
+    floatFinish:{skin:plainPaint,hardware:steel},
+    cameraSpan:15.5,chaseTargetHeight:-1.2,chaseTargetZ:-.8,chaseAimDrop:.08,cockpitEye:[-.18,.24,-2.85],pilotEye:[0,.80,-4.2],cockpitPitch:.25,cockpitFov:74,dashboardPose:{position:[0,-.72,-2.75],scale:[.78,.85,.75]}};
   let plumeExtent=0;
   applyJetCamouflage(group,exteriorPaint,finPaint);
   addAircraftLights(aircraft,{tailLights:false,rearStrobeZ:4.63});
@@ -386,8 +388,8 @@ export function makeJetAircraft(){
   let gearPosition=0,manualGear=null;
   const mustExtendGear=(onGround,height,verticalSpeed,kias,autoApproach=false)=>onGround||
     (kias<=JET.gearLimit&&(autoApproach||height<12&&verticalSpeed<0));
-  aircraft.gearControl=(onGround,height,verticalSpeed,airborneTime,kias)=>{
-    const mustExtend=mustExtendGear(onGround,height,verticalSpeed,kias);
+  aircraft.gearControl=(onGround,height,verticalSpeed,airborneTime,kias,autoApproach=false)=>{
+    const mustExtend=mustExtendGear(onGround,height,verticalSpeed,kias,autoApproach);
     const retracting=!mustExtend&&(manualGear==='up'||(manualGear===null&&airborneTime>=JET.gearRetractDelay));
     return {direction:retracting?'down':'up',enabled:!mustExtend&&(!retracting||kias<=JET.gearLimit)};
   };

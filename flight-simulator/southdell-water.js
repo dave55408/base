@@ -89,6 +89,10 @@ export function southdellWaterSurface(x, z, streamLevel) {
   return lerp(lake.level - .6, streamLevel, shoreBlend);
 }
 
+export function southdellReflectionBlend(x,z) {
+  return 1-smoothstep(clamp01((lakeDistance(x,z)-1.04)/.43));
+}
+
 const streamSegments = southdellStreams.flatMap(stream => stream.slice(1).map((end, i) => {
   const start = stream[i];
   const dx = end[0] - start[0], dz = end[1] - start[1];
@@ -108,6 +112,11 @@ function nearestStream(x, z, reach) {
     width = lerp(start[3], end[3], t);
   }
   return { distance: closestDistance, level, width };
+}
+
+export function southdellShoreWaveStrength(x,z) {
+  const {distance,width}=nearestStream(x,z,250);
+  return smoothstep(clamp01((distance-width*.88)/75));
 }
 
 function nearSouthdellWater(x, z) {

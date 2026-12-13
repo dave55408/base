@@ -1,6 +1,21 @@
 import * as THREE from './vendor/three.module.js';
-import { southdellLakeCenter, southdellLakeLevel, southdellLakeShore } from './southdell-water.js';
+import { southdellLakeCenter, southdellLakeLevel, southdellLakeShore, southdellShoreWaveStrength } from './southdell-water.js';
 import { lakeWind } from './water-landing.js';
+
+export const lakeWindDirection = new THREE.Vector2(lakeWind.x, lakeWind.z).normalize();
+export const lakeWavePhases = `
+  vec2 lakeWindCoordinates(vec2 position) {
+    vec2 crosswind=vec2(lakeWindDirection.y,-lakeWindDirection.x);
+    return vec2(dot(position,crosswind),dot(position,lakeWindDirection));
+  }
+
+  vec2 lakeWindPhases(vec2 distance) {
+    float swell=distance.y-lakeWaveTime*1.10;
+    float chop=distance.y-lakeWaveTime*1.60;
+    return vec2(swell/13.8+0.14*sin(distance.x*0.081),
+                chop/5.25+distance.x*0.032+0.17*sin(swell*0.16));
+  }
+`;
 
 const waveFunctions = `
   float lakeNoise(vec2 p) {
@@ -23,17 +38,21 @@ const waveFunctions = `
 `;
 
 const windFragment = `
-  vec2 sideways=vec2(lakeWindDirection.y,-lakeWindDirection.x);
-  vec2 distance=vec2(dot(lakeWaveCoordinates,sideways),dot(lakeWaveCoordinates,lakeWindDirection));
+  vec2 distance=lakeWindCoordinates(lakeWaveCoordinates);
   vec2 swell=distance-vec2(0.0,lakeWaveTime*1.10);
   vec2 chop=distance-vec2(0.0,lakeWaveTime*1.60);
-  float longPhase=swell.y/13.8+0.32*lakeNoise(swell/38.0)+0.14*sin(swell.x*0.081);
-  float smallPhase=chop.y/5.25+chop.x*0.032+0.39*lakeNoise(chop/16.0);
+  vec2 phase;
+  if(lakeWaveReflectivity>0.5) {
+    phase=lakeWindPhases(distance);
+  } else {
+    phase=vec2(swell.y/13.8+0.32*lakeNoise(swell/38.0)+0.14*sin(swell.x*0.081),
+               chop.y/5.25+chop.x*0.032+0.39*lakeNoise(chop/16.0));
+  }
   float patches=smoothstep(0.47,0.74,lakeNoise(swell/vec2(23.0,8.0)));
   float breaks=smoothstep(0.46,0.76,lakeNoise(chop/vec2(12.0,5.5)));
-  float crest=lakeCrest(longPhase,0.034)*patches;
-  float shortCrest=lakeCrest(smallPhase,0.035)*breaks*0.64;
-  float trough=lakeCrest(longPhase+0.19,0.035)*patches;
+  float crest=lakeCrest(phase.x,0.034)*patches;
+  float shortCrest=lakeCrest(phase.y,0.035)*breaks*0.64;
+  float trough=lakeCrest(phase.x+0.19,0.035)*patches;
   float glint=max(crest,shortCrest);
   outgoingLight=mix(lakeWaterColor*0.32,lakeGlintColor,
     glint/max(0.001,glint+trough*0.25));
@@ -52,28 +71,32 @@ const shoreFragment = `
     lakeNoise(vec2(along/9.0,inlandDistance*0.17+lakeWaveTime*0.12)));
   float foam=lakeCrest(phase,0.053)*nearShore*broken;
   outgoingLight=mix(lakeWaterColor,lakeGlintColor,0.87);
-  diffuseColor.a=foam*0.54;
+  diffuseColor.a=foam*0.54*mix(1.0,shoreWaveStrength,lakeWaveReflectivity);
 `;
 
 function createRippleMaterial(time, waterColor, reflectivity, shore = false) {
   const material = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
-  const wind = new THREE.Vector2(lakeWind.x, lakeWind.z).normalize();
   material.onBeforeCompile = shader => {
     shader.uniforms.lakeWaveTime = time;
     shader.uniforms.lakeWaveReflectivity = reflectivity;
     shader.uniforms.lakeWaveLevel = { value: southdellLakeLevel };
     shader.uniforms.lakeWaterColor = { value: waterColor };
-    shader.uniforms.lakeWindDirection = { value: wind };
+    shader.uniforms.lakeWindDirection = { value: lakeWindDirection };
     shader.vertexShader = 'varying vec2 lakeWaveWorld;\nvarying vec2 lakeWaveCoordinates;\n' + shader.vertexShader;
     const coordinates = shore ? 'uv' : 'transformed.xz';
     shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\nlakeWaveWorld=transformed.xz;\nlakeWaveCoordinates=' + coordinates + ';');
+    if(shore){
+      shader.vertexShader='attribute float lakeShoreWave; varying float shoreWaveStrength;\n'+shader.vertexShader
+        .replace('#include <begin_vertex>','#include <begin_vertex>\nshoreWaveStrength=lakeShoreWave;');
+      shader.fragmentShader='varying float shoreWaveStrength;\n'+shader.fragmentShader;
+    }
     shader.fragmentShader = `
       varying vec2 lakeWaveCoordinates, lakeWaveWorld;
       uniform float lakeWaveTime, lakeWaveReflectivity, lakeWaveLevel;
       uniform vec3 lakeWaterColor;
       uniform vec2 lakeWindDirection;
-    ` + waveFunctions + shader.fragmentShader;
+    ` + waveFunctions + lakeWavePhases + shader.fragmentShader;
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
       float waterBrightness=dot(lakeWaterColor,vec3(0.2126,0.7152,0.0722));
       vec3 lakeGlintColor=mix(lakeWaterColor,vec3(0.68,0.83,0.86),
@@ -90,7 +113,7 @@ function createRippleMaterial(time, waterColor, reflectivity, shore = false) {
 
 function makeShoreRibbon() {
   const width = 16;
-  const positions = [], uv = [], indices = [];
+  const positions = [], uv = [], indices = [], waveStrength = [];
   const [cx, , cz] = southdellLakeCenter;
   let length = 0;
   for (let i = 0; i <= southdellLakeShore.length; i++) {
@@ -102,6 +125,8 @@ function makeShoreRibbon() {
     const scale = width / Math.hypot(cx - x, cz - z);
     positions.push(x, southdellLakeLevel + .084, z,
       x + (cx - x) * scale, southdellLakeLevel + .084, z + (cz - z) * scale);
+    const strength=southdellShoreWaveStrength(x,z);
+    waveStrength.push(strength,strength);
     uv.push(length, 0, length, width);
     if (i > 0) {
       const a = 2 * (i - 1);
@@ -111,6 +136,7 @@ function makeShoreRibbon() {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geometry.setAttribute('lakeShoreWave',new THREE.Float32BufferAttribute(waveStrength,1));
   geometry.setIndex(indices);
   return geometry;
 }
@@ -126,5 +152,5 @@ export function addSouthdellLakeSurface(scene, waterColor) {
   wavelets.name = 'Southdell shoreline wavelets';
   wavelets.renderOrder = 1.1;
   scene.add(ripples, wavelets);
-  return { update(dt) { time.value += dt; }, setReflectivity(value) { reflectivity.value = value; } };
+  return { time, update(dt) { time.value += dt; }, setReflectivity(value) { reflectivity.value = value; } };
 }

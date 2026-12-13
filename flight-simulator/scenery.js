@@ -3,8 +3,8 @@ import {SCENERY_THUMBNAILS} from './scenery-thumbnails.js';
 import {createAlpineFlowers} from './alpine-flowers.js';
 import {addCessnaSceneryLighting} from './paint-finish.js';
 import {AIRPORT} from './flight.js';
-import {colorValleyPlusTerrain} from './valley-plus.js';
 import {createValleyHorizonTerrain} from './valley-horizon-terrain.js';
+import {addValleyGrassDetail,bakeValleyPlusTerrain,makeValleyGrassTexture} from './valley-plus.js';
 
 const AIRFRAME_DAYLIGHT_CONTRAST=new Map([['original',.26],['valley',.20],['valley-plus',.20],['spring',.20]]);
 const RUNWAY_DAYLIGHT_DARKENING={original:.14,valley:.18,'valley-plus':.18,spring:.18};
@@ -12,7 +12,7 @@ const RUNWAY_DAYLIGHT_DARKENING={original:.14,valley:.18,'valley-plus':.18,sprin
 export const SCENERY_PRESETS=[
   {id:'original',label:'Overcast',caption:'Overcast',cabinFloor:0x3a3a3a,fog:'#b8c0bc',fogDensity:.00029},
   {id:'valley',label:'Alpine valley',caption:'Valley',cabinFloor:0x3d4746,top:'#4b82b6',horizon:'#e2eaec',skyFalloff:.70,cloud:'#f9f9f3',shade:'#9caab7',clouds:.28,glow:'#fae8bc',disk:'#fff6db',offset:[-1700,2400,-2700],sun:'#fff4e4',sunPower:2.55,hemi:'#d6e8f5',ground:'#75816b',hemiPower:2.08,fog:'#c6d3dc',fogDensity:.000069,water:'#3eaaa9',low:'#778b5f',field:'#a5a173',forest:['#4d664b','#6d8058'],rock:'#818c88',snow:'#e9eee5',snowLine:1650,exposure:1.07,peaks:.55},
-  {id:'valley-plus',label:'Valley Plus',caption:'Valley Plus',cabinFloor:0x3d4746,top:'#4b82b6',horizon:'#e2eaec',skyFalloff:.70,cloud:'#f9f9f3',shade:'#9caab7',clouds:.28,glow:'#fae8bc',disk:'#fff6db',offset:[-1700,2400,-2700],sun:'#fff4e4',sunPower:2.55,hemi:'#d6e8f5',ground:'#75816b',hemiPower:2.08,fog:'#c7d5e0',fogDensity:.000074,aerialHaze:.46,water:'#357f92',lakeReflection:.81,low:'#778b5f',field:'#a5a173',forest:['#455b49','#657850'],rock:'#818c88',snow:'#e9eee5',snowLine:1650,exposure:1.07,peaks:.68},
+  {id:'valley-plus',label:'Valley Plus',caption:'Valley Plus',cabinFloor:0x3d4746,top:'#4b82b6',horizon:'#e2eaec',skyFalloff:.70,cloud:'#fff2da',shade:'#91a4bb',clouds:.36,glow:'#f1b571',disk:'#fff2d8',horizonGlow:.66,horizonGlowCore:0,offset:[-3600,1065,1700],fixedSunElevation:true,sun:'#ffdcaf',sunPower:3.1,hemi:'#d1e2ff',ground:'#687665',hemiPower:1.46,fog:'#c7d5e0',fogDensity:.000074,aerialHaze:.46,water:'#2d536f',lakeHorizon:'#9ab1c2',lakeZenith:'#4c7193',lakeReflection:.81,low:'#778b5f',field:'#a5a173',forest:['#455b49','#657850'],rock:'#818c88',snow:'#e9eee5',snowLine:1650,exposure:1.07,peaks:.68},
   {id:'sunrise',label:'Golden sunrise',caption:'Sunrise',cabinFloor:0x4a4033,top:'#d99261',horizon:'#ffe3a0',cloud:'#ffd28a',shade:'#a36b64',clouds:.48,glow:'#ffac45',disk:'#fff3ba',offset:[-1100,220,-4000],sun:'#ffc279',sunPower:2.5,hemi:'#dfc1a4',ground:'#665447',hemiPower:1.2,fog:'#c6a181',fogDensity:.00006,water:'#ba9d7a',low:'#8b8450',field:'#b99a60',forest:['#5e6650','#82775b'],rock:'#8c8174',snow:'#eee3c8',snowLine:1350,exposure:1.02,peaks:.95},
   {id:'rose-dawn',label:'Rose dawn',caption:'Dawn',cabinFloor:0x443a40,top:'#758fa8',horizon:'#f4b8ad',cloud:'#efb3c3',shade:'#687789',clouds:.78,glow:'#ffc394',disk:'#ffe6c7',offset:[1700,360,-3800],sun:'#f8c6b7',sunPower:1.5,hemi:'#a8c6df',ground:'#475b4f',hemiPower:1.15,fog:'#a6b6c2',fogDensity:.000065,water:'#527a87',low:'#54754c',field:'#7a8d65',forest:['#3b6050','#5d7965'],rock:'#677985',snow:'#d8dfe6',snowLine:1550,exposure:1.0,peaks:.8},
   {id:'spring',label:'Spring alpine',caption:'Alpine',cabinFloor:0x4b5055,top:'#275fa8',horizon:'#b6dce6',cloud:'#f5fbff',shade:'#a7c5d8',clouds:.12,glow:'#fff0bf',disk:'#fff7e2',offset:[-1700,2600,-2200],sun:'#fff1d5',sunPower:3.4,hemi:'#c7eaff',ground:'#608548',hemiPower:1.9,fog:'#b9d2dc',fogDensity:.00004,water:'#50b5b8',low:'#70a43b',field:'#b4bf53',forest:['#315d3b','#648d40'],rock:'#849398',snow:'#f2f5ef',snowLine:1700,exposure:1.1,peaks:1.15},
@@ -23,7 +23,7 @@ export const SCENERY_PRESETS=[
 const skyFragment=`
 varying vec3 vPosition;
 uniform vec3 sun,skyTop,skyHorizon,cloudLight,cloudShade,sunGlow,sunDisk;
-uniform float cloudAmount,horizonGlowStrength,nightMode,sunsetMode,skyFalloff;
+uniform float cloudAmount,horizonGlowStrength,horizonGlowCoreStrength,nightMode,sunsetMode,skyFalloff;
 #ifdef REFLECTION_CAPTURE
 uniform float skyDominantReflection;
 #endif
@@ -61,7 +61,7 @@ void main(){
     float core=pow(max(0.,dot(d,normalize(vec3(sun.x,.055,sun.z)))),700.);
     vec3 warmth=mix(sunGlow,sunDisk,.55);
     c=mix(c,warmth,clamp((halo*.42+band*.12)*horizonGlowStrength,0.,.72));
-    c+=sunDisk*(halo*.21+core*.9)*horizonGlowStrength;
+    c+=sunDisk*(halo*.21+core*.9*horizonGlowCoreStrength)*horizonGlowStrength;
   }
   #ifdef REFLECTION_CAPTURE
     // Keep some underside contrast while carrying the sky color below the horizon.
@@ -100,13 +100,25 @@ function distantPeaks(){
   const mesh=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,side:THREE.DoubleSide}));group.add(mesh);group.visible=false;return group;
 }
 
-function applyLandscapeHaze(material,strength,midgroundHaze,aerialHaze,forest=false){
-  const fogStrength=forest?`mix(1.,${strength.toFixed(2)},step(.001,midgroundHaze))`:strength.toFixed(2);
-  const fogTint=forest?'mix(fogColor,vec3(.46,.55,.50),.22*step(.001,midgroundHaze))':'fogColor';
+function applyLandscapeHaze(material,strength,midgroundHaze,aerialHaze,valleyAtmosphere,coniferHaze){
+  const fogStrength=coniferHaze?`mix(1.,${strength.toFixed(2)},step(.001,midgroundHaze))`:strength.toFixed(2);
+  const coniferTint=coniferHaze?`
+        tint=mix(tint,vec3(.46,.55,.50),.22*step(.001,midgroundHaze));
+        tint=mix(tint,tint*vec3(.50,.63,.56),coniferHaze);
+  `:'';
   material.onBeforeCompile=shader=>{
     shader.uniforms.midgroundHaze=midgroundHaze;
     shader.uniforms.aerialHaze=aerialHaze;
-    shader.fragmentShader='uniform float midgroundHaze,aerialHaze;\n'+shader.fragmentShader;
+    shader.uniforms.valleyAtmosphere=valleyAtmosphere.enabled;
+    shader.uniforms.valleyCloudTime=valleyAtmosphere.time;
+    if(coniferHaze)shader.uniforms.coniferHaze=coniferHaze;
+    shader.vertexShader='varying vec3 landscapePosition;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+      #include <project_vertex>
+      landscapePosition=cameraPosition+vec3(dot(viewMatrix[0].xyz,mvPosition.xyz),
+        dot(viewMatrix[1].xyz,mvPosition.xyz),dot(viewMatrix[2].xyz,mvPosition.xyz));
+    `);
+    shader.fragmentShader='varying vec3 landscapePosition;\nuniform float midgroundHaze,aerialHaze,valleyAtmosphere,valleyCloudTime;\n'+shader.fragmentShader;
+    if(coniferHaze)shader.fragmentShader='uniform float coniferHaze;\n'+shader.fragmentShader;
     shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',`
       #ifdef USE_FOG
         #ifdef FOG_EXP2
@@ -117,11 +129,20 @@ function applyLandscapeHaze(material,strength,midgroundHaze,aerialHaze,forest=fa
         float valleyHaze=midgroundHaze*smoothstep(350.,2800.,vFogDepth);
         float depthHaze=aerialHaze*(.56*smoothstep(950.,11000.,vFogDepth)+.44*smoothstep(4400.,23500.,vFogDepth));
         float haze=1.-(1.-mountainFog)*(1.-valleyHaze)*(1.-depthHaze);
-        gl_FragColor.rgb=mix(gl_FragColor.rgb,${fogTint},haze);
+        if(valleyAtmosphere>.5){
+          float floorHaze=.24*(1.-smoothstep(65.,490.,landscapePosition.y))*smoothstep(650.,8200.,vFogDepth);
+          haze=1.-(1.-haze)*(1.-floorHaze);
+          vec2 p=landscapePosition.xz*.0011+vec2(.0036,-.0024)*valleyCloudTime;
+          float cloud=.48+.28*sin(p.x*1.7+p.y*.46+1.2*sin(p.y*.8))+.21*sin(p.y*1.62-p.x*.74);
+          gl_FragColor.rgb*=1.-.19*smoothstep(.48,.86,cloud);
+        }
+        vec3 tint=fogColor;
+        ${coniferTint}
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,tint,haze);
       #endif
     `);
   };
-  material.customProgramCacheKey=()=>`landscape-haze-${strength}-${forest}`;material.needsUpdate=true;
+  material.customProgramCacheKey=()=>`landscape-haze-${strength}-${Boolean(coniferHaze)}`;material.needsUpdate=true;
 }
 
 function createSceneryEnvironment(renderer,scene,world,hemi,peaks){
@@ -176,15 +197,19 @@ export function createSceneryController(scene,world,renderer,onChange=()=>{},ini
     trees:forests.map(p=>p.material.color.clone()),grass:[...groundMaterials].map(m=>[m,m.color.clone()]),exposure:renderer.toneMappingExposure,
     skySun:world.sky.material.uniforms.sun.value.clone()
   };
+  const terrainGeometry=world.terrain.geometry, originalTerrainNormals=terrainGeometry.attributes.normal;
+  let valleyTerrain,cloudrestWithConiferHaze;
   const uniforms=world.sky.material.uniforms;
   for(const key of ['skyTop','skyHorizon','cloudLight','cloudShade','sunGlow','sunDisk'])uniforms[key]={value:new THREE.Color()};
-  uniforms.cloudAmount={value:0};uniforms.horizonGlowStrength={value:0};uniforms.nightMode={value:0};uniforms.sunsetMode={value:0};uniforms.skyFalloff={value:.45};world.sky.material.fragmentShader=skyFragment;world.sky.material.needsUpdate=true;
+  uniforms.cloudAmount={value:0};uniforms.horizonGlowStrength={value:0};uniforms.horizonGlowCoreStrength={value:1};uniforms.nightMode={value:0};uniforms.sunsetMode={value:0};uniforms.skyFalloff={value:.45};world.sky.material.fragmentShader=skyFragment;world.sky.material.needsUpdate=true;
   const peaks=distantPeaks();scene.add(peaks);const sunOffset=new THREE.Vector3(-1600,2200,-2300);
   const midgroundHaze={value:0},aerialHaze={value:0};
-  applyLandscapeHaze(world.terrain.material,.3,midgroundHaze,aerialHaze);
-  applyLandscapeHaze(peaks.children[0].material,.14,midgroundHaze,aerialHaze);
-  // Keep distant trees close to the terrain's haze and retain a muted green tint.
-  for(const trees of forests)applyLandscapeHaze(trees.material,.3,midgroundHaze,aerialHaze,true);
+  const coniferHaze={value:0};
+  const valleyAtmosphere={enabled:{value:0},time:{value:0}};
+  const valleyTurfEnabled={value:0};
+  applyLandscapeHaze(world.terrain.material,.3,midgroundHaze,aerialHaze,valleyAtmosphere);
+  applyLandscapeHaze(peaks.children[0].material,.14,midgroundHaze,aerialHaze,valleyAtmosphere);
+  for(const trees of forests)applyLandscapeHaze(trees.material,.3,midgroundHaze,aerialHaze,valleyAtmosphere,coniferHaze);
   let current=SCENERY_PRESETS[0],flowers=null,horizonTerrain;
   const environmentIntensities=new Map();
   const tintedCessnaMaterials=new WeakSet();
@@ -235,10 +260,34 @@ export function createSceneryController(scene,world,renderer,onChange=()=>{},ini
     aerialHaze.value=preset.aerialHaze??0;
     const valleyPlus=id==='valley-plus';
     world.setValleyPlusRiverRipples(valleyPlus);
+    coniferHaze.value=Number(valleyPlus);
+    valleyAtmosphere.enabled.value=Number(valleyPlus);
+    valleyTurfEnabled.value=Number(valleyPlus);
+    const terrainMaterial=world.terrain.material;
+    if(valleyPlus&&!valleyTerrain){
+      valleyTerrain=bakeValleyPlusTerrain(terrainGeometry,preset);
+      terrainGeometry.setAttribute('valleyGrassCoverage',valleyTerrain.grassCoverage);
+      const turf=makeValleyGrassTexture();
+      addValleyGrassDetail(terrainMaterial,valleyTurfEnabled,turf,true);
+      for(const material of groundMaterials)addValleyGrassDetail(material,valleyTurfEnabled,turf);
+    }
+    if(terrainMaterial.flatShading===valleyPlus){
+      terrainGeometry.setAttribute('normal',valleyPlus?valleyTerrain.normals:originalTerrainNormals);
+      terrainMaterial.flatShading=!valleyPlus;
+      terrainMaterial.needsUpdate=true;
+    }
     world.setValleyGroves(valleyPlus);
-    world.floatWaterEffects.setReflection(preset.lakeReflection??0,preset.horizon,preset.top);
+    const cloudrest=world.setCloudrestValleyPlus(valleyPlus,preset.offset);
+    if(valleyPlus&&cloudrest!==cloudrestWithConiferHaze){
+      for(const name of ['Cloudrest approach conifer trunks','Cloudrest approach conifer crowns']){
+        applyLandscapeHaze(cloudrest.getObjectByName(name).material,.3,midgroundHaze,aerialHaze,valleyAtmosphere,coniferHaze);
+      }
+      cloudrestWithConiferHaze=cloudrest;
+    }
+    world.floatWaterEffects.setReflection(preset.lakeReflection??0,preset.lakeHorizon??preset.horizon,preset.lakeZenith??preset.top);
     world.lakeSurface.setReflectivity(valleyPlus?1:0);
-    uniforms.horizonGlowStrength.value=id==='sunset'?1.55:id==='sunrise'?1:0;
+    uniforms.horizonGlowStrength.value=preset.horizonGlow??(id==='sunset'?1.55:id==='sunrise'?1:0);
+    uniforms.horizonGlowCoreStrength.value=preset.horizonGlowCore??1;
     if(id==='spring'&&!flowers){flowers=createAlpineFlowers(world.terrain,world.obstacles);scene.add(flowers);}
     if(flowers)flowers.visible=id==='spring';
     if(id==='original'){
@@ -254,7 +303,7 @@ export function createSceneryController(scene,world,renderer,onChange=()=>{},ini
       world.water.material.color.set(preset.water);for(const [material] of original.grass)material.color.set(preset.field);
       forests.forEach((p,i)=>{if(i>0)p.material.color.set(preset.forest[i-1]);});
       const positions=world.terrain.geometry.attributes.position,low=new THREE.Color(preset.low),field=new THREE.Color(preset.field),rock=new THREE.Color(preset.rock),snow=new THREE.Color(preset.snow),color=new THREE.Color();
-      if(valleyPlus)colorValleyPlusTerrain(world.terrain.geometry,terrainColors,preset);
+      if(valleyPlus)terrainColors.array.set(valleyTerrain.colors);
       else for(let i=0;i<positions.count;i+=3){
         const y=(positions.getY(i)+positions.getY(i+1)+positions.getY(i+2))/3,x=positions.getX(i),z=positions.getZ(i);
         if(y+Math.sin(x*.004+z*.003)*85>preset.snowLine)color.copy(snow);
@@ -292,7 +341,10 @@ export function createSceneryController(scene,world,renderer,onChange=()=>{},ini
     refreshMaterials();onChange(current);return current;
   }
   set(initialScenery);
-  return {set,sunOffset,refreshMaterials,get current(){return current;},get peaks(){return peaks;},get flowers(){return flowers;}};
+  function updateAtmosphere(dt){
+    if(valleyAtmosphere.enabled.value)valleyAtmosphere.time.value+=dt;
+  }
+  return {set,sunOffset,refreshMaterials,updateAtmosphere,get current(){return current;},get peaks(){return peaks;},get flowers(){return flowers;}};
 }
 
 export function createSceneryPicker(controller,onChange=()=>{}){

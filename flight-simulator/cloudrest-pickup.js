@@ -8,6 +8,7 @@ const cruiseSpeed = 9.4;
 const cornerSpeed = 7.0;
 const brakingDistance = 13;
 const recoveryDistance = 5;
+const stopDuration = 3;
 
 export function buildCloudrestPickupPath(parking) {
   const [west, middleWest, middleEast, east] = cloudrestStreets.northSouth;
@@ -71,6 +72,15 @@ export function createCloudrestPickup(parking) {
   truck.name='Cloudrest red pickup';
   const route=buildCloudrestPickupPath(parking),length=route.getLength();
   const curveEnds=route.getCurveLengths();
+  // The east sign faces traffic returning west from the airport. Stop with
+  // the front of the truck short of the sign, before starting the turn.
+  const stopX=cloudrestStreets.northSouth.at(-1)+cloudrestAirportAccess.eastStopOffsetX+3;
+  const stopZ=cloudrestAirportAccess.crossStreetZ-laneOffset;
+  const stopIndex=route.curves.findIndex(curve=>curve.isLineCurve3&&
+    Math.abs(curve.v1.z-stopZ)<.01&&Math.abs(curve.v2.z-stopZ)<.01&&
+    curve.v1.x>stopX&&curve.v2.x<stopX);
+  const stopCurve=route.curves[stopIndex];
+  const stopDistance=(curveEnds[stopIndex-1]??0)+stopCurve.v1.x-stopX;
   const turns=[];
   for(const [index,curve] of route.curves.entries()){
     if(!curve.isQuadraticBezierCurve3)continue;
@@ -80,7 +90,7 @@ export function createCloudrestPickup(parking) {
       speed:THREE.MathUtils.lerp(cruiseSpeed,cornerSpeed,THREE.MathUtils.smoothstep(angle,.08,Math.PI/2))});
   }
   const ahead=new THREE.Vector3(),behind=new THREE.Vector3();
-  let distance=0,speed=0;
+  let distance=0,speed=0,stopRemaining=0;
   function sample(offset,point) {
     return route.getPoint(((distance+offset+length)%length)/length,point);
   }
@@ -91,7 +101,14 @@ export function createCloudrestPickup(parking) {
   }
   position();
   function update(dt) {
-    if(!dt)return;
+    if(dt<=0)return;
+    if(stopRemaining>0){
+      const paused=Math.min(dt,stopRemaining);
+      stopRemaining-=paused;
+      dt-=paused;
+      if(dt<=0)return;
+    }
+    const distanceToStop=(stopDistance-distance+length)%length;
     let target=cruiseSpeed;
     for(const turn of turns){
       const afterStart=(distance-turn.start+length)%length;
@@ -100,8 +117,17 @@ export function createCloudrestPickup(parking) {
         progress<0?-progress/brakingDistance:(progress-turn.length)/recoveryDistance,0,1);
       target=Math.min(target,THREE.MathUtils.lerp(cruiseSpeed,turn.speed,slowdown));
     }
+    if(distanceToStop>0&&distanceToStop<brakingDistance){
+      target=Math.min(target,Math.max(.8,cruiseSpeed*distanceToStop/brakingDistance));
+    }
     speed=THREE.MathUtils.damp(speed,target,3.2,dt);
-    distance=(distance+speed*dt)%length;
+    if(distanceToStop>0&&speed*dt>=distanceToStop){
+      distance=stopDistance;
+      stopRemaining=stopDuration-(dt-distanceToStop/speed);
+      speed=0;
+    }else{
+      distance=(distance+speed*dt)%length;
+    }
     position();
   }
   return {truck,update};

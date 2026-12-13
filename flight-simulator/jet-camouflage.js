@@ -85,6 +85,20 @@ function makeColorMap(name,design,minX,maxX,minY,maxY){
   return map;
 }
 
+export function makeJetFloatCamouflage(){
+  if(typeof document==='undefined')return null;
+  return makeColorMap('Jet pontoon sky camouflage',{
+    white:[
+      [[-3.54,-1.82],[-2.41,-1.82],[-2.88,-2.07],[-2.09,-2.11],[-2.46,-2.39],[-3.38,-2.32]],
+      [[.32,-1.84],[1.48,-1.83],[.91,-2.11],[1.69,-2.20],[1.30,-2.47],[.07,-2.35]],
+    ],
+    blue:[
+      [[-1.97,-1.83],[-.77,-1.84],[-.30,-2.02],[-.86,-2.17],[-.40,-2.51],[-1.25,-2.49],[-1.56,-2.11]],
+      [[2.25,-1.84],[3.02,-1.86],[3.02,-2.48],[1.94,-2.55],[2.29,-2.30],[1.86,-2.23]],
+    ],
+  },-3.62,2.99,-2.82,-1.83);
+}
+
 export function applyJetCamouflage(group,materials,finPaint){
   if(typeof document==='undefined')return;
   const top=makeColorMap('Upper sky camouflage',upper,-5,5,-7.4,5.6);

@@ -44,12 +44,12 @@ export function propeller(throttle,airspeed,rho=C150.rho0,rpm=2750){
   const thrust=t===0?0:Math.max(0,.5*(staticLimit+powerLimit-Math.sqrt(Math.pow(staticLimit-powerLimit,2)+400)));
   return {thrust,power,efficiency:eta,advanceRatio};
 }
-export function evaluateAerodynamics({u=0,v=0,w=0,p=0,q=0,r=0,elevator=0,aileron=0,rudder=0,flaps=0,throttle=0,rpm=2750,altitude=0,height=100,mass=C150.mass,thrustMultiplier=1}={}){
+export function evaluateAerodynamics({u=0,v=0,w=0,p=0,q=0,r=0,elevator=0,aileron=0,rudder=0,flaps=0,throttle=0,rpm=2750,altitude=0,height=100,mass=C150.mass,thrustMultiplier=1,parasiteDrag=0}={}){
   const {rho,sigma}=atmosphere(altitude),speed=Math.hypot(u,v,w),alpha=speed>.001?Math.atan2(w,u):0,beta=speed>.001?Math.asin(clamp(v/speed,-1,1)):0;
   const curve=liftCurve(alpha,flaps),f=curve.flap,sep=curve.separation,attached=1-sep;
   const qbar=.5*rho*speed*speed,aspectRatio=C150.span*C150.span/C150.area,phi=groundEffect(height);
   const induced=curve.cl*curve.cl/(Math.PI*aspectRatio*C150.efficiency)*phi;
-  const cd=C150.cd0+.085*Math.pow(f,1.5)+induced+.5*beta*beta+sep*(.15+1.7*Math.pow(Math.sin(alpha),2))+1.2*Math.pow(Math.max(0,-Math.cos(alpha)),2);
+  const cd=C150.cd0+parasiteDrag+.085*Math.pow(f,1.5)+induced+.5*beta*beta+sep*(.15+1.7*Math.pow(Math.sin(alpha),2))+1.2*Math.pow(Math.max(0,-Math.cos(alpha)),2);
   const lift=qbar*C150.area*curve.cl,drag=qbar*C150.area*cd;
   const phat=p*C150.span/(2*Math.max(5,speed)),qhat=q*C150.chord/(2*Math.max(5,speed)),rhat=r*C150.span/(2*Math.max(5,speed));
   const rollAuthority=1-.85*sep,tailAuthority=1-.6*sep;

@@ -1,5 +1,4 @@
 import * as THREE from './vendor/three.module.js';
-import {makeControlTowerGlass} from './cloudrest-valley-plus.js';
 import {HULL_PATTERN} from './hull-pattern.js';
 import {FRONT_SIDE_WINDOW_PROFILE,REAR_WINDOW_PROFILE,WINDSHIELD_SILL,WINDSHIELD_COLUMNS,windshieldHeader,windshieldSillZ,windshieldSillHeight} from './rear-window-shape.js';
 import {makeJetAircraft} from './jet-aircraft.js';
@@ -17,14 +16,17 @@ import {addControlSurfaceRibs,applyPaintFinish} from './paint-finish.js';
 import {addRecessedIntakes,roundCowling,SPINNER_RING_COLOR} from './nose-intakes.js';
 import {addRedCowling} from './side-stripe.js';
 import {applyReferenceProportions,bodyPoint,bodySourceYAt,bodySourceZAt,CABIN_KEEL_BREAK,CESSNA_PROPELLER_SCALE,CESSNA_PROPELLER_Z,FIN_HEIGHT_SCALE,wingPoint} from './aircraft-proportions.js';
-import {AIRPORT,SECOND_AIRPORT,AIRPORTS,LANDING_SITES,AIRPORT_APRONS,CLOUDREST_HANGAR_02,CLOUDREST_TAXIWAY_LIGHT,SOUTH_STRIP,SOUTH_SETTLEMENT,SOUTHDELL_HILL,GROUND_CLEARANCE,terrainHeight,riverX,riverWidth} from './flight.js';
+import {AIRPORT,SECOND_AIRPORT,AIRPORTS,LANDING_SITES,AIRPORT_APRONS,CLOUDREST_HANGAR_02,CLOUDREST_TAXIWAY_LIGHT,SOUTH_STRIP,SOUTH_SETTLEMENT,SOUTHDELL_HILL,GROUND_CLEARANCE,RIVER_LEVEL,RUNWAY_DECK,terrainHeight,riverX,riverWidth} from './flight.js';
 import {courseHangar,obstacleGates} from './flight-challenges.js';
 import {addLakeDock} from './floatplane.js';
 import {createFloatWaterEffects} from './float-water-effects.js';
 import {addSouthdellLakeSurface} from './lake-surface-ripples.js';
-import {groveCover} from './valley-plus.js';
+import {groveCover,makeValleyConiferCrown} from './valley-plus.js';
+import {cloudrestAsphaltTileSize,cloudrestCrossStreetWidth,cloudrestStreets,createCloudrestHouseRoofs,createCloudrestValleyPlus,layoutCloudrestHouses,makeCloudrestHouseMaterials,makeControlTowerGlass,makeDetailedConiferCrown,mapCloudrestAsphalt} from './cloudrest-valley-plus.js';
+import {bakeCloudrestShadows,receiveCloudrestShadows} from './cloudrest-shadows.js';
+import {createCloudrestPickup} from './cloudrest-pickup.js';
 import {lakeDock} from './water-landing.js';
-import {nearSouthdellWaterBank,southdellBridgeZ,southdellLakeCenter,southdellLakeLevel,southdellLakeShore,southdellStreams,southdellWaterSurface} from './southdell-water.js';
+import {nearSouthdellWaterBank,southdellBridgeZ,southdellLakeCenter,southdellLakeLevel,southdellLakeShore,southdellReflectionBlend,southdellStreams,southdellWaterSurface} from './southdell-water.js';
 
 export function randomGenerator(seed){return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};}
 const standard=(color,extra={})=>new THREE.MeshStandardMaterial({color,roughness:.88,...extra});
@@ -803,7 +805,8 @@ export function makeAircraft({livery='classic'}={}){
   }
   group.traverse(o=>{if(o.isMesh){o.castShadow=!o.userData.noShadow;o.receiveShadow=true;}});group.rotation.order='YXZ';
   if(polished)applyPaintFinish(group,fuselage,hullMaterial);
-  const aircraft=applyReferenceProportions({group,propeller,flaps,ailerons,elevators,rudder,rudderAxis,wheels,wheelGear});
+  const aircraft=applyReferenceProportions({group,propeller,flaps,ailerons,elevators,rudder,rudderAxis,wheels,wheelGear,
+    floatFinish:{skin:hullMaterial,hardware:polished?cream:teal,redTrim:polished?gold:null,stripe:polished?null:teal,pinstripe:polished?null:gold}});
   addDoorOutlines();
   return addCessnaLandingLights(addAircraftLights(addRudderDetails(aircraft)));
 }
@@ -947,13 +950,17 @@ export function buildWorld(scene){
   geo.setAttribute('color',new THREE.BufferAttribute(colors,3));const terrain=mesh(scene,geo,standard(0xffffff,{vertexColors:true,flatShading:true}));terrain.receiveShadow=true;
   // A sinuous, reflective river is cut into the valley floor.
   const waterPositions=[],waterIndices=[];
-  for(let i=0;i<=445;i++){const z=23875-i*75,x=riverX(z),width=riverWidth(z)*.92;waterPositions.push(x-width,18.25,z,x+width,18.25,z);if(i<445){const a=i*2;waterIndices.push(a,a+1,a+2,a+1,a+3,a+2);}}
+  for(let i=0;i<=445;i++){const z=23875-i*75,x=riverX(z),width=riverWidth(z)*.92;waterPositions.push(x-width,RIVER_LEVEL,z,x+width,RIVER_LEVEL,z);if(i<445){const a=i*2;waterIndices.push(a,a+1,a+2,a+1,a+3,a+2);}}
   const riverVertices=waterPositions.length/3;
   addSouthdellWaterGeometry(waterPositions,waterIndices);
   const waterGeo=new THREE.BufferGeometry();
   const waterPosition=new THREE.Float32BufferAttribute(waterPositions,3);
   const lakeMask=new Float32Array(waterPosition.count);
-  lakeMask.fill(1,riverVertices,riverVertices+southdellLakeShore.length+1);
+  const streamStart=riverVertices+southdellLakeShore.length+1;
+  lakeMask.fill(1,riverVertices,streamStart);
+  for(let i=streamStart;i<waterPosition.count;i++){
+    lakeMask[i]=southdellReflectionBlend(waterPosition.getX(i),waterPosition.getZ(i));
+  }
   waterGeo.setAttribute('valleyLakeVertex',new THREE.BufferAttribute(lakeMask,1));
   const waterNormals=new THREE.Float32BufferAttribute(new Float32Array(waterPosition.count*3),3);
   const waterColors=new THREE.Float32BufferAttribute(new Float32Array(waterPosition.count*4),4);
@@ -985,7 +992,6 @@ export function buildWorld(scene){
     riverRippleMaterial.color.setHex(enabled ? 0xafdbff : defaultRiverRippleTint);
   }
   // Fields and landing strip. Airport buildings and the town sit on the same flat apron.
-  const taxiPaint=standard(0xffda54,{emissive:0xffc33e,emissiveIntensity:.16,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
   const taxiLineWidth=.55,parkingLineWidth=.45;
   const asphalt=standard(0x525458),paint=standard(0xe8e3ce,{polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),grass=standard(0x9fae70),road=standard(0x77797b),roof=standard(0x9f6751),stone=standard(0xd9c4a0),glass=standard(0x446c70,{roughness:.3});
   function shadeAsphalt(shader){
@@ -1047,7 +1053,7 @@ export function buildWorld(scene){
     context.fillRect(0,0,width/2,height/2);
     context.restore();
   }
-  const tarmacTileSize=128;
+  const tarmacTileSize=cloudrestAsphaltTileSize;
   const tarmacCanvas=document.createElement('canvas');
   tarmacCanvas.width=tarmacCanvas.height=1024;
   paintPavement(tarmacCanvas.getContext('2d'),tarmacTileSize,tarmacTileSize,8741,true);
@@ -1058,17 +1064,32 @@ export function buildWorld(scene){
   tarmacMap.anisotropy=8;
   const tarmac=standard(0xffffff,{map:tarmacMap});
   tarmac.onBeforeCompile=shadeAsphalt;
-  function pavedTarmac(parent,name,w,h,d,x,y,z){
-    const pavement=box(parent,w,h,d,tarmac,x,y,z);
-    const {position,normal,uv}=pavement.geometry.attributes;
-    // Use the same airport coordinates for adjacent pieces so the grain lines up.
-    for(let i=0;i<uv.count;i++){
-      if(normal.getY(i)===1)uv.setXY(i,(x+position.getX(i))/tarmacTileSize,-(z+position.getZ(i))/tarmacTileSize);
-    }
+  function paintTaxiMarkings(context,markings,x=0,z=0){
+    context.fillStyle='#ffda54';
+    for(const [markX,markZ,w,d] of markings)context.fillRect(markX-x-w/2,markZ-z-d/2,w,d);
+  }
+  function pavedTarmac(parent,name,w,h,d,x,y,z,markings){
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.ceil(w*7);canvas.height=Math.ceil(d*7);
+    const context=canvas.getContext('2d');
+    context.scale(canvas.width/w,canvas.height/d);
+    context.translate(w/2-x,d/2-z);
+    // Use airport coordinates to keep the asphalt grain and painted lines continuous at joins.
+    const pattern=context.createPattern(tarmacCanvas,'repeat');
+    pattern.setTransform({a:tarmacTileSize/tarmacCanvas.width,d:tarmacTileSize/tarmacCanvas.height});
+    context.fillStyle=pattern;
+    context.fillRect(x-w/2,z-d/2,w,d);
+    paintTaxiMarkings(context,markings);
+    const map=new THREE.CanvasTexture(canvas);
+    map.name=name+' with painted taxi markings';
+    map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=8;
+    const surface=tarmac.clone();surface.map=map;surface.onBeforeCompile=shadeAsphalt;
+    const pavement=box(parent,w,h,d,[tarmac,tarmac,surface,tarmac,tarmac,tarmac],x,y,z);
     pavement.name=name;
     pavement.receiveShadow=true;
+    return pavement;
   }
-  function pavedRunway(parent,airport,x,y,z){
+  function pavedRunway(parent,airport,x,y,z,taxiMarkings){
     const {width,length}=airport,featured=airport===AIRPORT;
     const canvas=document.createElement('canvas');
     canvas.width=featured?512:256;canvas.height=featured?8192:4096;
@@ -1103,6 +1124,7 @@ export function buildWorld(scene){
     for(let stripe=0;stripe<stripeCount;stripe++){
       rectangle(0,-centerlineLength/2+stripeLength/2+stripe*spacing,.75,stripeLength);
     }
+    paintTaxiMarkings(context,taxiMarkings,x,z);
 
     const texture=new THREE.CanvasTexture(canvas);
     texture.name=airport.name+' runway paint';texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=featured?16:8;
@@ -1131,22 +1153,20 @@ export function buildWorld(scene){
         `);
       }
     };
-    const runway=box(parent,width,.22,length,[asphalt,asphalt,surface,asphalt,asphalt,asphalt],x,y,z);
+    const runway=box(parent,width,RUNWAY_DECK.paved.thickness,length,[asphalt,asphalt,surface,asphalt,asphalt,asphalt],x,y,z);
     runway.name=airport.name+' paved runway';runway.receiveShadow=true;
+    return runway;
   }
   const cloudrestZ=AIRPORT.z,apron=AIRPORT_APRONS[0];
-  pavedRunway(scene,AIRPORT,AIRPORT.x,20.13,cloudrestZ);
-  box(scene,83,.04,1140,grass,AIRPORT.x,20.02,cloudrestZ).receiveShadow=true;
-  pavedTarmac(scene,'Cloudrest apron',apron.w,.12,apron.d,apron.x,20.12,apron.z);
-  pavedTarmac(scene,'Cloudrest taxiway',30,.22,apron.taxiD,-343,20.13,apron.taxiZ);
-  // Yellow taxi centerlines connect the runway, apron, and marked parking bays.
-  box(scene,118,.04,taxiLineWidth,taxiPaint,-359,20.27,apron.taxiZ);
-  box(scene,taxiLineWidth,.04,170,taxiPaint,apron.x,20.27,apron.z);
+  const cloudrestTaxiMarkings=[[-359,apron.taxiZ,118,taxiLineWidth],[apron.x,apron.z,taxiLineWidth,170]];
   for(const offset of [205,265,375]){
     const z=cloudrestZ+offset;
-    box(scene,34,.04,parkingLineWidth,taxiPaint,-433,20.28,z);
-    box(scene,parkingLineWidth,.04,16,taxiPaint,-447,20.28,z);
+    cloudrestTaxiMarkings.push([-433,z,34,parkingLineWidth],[-447,z,parkingLineWidth,16]);
   }
+  const cloudrestRunway=pavedRunway(scene,AIRPORT,AIRPORT.x,AIRPORT.elevation+RUNWAY_DECK.paved.mid,cloudrestZ,cloudrestTaxiMarkings);
+  box(scene,83,.04,1140,grass,AIRPORT.x,20.02,cloudrestZ).receiveShadow=true;
+  const cloudrestApron=pavedTarmac(scene,'Cloudrest apron',apron.w,.12,apron.d,apron.x,20.12,apron.z,cloudrestTaxiMarkings);
+  const cloudrestTaxiway=pavedTarmac(scene,'Cloudrest taxiway',30,.22,apron.taxiD,-343,20.13,apron.taxiZ,cloudrestTaxiMarkings);
   // Hangars, terminal, and watchtower.
   const hangars=[],metal=standard(0x8b9c98,{metalness:.35,roughness:.6}),trim=standard(0xd9dccb),roofMetal=standard(0x49635f,{metalness:.45}),safetyYellow=standard(0xe8b34f),lamp=standard(0xffe6ab,{emissive:0xffc66d,emissiveIntensity:.8});
   function hangarWallMaterial(source){
@@ -1237,7 +1257,8 @@ export function buildWorld(scene){
     path.lineTo(x+width/2,z+depth/2);path.lineTo(x-width/2,z+depth/2);path.closePath();
     return path;
   }
-  const roofShape=roofRectangle(new THREE.Shape(),0,0,51,27.1);
+  // Stop each roof slope short of the centerline and cover the joint with a raised ridge cap.
+  const roofShape=roofRectangle(new THREE.Shape(),0,-.125,51,26.85);
   for(const x of skylightCenters)roofShape.holes.push(roofRectangle(new THREE.Path(),x,0,skylightWidth,skylightDepth));
   const roofSection=new THREE.ExtrudeGeometry(roofShape,{depth:.6,bevelEnabled:false}).rotateX(-Math.PI/2).translate(0,-.3,0);
   const skylightPane=new THREE.PlaneGeometry(skylightWidth,skylightDepth).rotateX(-Math.PI/2);
@@ -1245,6 +1266,34 @@ export function buildWorld(scene){
   const wallJoint=standard(0x3c4441),headerBeamHeight=.34,headerBeamDepth=.30;
   const rearBraceMetal=standard(0x79766b,{metalness:.16,roughness:.74});
   const skylightMullion=new THREE.BoxGeometry(.2,.64,skylightDepth);
+  function hangarSkin(name,width,height,paint){
+    const canvas=document.createElement('canvas');
+    canvas.width=width*24;canvas.height=height*24;
+    const context=canvas.getContext('2d');
+    context.fillStyle='#'+metal.color.getHexString();
+    context.fillRect(0,0,canvas.width,canvas.height);
+    context.translate(canvas.width/2,canvas.height);
+    context.scale(24,-24);
+    const trimColor='#'+trim.color.getHexString(),windowColor='#'+glass.color.getHexString();
+    paint(context,trimColor,windowColor);
+    const map=new THREE.CanvasTexture(canvas);
+    map.name=name;map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=8;
+    const material=metal.clone();material.color.setHex(0xffffff);material.map=map;
+    return material;
+  }
+  const sideSkin=hangarSkin('Hangar side paint and clerestories',48,18,(context,trimColor,windowColor)=>{
+    context.fillStyle=trimColor;
+    for(let x=-22;x<=22;x+=4)context.fillRect(x-.09,.5,.18,17);
+    for(let x=-16;x<=16;x+=8){
+      context.fillStyle=windowColor;context.fillRect(x-2.9,13,5.8,3);
+      context.fillStyle=trimColor;context.fillRect(x-.08,12.9,.16,3.2);
+    }
+  });
+  const doorSkin=hangarSkin('Hangar door paint and windows',12,15,(context,trimColor,windowColor)=>{
+    context.fillStyle=trimColor;
+    for(let z=-5;z<=5;z+=2)context.fillRect(z-.09,.5,.18,14);
+    context.fillStyle=windowColor;context.fillRect(-4,10.6,8,2.2);
+  });
   function addHangarWallPhoto(hangar,name,material,geometry,x,z,rotation){
     const photo=mesh(hangar,geometry,material,x,hangarFloor,z);
     photo.name=name;
@@ -1308,7 +1357,8 @@ export function buildWorld(scene){
         .name='Hangar rear bay joint';
     }
     for(const side of [-1,1]){
-      box(hangar,48,18,1,metal,0,9,side*26);
+      const wall=box(hangar,48,18,1,[metal,metal,metal,metal,side===1?sideSkin:metal,side===-1?sideSkin:metal],0,9,side*26);
+      wall.name='Hangar exterior side with painted seams';
       addHangarWallPhoto(hangar,'Hangar side wall photo',sideWallMaterial,sideWallPhoto,rearWallX+sideWallWidth/2,side*sideWallZ,side===1?Math.PI:0);
       box(hangar,47.7,headerBeamHeight,headerBeamDepth,wallJoint,.25,ceilingAt(sideWallZ)-.09,side*sideWallZ).name='Hangar side header beam';
       box(hangar,47.7,.22,.26,wallJoint,.25,hangarFloor+.08,side*(sideWallZ-.02));
@@ -1316,29 +1366,28 @@ export function buildWorld(scene){
       const rearHeader=box(hangar,headerBeamDepth,headerBeamHeight,sideWallZ/Math.cos(roofPitch),wallJoint,-23.39,ceilingAt(sideWallZ/2)-.09,side*sideWallZ/2);
       rearHeader.name='Hangar rear header beam';
       rearHeader.rotation.x=side*roofPitch;
-      // Raised seams, contrasting sill, and clerestory windows along both sides.
+      // The sill is solid trim; seams and clerestory details are painted onto the wall.
       box(hangar,49,1.3,1.4,trim,0,1,side*26);
-      for(let x=-22;x<=22;x+=4)box(hangar,.18,17,.35,trim,x,9,side*26.6);
-      for(let x=-16;x<=16;x+=8){box(hangar,5.8,3,.15,glass,x,14.5,side*26.7);box(hangar,.16,3.2,.3,trim,x,14.5,side*26.8);}
       const roofSlope=new THREE.Group();
       roofSlope.position.set(0,21.5,side*13);roofSlope.rotation.x=side*roofPitch;hangar.add(roofSlope);
-      mesh(roofSlope,roofSection,roofMetal).name='Hangar roof with skylight openings';
+      const roofPanel=mesh(roofSlope,roofSection,roofMetal);
+      roofPanel.name='Hangar roof with skylight openings';
+      if(side<0)roofPanel.rotation.y=Math.PI;
       for(const x of skylightCenters){
         mesh(roofSlope,skylightPane,skylightGlass,x,.28,0).name='Hangar skylight';
         mesh(roofSlope,skylightMullion,roofMetal,x,0,0);
       }
-      box(hangar,51,.5,.6,trim,0,18,side*26.4);
+      box(hangar,51.3,.54,.74,trim,0,18.04,side*26.25).name='Hangar eave flashing';
       // Sliding door leaves frame a recessed, open central bay.
       box(hangar,1.2,18,2,trim,24,9,side*25);
-      box(hangar,.65,15,12,metal,24.4,7.5,side*18);
-      for(let doorZ=13;doorZ<=23;doorZ+=2)box(hangar,.2,14,.18,trim,24.85,7.5,side*doorZ);
-      box(hangar,.2,2.2,8,glass,24.85,11.7,side*18);
+      const door=box(hangar,.65,15,12,[doorSkin,metal,metal,metal,metal,metal],24.4,7.5,side*18);
+      door.name='Hangar sliding door with painted seams';
       box(hangar,.4,1,2,lamp,25.1,17,side*17);
       box(hangar,.22,.1,17,paint,42,.15,side*11);
       const bollard=mesh(hangar,new THREE.CylinderGeometry(.4,.4,2.3,8),safetyYellow,28,1.15,side*25);bollard.castShadow=true;
     }
     box(hangar,1.8,2,52,trim,24,17,0);
-    box(hangar,51,.55,1.1,trim,0,25,0);
+    box(hangar,51.3,.55,1.1,trim,0,25.35,0).name='Hangar ridge cap';
     // Solid gable and ridge trim close the joints above the bay and along the roof.
     mesh(hangar,rearPeakWall,metal,23.5,0,0).rotation.y=Math.PI/2;
     box(hangar,49,.31,.9,wallJoint,0,ceilingAt(0)-.16,0);
@@ -1356,20 +1405,25 @@ export function buildWorld(scene){
     obstacles.push(index===0?courseHangarObstacle:{x:-475,z,w:52,d:56,top:47.5});
   }
   const terminalZ=cloudrestZ+50;
-  box(scene,36,11,25,stone,-430,25.5,terminalZ).castShadow=true;box(scene,38,1,28,roof,-430,31.5,terminalZ);
-  box(scene,9,25,9,stone,-458,32.5,terminalZ).castShadow=true;
-  box(scene,13,7,13,makeControlTowerGlass(),-458,48.5,terminalZ).castShadow=true;
-  box(scene,15,1,15,roof,-458,52.5,terminalZ).castShadow=true;
+  const terminal=box(scene,36,11,25,stone,-430,25.5,terminalZ);
+  terminal.name='Cloudrest terminal';terminal.castShadow=true;
+  const terminalRoof=box(scene,38,1,28,roof,-430,31.5,terminalZ);
+  const controlTowerBase=box(scene,9,25,9,stone,-458,32.5,terminalZ);
+  controlTowerBase.name='Cloudrest control tower shaft';controlTowerBase.castShadow=true;
+  const controlTowerCab=box(scene,13,7,13,makeControlTowerGlass(),-458,48.5,terminalZ);
+  controlTowerCab.name='Cloudrest original control cab';
+  controlTowerCab.castShadow=true;
+  const controlTowerRoof=box(scene,15,1,15,roof,-458,52.5,terminalZ);
+  controlTowerRoof.name='Cloudrest control tower roof';controlTowerRoof.castShadow=true;
   obstacles.push({x:-430,z:terminalZ,w:42,d:28,top:32},{x:-458,z:terminalZ,w:16,d:16,top:54});
   const parked=makeAircraft().group;parked.position.set(-414,AIRPORT.elevation+GROUND_CLEARANCE,cloudrestZ+300);parked.rotation.y=Math.PI/2;scene.add(parked);
   // Ridgeview, a second landable airfield north-east along the river.
   const remote=new THREE.Group(),a=SECOND_AIRPORT;remote.name=a.name;remote.position.set(a.x,a.elevation,a.z);scene.add(remote);
   box(remote,a.width+24,.04,a.length+40,grass,0,.02,0).receiveShadow=true;
-  pavedRunway(remote,a,0,.13,0);
-  pavedTarmac(remote,'Ridgeview apron',140,.12,230,100,.12,100);
-  pavedTarmac(remote,'Ridgeview taxiway',5,.22,20,27.5,.13,80);
-  box(remote,100,.04,taxiLineWidth,taxiPaint,50,.26,80);
-  box(remote,taxiLineWidth,.04,180,taxiPaint,100,.26,100);
+  const ridgeviewTaxiMarkings=[[50,80,100,taxiLineWidth],[100,100,taxiLineWidth,180]];
+  pavedRunway(remote,a,0,RUNWAY_DECK.paved.mid,0,ridgeviewTaxiMarkings);
+  pavedTarmac(remote,'Ridgeview apron',140,.12,230,100,.12,100,ridgeviewTaxiMarkings);
+  pavedTarmac(remote,'Ridgeview taxiway',5,.22,20,27.5,.13,80,ridgeviewTaxiMarkings);
   const remoteHangar=hangars[0].clone(true);remoteHangar.name='Ridgeview Hangar';remoteHangar.position.set(a.x+175,a.elevation+.2,a.z+100);remoteHangar.rotation.y=Math.PI;scene.add(remoteHangar);
   const remoteFinish=remoteHangar.getObjectByName('Polished hangar concrete');
   remoteFinish.material=polishedConcrete.clone();
@@ -1386,19 +1440,46 @@ export function buildWorld(scene){
   obstacles.push({x:a.x+175,z:a.z+100,w:52,d:56,top:a.elevation+27.5},{x:a.x+155,z:a.z-15,w:38,d:28,top:a.elevation+12},{x:a.x+190,z:a.z-15,w:16,d:16,top:a.elevation+31});
   remote.traverse(o=>{if(o.isMesh)o.receiveShadow=true;});
   // A little town: warm plaster, terracotta roofs, gardens, a church, and tree-lined roads.
-  for(const x of [-1060,-895,-730,-565])box(scene,11,.05,1100,road,x,20.08,cloudrestZ+115).receiveShadow=true;
-  for(const offset of [-310,-90,130,350,570])box(scene,520,.05,10,road,-810,20.09,cloudrestZ+offset).receiveShadow=true;
+  const cloudrestRoads=[];
+  function addCloudrestStreet(x,y,z,w,d){
+    const street=box(scene,w,.05,d,road,x,y,z);
+    street.name='Cloudrest town street';
+    street.receiveShadow=true;
+    mapCloudrestAsphalt(street.geometry,x,z);
+    cloudrestRoads.push(street);
+  }
+  for(const x of cloudrestStreets.northSouth)addCloudrestStreet(x,20.08,cloudrestZ+115,11,1100);
+  for(const offset of cloudrestStreets.eastWest)addCloudrestStreet(-810,20.09,cloudrestZ+offset,520,cloudrestCrossStreetWidth);
   const houseLights=createHouseLights(scene,randomGenerator(86753));
   const houseMaterials=[0xe1c89d,0xc9c6aa,0xe3d4b6,0xd4ba8c,0xc3c6ae].map(c=>standard(c));
+  const houseSeeds=[];
   for(let row=0;row<5;row++)for(let col=0;col<8;col++){
     const x=-1025+col*58+(random()-.5)*13,z=cloudrestZ-250+row*180+random()*50,w=15+random()*9,d=18+random()*10,h=8+random()*7;
-    box(scene,w+5,.08,d+7,grass,x,20.1,z);const home=box(scene,w,h,d,houseMaterials[Math.floor(random()*houseMaterials.length)],x,20+h/2,z);home.castShadow=true;home.receiveShadow=true;
-    const roofMesh=mesh(scene,new THREE.ConeGeometry(Math.max(w,d)*.77,h*.55,4),roof,x,20+h+h*.275,z);roofMesh.rotation.y=Math.PI/4;roofMesh.scale.z=d/w;roofMesh.castShadow=true;
-    box(scene,w*.75,h*.25,.06,glass,x,20+h*.65,z-d/2-.04);box(scene,2,4,2,stone,x+w*.2,20+h+4,z);
-    houseLights.addHouse({x,z,w,d,h});
-    obstacles.push({x,z,w,d,top:20+h*1.6});
+    const wallMaterial=houseMaterials[Math.floor(random()*houseMaterials.length)];
+    houseSeeds.push({x,z,w,d,h,wallMaterial,wallColor:wallMaterial.color});
   }
-  const church=new THREE.Group();church.name='Cloudrest church';church.position.set(-815,20,cloudrestZ+555);scene.add(church);
+  const cloudrestHouses=layoutCloudrestHouses(houseSeeds);
+  const simpleHouses=new THREE.Group();
+  simpleHouses.name='Cloudrest simple house walls and gardens';
+  scene.add(simpleHouses);
+  for(const house of cloudrestHouses){
+    const {x,z,w,d,h,flipped,wallMaterial}=house;
+    const front=flipped?1:-1;
+    box(simpleHouses,w+5,.08,d+7,grass,x,AIRPORT.elevation+.1,z);
+    const home=box(simpleHouses,w,h,d,wallMaterial,x,AIRPORT.elevation+h/2,z);
+    home.castShadow=home.receiveShadow=true;
+    box(simpleHouses,w*.75,h*.25,.06,glass,x,AIRPORT.elevation+h*.65,z+front*(d/2+.04));
+    houseLights.addHouse(house);
+    obstacles.push({x,z,w,d,top:AIRPORT.elevation+h*1.6});
+  }
+  const cloudrestHouseMaterials=makeCloudrestHouseMaterials();
+  const cloudrestHouseRoofs=createCloudrestHouseRoofs(cloudrestHouses,cloudrestHouseMaterials);
+  scene.add(cloudrestHouseRoofs);
+  const originalChurchZ=cloudrestZ+555;
+  const valleyPlusChurchZ=cloudrestZ+cloudrestStreets.eastWest.at(-1)+cloudrestCrossStreetWidth/2+43;
+  const church=new THREE.Group();church.name='Cloudrest church';church.position.set(-815,20,originalChurchZ);scene.add(church);
+  const churchObstacle={x:church.position.x,z:originalChurchZ-10,w:32,d:70,top:76};
+  obstacles.push(churchObstacle);
   box(church,30,15,45,stone,0,7.5,0).castShadow=true;
   box(church,10,36,10,stone,0,18,-27).castShadow=true;
   mesh(church,new THREE.ConeGeometry(8,20,4),standard(0x4d746e),0,46,-27).rotation.y=Math.PI/4;
@@ -1431,12 +1512,62 @@ export function buildWorld(scene){
       glow.rotation.y=window.rotation.y;
     }
   }
-  obstacles.push({x:-815,z:church.position.z-10,w:32,d:65,top:76});
+  let cloudrestValleyPlus,garageObstacles,cloudrestGroundShadows,cloudrestPickup;
+  function setCloudrestValleyPlus(enabled,sunOffset){
+    if(!enabled&&!cloudrestValleyPlus)return;
+    church.position.z=enabled?valleyPlusChurchZ:originalChurchZ;
+    church.rotation.y=enabled?Math.PI:0;
+    churchWindowLights.position.copy(church.position);
+    churchWindowLights.rotation.copy(church.rotation);
+    churchObstacle.z=church.position.z+(enabled?10:-10);
+    if(!cloudrestValleyPlus){
+      garageObstacles=cloudrestHouses.flatMap(house=>house.garage?[house.garage]:[]);
+      cloudrestValleyPlus=createCloudrestValleyPlus(cloudrestHouses,church,controlTowerCab.position,terminal,groundMeshHeight,
+        randomGenerator(52831),grass,glass,tarmac,hangars.slice(0,2).map(hangar=>hangar.position),controlTowerBase,terminalRoof,cloudrestHouseMaterials);
+      scene.add(cloudrestValleyPlus);
+    }
+    if(enabled&&!cloudrestGroundShadows){
+      terminalRoof.castShadow=true;
+      cloudrestGroundShadows=bakeCloudrestShadows(
+        [terminal,terminalRoof,controlTowerBase,controlTowerRoof,church,...hangars.slice(0,2),cloudrestHouseRoofs,cloudrestValleyPlus],sunOffset);
+      const receivers=new Set([terrain.material,grass,tarmac,polishedConcrete,
+        ...[cloudrestRunway,cloudrestApron,cloudrestTaxiway].map(surface=>surface.material[2])]);
+      const churchDetails=cloudrestValleyPlus.getObjectByName('Cloudrest church exterior details');
+      churchDetails.traverse(part=>{if(part.isMesh)receivers.add(part.material);});
+      receivers.add(cloudrestValleyPlus.getObjectByName('Cloudrest park entry path').material);
+      receivers.add(cloudrestValleyPlus.getObjectByName('Cloudrest concrete driveways').material);
+      receivers.add(cloudrestValleyPlus.getObjectByName('Cloudrest terminal entry landing').material);
+      for(const material of receivers)receiveCloudrestShadows(material,cloudrestGroundShadows);
+    }
+    if(enabled&&!cloudrestPickup){
+      // Add the moving pickup after the static building silhouettes have been baked.
+      cloudrestPickup=createCloudrestPickup(cloudrestValleyPlus.getObjectByName('Cloudrest parking lot pavement'));
+      cloudrestValleyPlus.add(cloudrestPickup.truck);
+    }
+    if(cloudrestGroundShadows){
+      cloudrestGroundShadows.enabled.value=Number(enabled);
+      for(const caster of cloudrestGroundShadows.casters)caster.castShadow=!enabled;
+      terminalRoof.castShadow=false;
+    }
+    cloudrestValleyPlus.visible=enabled;
+    controlTowerCab.visible=!enabled;
+    for(const street of cloudrestRoads)street.material=enabled?tarmac:road;
+    for(const garage of [...garageObstacles,...cloudrestValleyPlus.userData.municipalObstacles]){
+      const index=obstacles.indexOf(garage);
+      if(enabled&&index<0)obstacles.push(garage);
+      else if(!enabled&&index>=0)obstacles.splice(index,1);
+    }
+    simpleHouses.visible=!enabled;
+    return cloudrestValleyPlus;
+  }
+  function updateCloudrestPickup(dt){
+    if(cloudrestValleyPlus?.visible)cloudrestPickup.update(dt);
+  }
   const south=new THREE.Group(),strip=SOUTH_STRIP,village=SOUTH_SETTLEMENT;
   south.name='Southdell settlement and dirt strip';south.position.y=strip.elevation;scene.add(south);
   const dirt=standard(0x9f7550),markerPaint=standard(0xe4d8b9),barnRoof=standard(0x6b6051);
   const stripSurface=makeDirtRunwaySurface(randomGenerator(23191));
-  const dirtRunway=box(south,strip.width,.08,strip.length,[dirt,dirt,stripSurface,dirt,dirt,dirt],strip.x,.07,strip.z);
+  const dirtRunway=box(south,strip.width,RUNWAY_DECK.dirt.thickness,strip.length,[dirt,dirt,stripSurface,dirt,dirt,dirt],strip.x,RUNWAY_DECK.dirt.mid,strip.z);
   dirtRunway.name='Southdell dirt runway';dirtRunway.receiveShadow=true;
   const turnout=AIRPORT_APRONS.find(apron=>apron.airport===strip);
   addDirtRunwayMarkers(south,strip,turnout);
@@ -1454,9 +1585,25 @@ export function buildWorld(scene){
     houseLights.addHouse({x,z,w,d,h,baseY:strip.elevation});
     obstacles.push({x,z,w,d,top:strip.elevation+h*1.55});
   }
-  box(south,29,9,24,metal,turnout.x-32,4.5,turnout.z).castShadow=true;
-  box(south,32,1.3,27,barnRoof,turnout.x-32,9.65,turnout.z).castShadow=true;
-  obstacles.push({x:turnout.x-32,z:turnout.z,w:32,d:27,top:strip.elevation+10.3});
+  const shedX=turnout.x-32,shedZ=turnout.z;
+  box(south,29,9,24,metal,shedX,4.5,shedZ).castShadow=true;
+  box(south,32,1.3,27,barnRoof,shedX,9.65,shedZ).castShadow=true;
+  const shedFront=new THREE.Group();shedFront.name='Southdell shed frontage';
+  shedFront.position.set(shedX+14.5,0,shedZ);shedFront.rotation.y=Math.PI/2;south.add(shedFront);
+  const shedDoor=standard(0x465955,{roughness:.86}),shedRibs=standard(0x687b70,{roughness:.83});
+  box(shedFront,11.9,5.95,.20,trim,0,3.07,.10).receiveShadow=true;
+  const doorPanel=box(shedFront,11.35,5.59,.18,shedDoor,0,2.97,.235);
+  doorPanel.name='Southdell shed sliding door';doorPanel.receiveShadow=true;
+  box(shedFront,.11,5.59,.10,shedRibs,0,2.97,.355);
+  for(const side of [-1,1]){
+    for(const offset of [1.38,2.76,4.14])box(shedFront,.09,5.35,.075,shedRibs,side*offset,2.97,.34);
+    box(shedFront,.15,.56,.15,trim,side*.40,2.59,.41);
+    box(shedFront,4.25,1.65,.17,trim,side*5.55,7.58,.095);
+    const highWindow=box(shedFront,3.86,1.27,.13,glass,side*5.55,7.58,.208);
+    highWindow.name='Southdell shed high window';highWindow.receiveShadow=true;
+    box(shedFront,.12,1.32,.10,trim,side*5.55,7.58,.29);
+  }
+  obstacles.push({x:shedX,z:shedZ,w:32,d:27,top:strip.elevation+10.3});
   const sockX=strip.x-41,sockZ=strip.z-125;
   box(south,.35,7,.35,trim,sockX,3.5,sockZ);
   const southSock=mesh(south,new THREE.CylinderGeometry(.46,.92,3.6,12,1,true),safetyYellow,sockX-1.8,6.8,sockZ);
@@ -1536,9 +1683,26 @@ export function buildWorld(scene){
   const pines=new THREE.InstancedMesh(new THREE.ConeGeometry(5,19,7),standard(0x346553),treeCapacity);
   const tops=new THREE.InstancedMesh(new THREE.ConeGeometry(3.8,14,6),standard(0x52826a),treeCapacity),dummy=new THREE.Object3D();
   let count=0;
-  function plantTree(x,y,z,nextRandom){
+  function plantTree(x,y,z,nextRandom,clustered=false){
     const s=.7+nextRandom()*1.35;
-    dummy.position.set(x,y+3*s,z);dummy.scale.setScalar(s);dummy.rotation.y=nextRandom()*Math.PI;dummy.updateMatrix();trunks.setMatrixAt(count,dummy.matrix);
+    const rotation=nextRandom()*Math.PI;
+    if(clustered){
+      const heightVariation=nextRandom(), spread=nextRandom(), colorVariation=nextRandom();
+      const height=s*(.82+heightVariation*.30),width=s*(.64+spread*.62);
+      dummy.rotation.y=rotation*2;
+      dummy.position.set(x,y+3.6*height,z);
+      dummy.scale.set(.78*width,1.2*height,.78*width);
+      dummy.updateMatrix();trunks.setMatrixAt(count,dummy.matrix);
+      dummy.position.y=y;
+      dummy.scale.set(width,height,width*(.78+colorVariation*.34));
+      dummy.updateMatrix();pines.setMatrixAt(count,dummy.matrix);
+      const brightness=.62+colorVariation*.38;
+      const tint=new THREE.Color().setRGB(brightness*(.80+heightVariation*.28),brightness,brightness*(.69+spread*.34));
+      pines.setColorAt(count,tint);
+      count++;
+      return;
+    }
+    dummy.position.set(x,y+3*s,z);dummy.scale.setScalar(s);dummy.rotation.y=rotation;dummy.updateMatrix();trunks.setMatrixAt(count,dummy.matrix);
     dummy.position.y=y+12*s;dummy.updateMatrix();pines.setMatrixAt(count,dummy.matrix);
     dummy.position.y=y+22*s;dummy.updateMatrix();tops.setMatrixAt(count,dummy.matrix);
     const tint=new THREE.Color().setHSL(.39+nextRandom()*.035,.18+nextRandom()*.12,.27+nextRandom()*.17);
@@ -1552,18 +1716,18 @@ export function buildWorld(scene){
       if(Math.abs(x-village.x)<225&&Math.abs(z-village.z)<265)continue;
       if(nearBridgeRoad(x,z)||nearSouthdellWaterBank(x,z)||Math.hypot(x-lakeDock.cabinX,z-lakeDock.cabinZ)<40)continue;
       if(clustered&&nextRandom()>.025+.94*groveCover(x,z,y)**1.25)continue;
-      plantTree(x,clustered?groundMeshHeight(x,z):y,z,nextRandom);
+      plantTree(x,clustered?groundMeshHeight(x,z):y,z,nextRandom,clustered);
     }
   }
   plantTrees(2400,-7500,6000,random);
   plantTrees(treeCount,6000,22300,southernTerrainRandom);
-  function plantSouthdellHill() {
+  function plantSouthdellHill(clustered=false) {
     const hillRandom=randomGenerator(18427);
     for(let i=0;i<hillTreeCount;i++){
       const angle=hillRandom()*Math.PI*2,radius=Math.sqrt(hillRandom())*.86;
       const x=SOUTHDELL_HILL.x+Math.cos(angle)*radius*SOUTHDELL_HILL.radiusX;
       const z=SOUTHDELL_HILL.z+Math.sin(angle)*radius*SOUTHDELL_HILL.radiusZ;
-      plantTree(x,groundMeshHeight(x,z),z,hillRandom);
+      plantTree(x,groundMeshHeight(x,z),z,hillRandom,clustered);
     }
   }
   plantSouthdellHill();
@@ -1576,7 +1740,11 @@ export function buildWorld(scene){
       matrices:mesh.instanceMatrix.array.slice(), colors:mesh.instanceColor?.array.slice()
     }))};
   }
-  let originalForest, valleyGroves, grovesActive=false;
+  const originalTrunk=trunks.geometry, originalCrown=pines.geometry;
+  let originalForest, valleyGroves, valleyTrunk, valleyCrown, grovesActive=false;
+  const closeTreeCapacity=48;
+  const closeTreeTransform=new THREE.Matrix4(), closeTreeColor=new THREE.Color();
+  let closeCanopies,detailPosition,detailIndices=[];
   function setValleyGroves(enabled){
     if(enabled===grovesActive)return;
     if(enabled&&!valleyGroves){
@@ -1584,14 +1752,28 @@ export function buildWorld(scene){
       count=0;
       plantTrees(2400,-7500,6000,randomGenerator(712567),true);
       plantTrees(treeCount,6000,22300,randomGenerator(258077),true);
-      plantSouthdellHill();
+      plantSouthdellHill(true);
       valleyGroves=snapshotForest();
+      valleyTrunk=new THREE.CylinderGeometry(.54,.85,6,4);
+      valleyCrown=makeValleyConiferCrown();
+      closeCanopies=new THREE.InstancedMesh(makeDetailedConiferCrown(),pines.material,closeTreeCapacity);
+      closeCanopies.name='Valley Plus close conifer crowns';
+      closeCanopies.frustumCulled=false;
+      closeCanopies.count=0;
+      closeCanopies.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      scene.add(closeCanopies);
     }
     const preset=enabled?valleyGroves:originalForest;
+    trunks.geometry=enabled?valleyTrunk:originalTrunk;
+    pines.geometry=enabled?valleyCrown:originalCrown;
+    pines.material.vertexColors=enabled;
+    pines.material.needsUpdate=true;
+    tops.visible=!enabled;
     count=preset.count;
     for(let i=0;i<forestMeshes.length;i++){
       const mesh=forestMeshes[i], saved=preset.meshes[i];
       mesh.count=count;
+      mesh.instanceMatrix.clearUpdateRanges();
       mesh.instanceMatrix.array.set(saved.matrices);
       mesh.instanceMatrix.needsUpdate=true;
       if(saved.colors){
@@ -1600,7 +1782,54 @@ export function buildWorld(scene){
       }
       mesh.boundingSphere=null;
     }
+    closeCanopies.visible=enabled;
+    closeCanopies.count=0;
+    detailPosition=null;
+    detailIndices=[];
     grovesActive=enabled;
+  }
+  function updateValleyConifers({x,y,z}){
+    if(!grovesActive)return;
+    if(detailPosition&&Math.hypot(x-detailPosition.x,z-detailPosition.z)<65&&Math.abs(y-detailPosition.y)<45)return;
+    detailPosition={x,y,z};
+    const [trunkSource,crownSource]=valleyGroves.meshes;
+    const crownMatrices=crownSource.matrices;
+    const candidates=[];
+    for(let index=0;index<valleyGroves.count;index++){
+      const offset=index*16;
+      const dx=crownMatrices[offset+12]-x,dy=crownMatrices[offset+13]-y,dz=crownMatrices[offset+14]-z;
+      const distance=dx*dx+dy*dy+dz*dz;
+      if(Math.abs(dy)<195&&distance<420**2)candidates.push({index,distance});
+    }
+    const next=candidates.sort((a,b)=>a.distance-b.distance).slice(0,closeTreeCapacity).map(tree=>tree.index);
+    if(next.length===detailIndices.length&&next.every((index,i)=>index===detailIndices[i]))return;
+    for(const index of detailIndices){
+      const offset=index*16;
+      pines.instanceMatrix.array.set(crownMatrices.subarray(offset,offset+16),offset);
+      trunks.instanceMatrix.array.set(trunkSource.matrices.subarray(offset,offset+16),offset);
+      pines.instanceMatrix.addUpdateRange(offset,16);
+      trunks.instanceMatrix.addUpdateRange(offset,16);
+    }
+    for(const [slot,index] of next.entries()){
+      const offset=index*16;
+      closeTreeTransform.fromArray(crownMatrices,offset);
+      closeCanopies.setMatrixAt(slot,closeTreeTransform);
+      closeTreeColor.fromArray(crownSource.colors,index*3);
+      closeCanopies.setColorAt(slot,closeTreeColor);
+      // Replace the distant silhouette in place and extend the visible trunk to the layered crown.
+      pines.instanceMatrix.array.fill(0,offset,offset+12);
+      const trunkMatrix=trunks.instanceMatrix.array;
+      trunkMatrix[offset+5]*=1.35;
+      trunkMatrix[offset+13]+=(trunkMatrix[offset+13]-crownMatrices[offset+13])*.35;
+      pines.instanceMatrix.addUpdateRange(offset,16);
+      trunks.instanceMatrix.addUpdateRange(offset,16);
+    }
+    closeCanopies.count=next.length;
+    closeCanopies.instanceMatrix.needsUpdate=true;
+    if(closeCanopies.instanceColor)closeCanopies.instanceColor.needsUpdate=true;
+    pines.instanceMatrix.needsUpdate=true;
+    trunks.instanceMatrix.needsUpdate=true;
+    detailIndices=next;
   }
   // A timber bridge across the river adds a landmark on the northern circuit.
   const bridgeZ=-1200,bridgeX=riverX(bridgeZ),wood=standard(0x956b47);
@@ -1647,7 +1876,7 @@ export function buildWorld(scene){
       const parent=previous.parent;parent.remove(previous);parent.add(next);parkedAircraft[i]=next;
     }
   }
-  const markingMaterials=new Set([paint,taxiPaint,markerPaint]);
+  const markingMaterials=new Set([paint,markerPaint]);
   scene.traverse(part=>{
     if(part.isMesh&&markingMaterials.has(part.material))part.receiveShadow=true;
   });
@@ -1671,7 +1900,7 @@ export function buildWorld(scene){
   hangars[1].add(homePickup);
   const homeMarker=airportMarkers[0],airportLighting=createAirportLighting(scene,AIRPORTS,hangarFootprints),hangarLighting=createHangarLighting(scene,hangars);
   obstacles.push({...CLOUDREST_TAXIWAY_LIGHT,w:.5,d:.5,top:45.5},{x:SECOND_AIRPORT.x+148,z:SECOND_AIRPORT.z+60,w:.5,d:.5,top:SECOND_AIRPORT.elevation+25.5});
-  return {sky,sun,water,lakeSurface,setValleyPlusRiverRipples,setValleyGroves,bridge,southBridge,waterLanding,floatWaterEffects:createFloatWaterEffects(scene,water),deliveryParking:addDeliveryParking(scene),homePickup,updateRunwayFocus,setRunwayDarkening,airportLighting,houseLights,hangarLighting,hangars,parkedAircraft,setParkedLivery,remoteAirport:remote,southSettlement:south,dirtRunway,airportMarkers,gates,courseHoops,setObstacleCourse,homeMarker,obstacles,terrain,trees:count};
+  return {sky,sun,water,lakeSurface,setValleyPlusRiverRipples,setValleyGroves,updateValleyConifers,setCloudrestValleyPlus,updateCloudrestPickup,bridge,southBridge,waterLanding,floatWaterEffects:createFloatWaterEffects(scene,water,lakeSurface.time),deliveryParking:addDeliveryParking(scene),homePickup,updateRunwayFocus,setRunwayDarkening,airportLighting,houseLights,hangarLighting,hangars,parkedAircraft,setParkedLivery,remoteAirport:remote,southSettlement:south,dirtRunway,airportMarkers,gates,courseHoops,setObstacleCourse,homeMarker,obstacles,terrain,trees:count};
 }
 
 
