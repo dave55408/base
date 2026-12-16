@@ -32405,16 +32405,55 @@ float windshieldSillZ(vec3 p){
   var SCENERY_THUMBNAILS = { "original": "assets/scenery/simple-overcast.svg", "valley": "assets/scenery/simple-valley.svg", "valley-plus": "assets/scenery/valley-plus.png", "sunrise": "assets/scenery/simple-sunrise.svg", "rose-dawn": "assets/scenery/simple-dawn.svg", "spring": "assets/scenery/simple-alpine.svg", "sunset": "assets/scenery/simple-sunset.svg", "night": "assets/scenery/simple-night.svg" };
 
   // flight.js
-  var AIRPORT = { x: -300, z: 950, elevation: 20, length: 1100, width: 56, name: "Cloudrest Airfield", id: "cloudrest" };
+  var CLOUDREST_FIELD_Z = 950;
+  var AIRPORT = { x: -224, z: 1110, elevation: 20, length: 1100, width: 56, name: "Cloudrest Airfield", id: "cloudrest" };
+  var FIR_HOLLOW_AVENUE = {
+    x: -1060,
+    z: CLOUDREST_FIELD_Z + 115,
+    elevation: AIRPORT.elevation,
+    width: 11,
+    length: 1100,
+    name: "Fir Hollow Ave.",
+    id: "fir-hollow"
+  };
+  var crossRunwayHeading = Math.PI / 4;
+  var crossRunwaySouthExtension = 30;
+  var CLOUDREST_CROSS_RUNWAY = {
+    airport: AIRPORT,
+    x: -108 - Math.sin(crossRunwayHeading) * crossRunwaySouthExtension / 2,
+    z: 1339 + Math.cos(crossRunwayHeading) * crossRunwaySouthExtension / 2,
+    elevation: AIRPORT.elevation,
+    length: 800 + crossRunwaySouthExtension,
+    width: AIRPORT.width,
+    heading: crossRunwayHeading,
+    designators: ["23", "05"],
+    name: "Cloudrest Runway 05/23",
+    id: AIRPORT.id,
+    lighting: false
+  };
   var SECOND_AIRPORT = { x: 1450, z: -3900, elevation: 28, length: 900, width: 50, name: "Ridgeview Airfield", id: "ridgeview" };
   var SOUTH_STRIP = { x: -345, z: 18950, elevation: 24, length: 930, width: 48, name: "Southdell Strip", id: "southfork", surface: "dirt" };
   var SOUTH_SETTLEMENT = { x: -710, z: SOUTH_STRIP.z };
   var SOUTHDELL_HILL = { x: -825, z: 17350, radiusX: 410, radiusZ: 680 };
   var AIRPORTS = [AIRPORT, SECOND_AIRPORT];
   var LANDING_SITES = [...AIRPORTS, SOUTH_STRIP];
+  var RUNWAYS = [...LANDING_SITES, CLOUDREST_CROSS_RUNWAY];
+  function runwayPoint(runway, lateral, along) {
+    const heading = runway.heading ?? 0, c = Math.cos(heading), s = Math.sin(heading);
+    return [runway.x + c * lateral - s * along, runway.z + s * lateral + c * along];
+  }
+  function runwayLocal(runway, x, z) {
+    const heading = runway.heading ?? 0, c = Math.cos(heading), s = Math.sin(heading), dx = x - runway.x, dz = z - runway.z;
+    return [c * dx + s * dz, -s * dx + c * dz];
+  }
+  function withinRunway(runway, x, z, margin = 0) {
+    const [lateral, along] = runwayLocal(runway, x, z);
+    return Math.abs(lateral) <= runway.width / 2 - margin && Math.abs(along) <= runway.length / 2 - margin;
+  }
   var VALLEY_BOUNDS = { minX: -6500, maxX: 6500, minZ: -8500, maxZ: 21500 };
   var GROUND_CLEARANCE = 2.3;
-  var GRASS_TAXI_SPEED = 5 / 1.94384449;
+  var GRASS_TAXI_MAX_KNOTS = 10;
+  var GRASS_TAXI_SPEED = GRASS_TAXI_MAX_KNOTS / KNOTS;
   var clamp4 = (n, a, b) => Math.max(a, Math.min(b, n));
   var lerp3 = (from, to, amount) => from + (to - from) * amount;
   var smooth = (a, b, t) => a + (b - a) * (1 - Math.exp(-t));
@@ -32431,7 +32470,7 @@ float windshieldSillZ(vec3 p){
     const channel = 17 * Math.exp(-Math.pow(distance / (riverWidth(z) * 1.05), 4));
     const endRidge = 900 * Math.exp(-Math.pow((z + 7600) / 1900, 2)) * (0.75 + Math.pow(Math.sin(x * 8e-4), 2) * 0.2);
     const base = floor + ridge + detail + endRidge - channel;
-    const airportBlend = clamp4(Math.max(Math.abs(x + 510) / 1100, Math.abs(z - AIRPORT.z) / 1750) - 0.65, 0, 0.4) / 0.4;
+    const airportBlend = clamp4(Math.max(Math.max(-x - 510, x + 395) / 1100, Math.abs(z - CLOUDREST_FIELD_Z) / 1750) - 0.65, 0, 0.4) / 0.4;
     const valley = AIRPORT.elevation + (base - AIRPORT.elevation) * airportBlend;
     const ridgeviewX = x - SECOND_AIRPORT.x, ridgeviewZ = z - SECOND_AIRPORT.z;
     const apronFalloff = clamp4((Math.abs(ridgeviewZ - 100) - 135) / 120, 0, 1);
@@ -32454,20 +32493,70 @@ float windshieldSillZ(vec3 p){
   function riverWaterAt(x, z, ground, margin = 0) {
     return Math.abs(x - riverX(z)) < riverWidth(z) * 0.92 - margin && ground < RIVER_LEVEL - 0.25;
   }
-  var runwayAt = (x, z, margin = 0) => LANDING_SITES.find((a) => Math.abs(x - a.x) <= a.width / 2 - margin && Math.abs(z - a.z) <= a.length / 2 - margin);
+  var runwayAt = (x, z, margin = 0) => RUNWAYS.find((runway) => withinRunway(runway, x, z, margin));
   var onRunway = (x, z, margin = 0) => Boolean(runwayAt(x, z, margin));
+  var onTakeoffSurface = (x, z, airframe, margin = 0) => onRunway(x, z, margin) || airframe === "cessna" && withinRunway(FIR_HOLLOW_AVENUE, x, z, margin);
   var RUNWAY_DECK = { paved: { mid: 0.13, thickness: 0.22 }, dirt: { mid: 0.07, thickness: 0.08 } };
-  var CLOUDREST_HANGAR_02 = { x: -475, z: AIRPORT.z + 350, width: 51, depth: 56, doorOffset: 24, doorHalfWidth: 12 };
-  var CLOUDREST_TAXIWAY_LIGHT = { x: -449, z: AIRPORT.z + 311 };
+  var CLOUDREST_HANGAR_02 = { x: -475, z: CLOUDREST_FIELD_Z + 350, width: 51, depth: 56, doorOffset: 24, doorHalfWidth: 12 };
+  var CLOUDREST_TAXIWAY_LIGHT = { x: -449, z: CLOUDREST_FIELD_Z + 311 };
   var AIRPORT_APRONS = [
-    { airport: AIRPORT, x: -418, z: AIRPORT.z + 285, w: 120, d: 240, taxiX: -355, taxiZ: AIRPORT.z + 245, taxiW: 100, taxiD: 20 },
+    { airport: AIRPORT, x: -410, z: CLOUDREST_FIELD_Z + 285, w: 136, d: 240, taxiZ: CLOUDREST_FIELD_Z + 245 },
     { airport: SECOND_AIRPORT, x: SECOND_AIRPORT.x + 100, z: SECOND_AIRPORT.z + 100, w: 140, d: 230, taxiX: SECOND_AIRPORT.x + 53, taxiZ: SECOND_AIRPORT.z + 80, taxiW: 85, taxiD: 20 },
     { airport: SOUTH_STRIP, x: SOUTH_STRIP.x - 62, z: SOUTH_STRIP.z + 250, w: 54, d: 70, taxiX: SOUTH_STRIP.x - 30, taxiZ: SOUTH_STRIP.z + 250, taxiW: 26, taxiD: 16 }
   ];
+  var northThreshold = AIRPORT.z - AIRPORT.length / 2 + 8;
+  var taxiwayWidth = 16;
+  var runwayTaxiwayGap = 25;
+  var taxiwayOffset = AIRPORT.width / 2 + runwayTaxiwayGap + taxiwayWidth / 2;
+  var apronTaxiX = -354;
+  var westTaxiX = AIRPORT.x - taxiwayOffset;
+  var crossRunway = CLOUDREST_CROSS_RUNWAY;
+  var [crossTaxiX, crossTaxiZ] = runwayPoint(crossRunway, -taxiwayOffset, 0);
+  var crossTaxiSlope = Math.tan(crossRunway.heading);
+  var crossTaxiAtZ = (z) => [crossTaxiX + (crossTaxiZ - z) * crossTaxiSlope, z];
+  var crossTaxiAtX = (x) => [x, crossTaxiZ + (crossTaxiX - x) / crossTaxiSlope];
+  var crossTaxiEnd = (along) => runwayPoint(crossRunway, -taxiwayOffset, along);
+  var crossRunwayEntry = (along) => runwayPoint(crossRunway, 2 - crossRunway.width / 2, along);
+  var southwestStation = crossRunway.length / 2 - 10;
+  var northeastStation = 5 - crossRunway.length / 2;
+  var southwestTurn = crossTaxiEnd(southwestStation);
+  var northeastTurn = crossTaxiEnd(northeastStation);
+  var [southwestX, southwestZ] = southwestTurn;
+  var [northeastX, northeastZ] = northeastTurn;
+  var northwestTaxiEntry = [AIRPORT.x, 910];
+  var [northwestEntryOffset, northwestTaxiStation] = runwayLocal(crossRunway, ...northwestTaxiEntry);
+  var northwestTaxiJunction = crossTaxiEnd(northwestTaxiStation);
+  var northwestTurnaroundOffset = (northwestEntryOffset - taxiwayOffset) / 2;
+  var northwestTurnaround = [
+    runwayPoint(crossRunway, northwestTurnaroundOffset, northwestTaxiStation),
+    runwayPoint(crossRunway, northwestTurnaroundOffset, northwestTaxiStation - 22)
+  ];
+  var CLOUDREST_TAXIWAYS = [
+    { width: taxiwayWidth, litSegments: 2, points: [[AIRPORT.x, northThreshold], [westTaxiX, northThreshold], crossTaxiAtX(westTaxiX), southwestTurn, crossRunwayEntry(southwestStation)] },
+    { width: taxiwayWidth, points: [[westTaxiX, 869], [AIRPORT.x, 869]] },
+    { width: taxiwayWidth, litSegments: 1, points: [[apronTaxiX, 1195], [AIRPORT.x, 1195], crossTaxiAtZ(1195)] },
+    { width: taxiwayWidth, litSegments: 1, points: [[apronTaxiX, 1324], [AIRPORT.x, 1324], crossTaxiAtZ(1324), northeastTurn, crossRunwayEntry(northeastStation)] },
+    { width: taxiwayWidth, litSegments: 0, points: [northwestTaxiEntry, northwestTaxiJunction] },
+    { width: 30, points: [[westTaxiX - 13, northThreshold], [westTaxiX - 13, northThreshold + 17]], marking: false },
+    { width: 30, litSegments: 0, points: [[southwestX - 10, southwestZ - 11], southwestTurn], marking: false },
+    { width: 30, litSegments: 0, points: [[northeastX - 11, northeastZ - 11], northeastTurn], marking: false },
+    { width: 30, litSegments: 0, points: northwestTurnaround, marking: false }
+  ];
+  function cloudrestTaxiwayAt(x, z, margin = 0) {
+    return CLOUDREST_TAXIWAYS.some(({ points, width }) => points.slice(1).some(([bx, bz], i) => {
+      const [ax, az] = points[i], dx = bx - ax, dz = bz - az;
+      const t = clamp4(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+      return Math.hypot(x - ax - t * dx, z - az - t * dz) <= width / 2 + margin;
+    }));
+  }
   function airportSurfaceAt(x, z) {
     const hangar = CLOUDREST_HANGAR_02;
     if (Math.abs(x - hangar.x) <= hangar.width / 2 && Math.abs(z - hangar.z) <= hangar.depth / 2) return AIRPORT;
-    return runwayAt(x, z) || AIRPORT_APRONS.find((a) => Math.abs(x - a.x) <= a.w / 2 && Math.abs(z - a.z) <= a.d / 2 || Math.abs(x - a.taxiX) <= a.taxiW / 2 && Math.abs(z - a.taxiZ) <= a.taxiD / 2)?.airport;
+    const runway = runwayAt(x, z);
+    if (runway) return runway.airport ?? runway;
+    if (withinRunway(FIR_HOLLOW_AVENUE, x, z)) return FIR_HOLLOW_AVENUE;
+    if (cloudrestTaxiwayAt(x, z)) return AIRPORT;
+    return AIRPORT_APRONS.find((a) => Math.abs(x - a.x) <= a.w / 2 && Math.abs(z - a.z) <= a.d / 2 || Math.abs(x - a.taxiX) <= a.taxiW / 2 && Math.abs(z - a.taxiZ) <= a.taxiD / 2)?.airport;
   }
   function gearSurfaceY(x, z) {
     const ground = terrainHeight(x, z), runway = runwayAt(x, z);
@@ -32594,15 +32683,15 @@ float windshieldSillZ(vec3 p){
       return this.placeAtRunway(AIRPORT, 90);
     }
     placeAtRunway(airport, inset2 = 25) {
-      const x = airport.x, z = airport.z + airport.length / 2 - inset2;
+      const [x, z] = runwayPoint(airport, 0, airport.length / 2 - inset2), heading = airport.heading ?? 0;
       this.state.floatGearPosition = this.state.floatGearTarget = this.floatplane ? 0 : 1;
       return this.setState({
         gearPosition: 0,
         phase: "takeoff",
         x,
-        y: this.groundContactY(x, z, [0, 0, 0, 1]),
+        y: this.groundContactY(x, z, attitudeQuaternion(0, heading, 0)),
         z,
-        heading: 0,
+        heading,
         pitch: 0,
         bank: 0,
         pitchTravel: 0,
@@ -32944,7 +33033,7 @@ float windshieldSillZ(vec3 p){
         s.x += this._velocity[0] * dt;
         s.z += this._velocity[2] * dt;
         s.y = this.groundContactY();
-        if (onRunway(s.x, s.z, 2) && force[1] > this.mass * C150.gravity && speed2 > 12 && (!jet || rotationReady && s.phase !== "rollout")) {
+        if (onTakeoffSurface(s.x, s.z, this.airframe, 2) && force[1] > this.mass * C150.gravity && speed2 > 12 && (!jet || rotationReady && s.phase !== "rollout")) {
           s.onGround = false;
           s.wasAirborne = true;
           s.phase = "airborne";
@@ -32952,7 +33041,7 @@ float windshieldSillZ(vec3 p){
         } else {
           if (!surface && speed2 > 9) this.crash("Slow down before leaving the airport surface. Return to the runway for takeoff.");
           if (!surface || s.landingAirport && speed2 < 8 && s.throttle < 0.5) s.phase = "taxi";
-          if (s.phase === "taxi" && s.throttle > 0.5 && onRunway(s.x, s.z)) s.phase = "takeoff";
+          if (s.phase === "taxi" && s.throttle > 0.5 && onTakeoffSurface(s.x, s.z, this.airframe)) s.phase = "takeoff";
         }
       } else {
         s.airTime += dt;
@@ -32984,11 +33073,12 @@ float windshieldSillZ(vec3 p){
         } else if (s.y <= floor) {
           this._publish();
           const groundTrack = Math.atan2(s.vx, -s.vz), up = rotateVector(this._orientation, [0, 1, 0]);
-          const linedUp = Math.abs(Math.sin(s.heading)) < Math.sin(0.38) && Math.abs(Math.sin(groundTrack)) < Math.sin(0.4);
+          const linedUp = (runway2) => Math.abs(Math.sin(s.heading - (runway2.heading ?? 0))) < Math.sin(0.38) && Math.abs(Math.sin(groundTrack - (runway2.heading ?? 0))) < Math.sin(0.4);
           const landingLimit = lerp3(37 * Math.sqrt(aero.sigma) * KNOTS * JET_CESSNA_SPEED_FACTOR, 195, this.jetHandling);
           const tooFast = jet ? s.indicatedAirspeed * KNOTS > landingLimit : s.speed >= 37 * this.speedMultiplier;
           const gearDown = this.floatplane ? s.floatGearPosition < 0.1 : !jet || s.gearPosition < 0.1;
-          const runway = runwayAt(s.x, s.z, 2), aligned = linedUp && Math.abs(s.beta) < 0.3;
+          const runway = runwayAt(s.x, s.z, 2);
+          const aligned = runway && Math.abs(s.beta) < 0.3 && RUNWAYS.some((candidate) => withinRunway(candidate, s.x, s.z, 2) && linedUp(candidate));
           const wingsLevel = up[1] > 0.9 && Math.abs(s.bank) < 0.27, hardLanding = s.vy <= -4.8 * this.speedMultiplier;
           if (!runway) this.crash("You touched down off the runway.", "runway");
           else if (!gearDown) this.crash("The landing gear was still up or in transit.", "gear");
@@ -33072,7 +33162,7 @@ float windshieldSillZ(vec3 p){
     }, dummy = new Object3D(), color = new Color();
     while (accepted < count && attempts++ < 15e4) {
       const [cx, cz, radius] = patches[Math.floor(random() * patches.length)], angle = random() * Math.PI * 2, r = Math.sqrt(random()) * radius, x = cx + Math.cos(angle) * r, z = cz + Math.sin(angle) * r;
-      if (AIRPORTS.some((a) => Math.abs(x - a.x) < a.width / 2 + 10 && Math.abs(z - a.z) < a.length / 2 + 18)) continue;
+      if (RUNWAYS.some((runway) => withinRunway(runway, x, z, -15)) || cloudrestTaxiwayAt(x, z, 8)) continue;
       if (AIRPORT_APRONS.some((a) => Math.abs(x - a.x) < a.w / 2 + 8 && Math.abs(z - a.z) < a.d / 2 + 8 || Math.abs(x - a.taxiX) < a.taxiW / 2 + 8 && Math.abs(z - a.taxiZ) < a.taxiD / 2 + 8)) continue;
       if (Math.abs(x - riverX(z)) < riverWidth(z) + 20 || obstacles.some((b) => Math.abs(x - b.x) < b.w / 2 + 7 && Math.abs(z - b.z) < b.d / 2 + 7)) continue;
       const y = ground(x, z);
@@ -34135,7 +34225,7 @@ void main(){
       }
       world2.setValleyGroves(valleyPlus);
       const cloudrest = world2.setCloudrestValleyPlus(valleyPlus, preset.offset);
-      if (valleyPlus && cloudrest !== cloudrestWithConiferHaze) {
+      if (cloudrest !== cloudrestWithConiferHaze) {
         for (const name of ["Cloudrest approach conifer trunks", "Cloudrest approach conifer crowns"]) {
           applyLandscapeHaze(cloudrest.getObjectByName(name).material, 0.3, midgroundHaze, aerialHaze, valleyAtmosphere, coniferHaze);
         }
@@ -35236,6 +35326,8 @@ void main(){
     return [2.5, 2 + 50 / 60, 3 + 10 / 60, 3.5].filter((a) => angle >= a).length;
   }
   var papiSector = Math.tan(10 * D);
+  var taxiLightSpacing = 18;
+  var taxiEdgeLightOffset = 1.2;
   function keepSteadyGlowVisible(light, viewport) {
     const { material: material2, isPoints } = light;
     light.onBeforeRender = (renderer2) => renderer2.getCurrentViewport(viewport.value);
@@ -35283,7 +35375,7 @@ ${fade}`);
     const papiLights = new Group();
     papiLights.name = "PAPI guidance";
     root.add(papiLights);
-    const texture = glowTexture(), papiTexture = glowTexture(420), fixtures = [], ends = [], papis = [], beacons = [], batches = [];
+    const texture = glowTexture(), papiTexture = glowTexture(420), fixtures = [], insetFixtures = [], ends = [], papis = [], beacons = [], batches = [];
     texture.minFilter = texture.magFilter = LinearFilter;
     papiTexture.minFilter = papiTexture.magFilter = LinearFilter;
     const viewport = { value: new Vector4() };
@@ -35313,63 +35405,93 @@ ${fade}`);
     }
     function taxiPath(positions, path, y) {
       for (let k = 1; k < path.length; k++) {
-        const [ax, az] = path[k - 1], [bx, bz] = path[k], length = Math.hypot(bx - ax, bz - az), steps = Math.ceil(length / 18);
+        const [ax, az] = path[k - 1], [bx, bz] = path[k], length = Math.hypot(bx - ax, bz - az), steps = Math.ceil(length / taxiLightSpacing);
         for (let j = 0; j <= steps; j++) {
           const t = j / steps, x = MathUtils.lerp(ax, bx, t), z = MathUtils.lerp(az, bz, t);
-          if (taxiwayExclusions.some(({ min, max }) => x >= min.x && x <= max.x && z >= min.z && z <= max.z)) continue;
+          if (airports.some((runway) => withinRunway(runway, x, z, -0.5)) || taxiwayExclusions.some(({ min, max }) => x >= min.x && x <= max.x && z >= min.z && z <= max.z)) continue;
           positions.push(x, y, z);
-          fixture(x, y, z);
         }
       }
     }
     for (const airport of airports) {
-      if (airport.surface === "dirt") continue;
+      if (airport.surface === "dirt" || airport.lighting === false) continue;
       const { x, z, elevation, length, width } = airport, y = elevation + 0.55, edges = [], taxi = [];
       for (let along = -length / 2 + 15; along < length / 2; along += 50) for (const side of [-1, 1]) {
-        edges.push(x + side * (width / 2 + 1.2), y, z + along);
-        fixture(x + side * (width / 2 + 1.2), y, z + along);
+        const [lx, lz] = runwayPoint(airport, side * (width / 2 + 1.2), along);
+        if (airports.some((other) => other !== airport && withinRunway(other, lx, lz, -1))) continue;
+        edges.push(lx, y, lz);
+        fixture(lx, y, lz);
       }
       batch(airport.name + " white runway edges", edges, white);
       const home = airport.id === "cloudrest";
-      const paths = home ? [
-        [[-329, z + 234], [-358, z + 234], [-358, z + 165], [-478, z + 165], [-478, z + 405], [-358, z + 405], [-358, z + 256], [-329, z + 256]]
-      ] : [[
-        [x + width / 2 + 1, z + 69],
-        [x + 30, z + 69],
-        [x + 30, z - 15],
-        [x + 170, z - 15],
-        [x + 170, z + 215],
-        [x + 30, z + 215],
-        [x + 30, z + 91],
-        [x + width / 2 + 1, z + 91]
-      ]];
-      for (const path of paths) taxiPath(taxi, path, y);
-      batch(airport.name + " blue taxiway edges", taxi, 1534719);
+      if (home && !airport.airport) {
+        const apron = AIRPORT_APRONS[0], west = apron.x - apron.w / 2, east = apron.x + apron.w / 2;
+        const north = apron.z - apron.d / 2, south = apron.z + apron.d / 2;
+        const { width: mainTaxiWidth, points: [, [mainTaxiX, mainTaxiNorthZ], [, mainTaxiSouthZ]] } = CLOUDREST_TAXIWAYS[0];
+        const removedLightX = mainTaxiX + mainTaxiWidth / 2 + taxiEdgeLightOffset;
+        const straightLength = mainTaxiSouthZ - mainTaxiNorthZ;
+        const insetZ = mainTaxiSouthZ - straightLength / Math.ceil(straightLength / taxiLightSpacing);
+        const insetLights = [];
+        for (const side of [-1, 1]) {
+          const insetX = mainTaxiX + side * mainTaxiWidth * 0.225;
+          insetLights.push(insetX, elevation + 0.22, insetZ);
+          insetFixtures.push([insetX, elevation + 0.18, insetZ]);
+        }
+        batch(airport.name + " south taxiway white inset lights", insetLights, white);
+        const paths = [[[east, north], [west, north], [west, south], [east, south], [east, north]]];
+        for (const { points, width: taxiWidth, litSegments = points.length - 1 } of CLOUDREST_TAXIWAYS) {
+          for (let i = 1; i <= litSegments; i++) {
+            const [ax, az] = points[i - 1], [bx2, bz2] = points[i], dx = bx2 - ax, dz = bz2 - az;
+            const scale = (taxiWidth / 2 + taxiEdgeLightOffset) / Math.hypot(dx, dz);
+            for (const side of [-1, 1]) {
+              const offsetX = side * dz * scale, offsetZ = -side * dx * scale;
+              paths.push([[ax + offsetX, az + offsetZ], [bx2 + offsetX, bz2 + offsetZ]]);
+            }
+          }
+        }
+        for (const path of paths) taxiPath(taxi, path, y);
+        const edgeOnly = [];
+        for (let i = 0; i < taxi.length; i += 3) {
+          const lx = taxi[i], lz = taxi[i + 2];
+          if (lx >= airport.x - width / 2) continue;
+          if (Math.abs(lx - removedLightX) < 0.01 && Math.abs(lz - mainTaxiSouthZ) < 0.01) continue;
+          if (cloudrestTaxiwayAt(lx, lz, 0.2) || lx > west + 0.1 && lx < east - 0.1 && lz > north + 0.1 && lz < south - 0.1) continue;
+          edgeOnly.push(lx, taxi[i + 1], lz);
+          fixture(lx, taxi[i + 1], lz);
+        }
+        batch(airport.name + " blue taxiway edges", edgeOnly, 1534719);
+      } else if (!home) {
+        taxiPath(taxi, [[x + width / 2 + 1, z + 69], [x + 30, z + 69], [x + 30, z - 15], [x + 170, z - 15], [x + 170, z + 215], [x + 30, z + 215], [x + 30, z + 91], [x + width / 2 + 1, z + 91]], y);
+        for (let i = 0; i < taxi.length; i += 3) fixture(taxi[i], taxi[i + 1], taxi[i + 2]);
+        batch(airport.name + " blue taxiway edges", taxi, 1534719);
+      }
       for (const end of [-1, 1]) {
-        const threshold = z + end * length / 2, greenRow = new Group(), redRow = new Group();
+        const thresholdAlong = end * length / 2, [, threshold] = runwayPoint(airport, 0, thresholdAlong);
+        const greenRow = new Group(), redRow = new Group();
         active.add(greenRow, redRow);
         greenRow.name = airport.name + " green threshold " + end;
         redRow.name = airport.name + " red runway end " + end;
         for (let i = 0; i < 8; i++) {
-          const lx = x + (i / 7 - 0.5) * (width - 4);
-          fixture(lx, y, threshold);
-          lamp(greenRow, "Green threshold light", lx, y, threshold, green);
-          lamp(redRow, "Red runway end light", lx, y, threshold, red);
+          const [lx, lz] = runwayPoint(airport, (i / 7 - 0.5) * (width - 4), thresholdAlong);
+          fixture(lx, y, lz);
+          lamp(greenRow, "Green threshold light", lx, y, lz, green);
+          lamp(redRow, "Red runway end light", lx, y, lz, red);
         }
-        ends.push({ threshold, end, greenRow, redRow });
-        const pz2 = threshold - end * PAPI_THRESHOLD_INSET, boxes = [];
+        ends.push({ airport, threshold, thresholdAlong, end, greenRow, redRow });
+        const papiAlong = thresholdAlong - end * PAPI_THRESHOLD_INSET, [, pz2] = runwayPoint(airport, 0, papiAlong), boxes = [];
         for (let i = 3; i >= 0; i--) {
-          const px2 = x - end * (width / 2 + 16 + i * 7);
-          fixture(px2, y, pz2);
-          const light = lamp(papiLights, "PAPI approach light", px2, y, pz2, red, 6);
+          const [px2, boxZ] = runwayPoint(airport, -end * (width / 2 + 16 + i * 7), papiAlong);
+          fixture(px2, y, boxZ);
+          const light = lamp(papiLights, "PAPI approach light", px2, y, boxZ, red, 6);
           light.material.map = papiTexture;
           light.material.blending = NormalBlending;
           light.visible = false;
           boxes.push(light);
         }
-        papis.push({ airport, end, threshold, z: pz2, y, boxes, whiteCount: 0 });
+        papis.push({ airport, end, threshold, thresholdAlong, papiAlong, z: pz2, y, boxes, whiteCount: 0 });
       }
-      const bx = home ? -458 : x + 190, bz = z + (home ? 50 : -15), by = elevation + (home ? 33.1 : 30.1);
+      if (airport.airport) continue;
+      const bx = home ? -458 : x + 190, bz = home ? CLOUDREST_FIELD_Z + 50 : z - 15, by = elevation + (home ? 33.1 : 30.1);
       const pedestal = new Mesh(new CylinderGeometry(0.45, 0.6, 1.8, 8), housingMaterial);
       pedestal.position.set(bx, by + 0.9, bz);
       root.add(pedestal);
@@ -35392,16 +35514,27 @@ ${fade}`);
       housings.setMatrixAt(i, dummy.matrix);
     });
     root.add(housings);
+    if (insetFixtures.length) {
+      const insetHousings = new InstancedMesh(new CylinderGeometry(0.26, 0.26, 0.04, 12), housingMaterial, insetFixtures.length);
+      insetHousings.name = "Taxiway inset light fixtures";
+      insetFixtures.forEach((p, i) => {
+        dummy.position.set(...p);
+        dummy.updateMatrix();
+        insetHousings.setMatrixAt(i, dummy.matrix);
+      });
+      root.add(insetHousings);
+    }
     let elapsed = 0;
     function setMode(mode) {
       active.visible = AIRPORT_LIGHTING_MODES.includes(mode);
     }
     function update(dt, view, approachEye = view) {
       for (const p of papis) {
-        const forward = p.end * (view.z - p.threshold), lateral = view.x - p.airport.x;
-        const distance = Math.hypot(lateral, p.end * (view.z - p.z));
+        const [lateral, along] = runwayLocal(p.airport, view.x, view.z), forward = p.end * (along - p.thresholdAlong);
+        const distance = Math.hypot(lateral, along - p.papiAlong);
         const inSector = forward > 0 && Math.abs(lateral) < forward * papiSector && distance < 6500;
-        const approachDistance = Math.hypot(approachEye.x - p.airport.x, approachEye.z - p.z);
+        const [eyeLateral, eyeAlong] = runwayLocal(p.airport, approachEye.x, approachEye.z);
+        const approachDistance = Math.hypot(eyeLateral, eyeAlong - p.papiAlong);
         p.whiteCount = papiWhiteCount(Math.atan2(approachEye.y - p.y, approachDistance) / D);
         p.boxes.forEach((box4, i) => {
           box4.visible = inSector;
@@ -35411,7 +35544,7 @@ ${fade}`);
       if (!active.visible) return;
       elapsed += Math.max(0, dt);
       for (const row of ends) {
-        const approach = row.end * (view.z - row.threshold) > 0;
+        const [, along] = runwayLocal(row.airport, view.x, view.z), approach = row.end * (along - row.thresholdAlong) > 0;
         row.greenRow.visible = approach;
         row.redRow.visible = !approach;
       }
@@ -35547,7 +35680,7 @@ ${fade}`);
 
   // flight-challenges.js
   var radians = Math.PI / 180;
-  var courseHangar = { x: -475, z: AIRPORT.z + 230, doorOffset: 26, doorHalfWidth: 12 };
+  var courseHangar = { x: -475, z: CLOUDREST_FIELD_Z + 230, doorOffset: 26, doorHalfWidth: 12 };
   var takeoffFlaps = (setting) => setting === 0 || setting === -15;
   var obstacleGates = [
     { label: "Warm-up gate", x: -1170, y: 84, z: 1700, radius: 30, heading: 0 },
@@ -35563,7 +35696,7 @@ ${fade}`);
       planes: [-courseHangar.doorOffset, 0, courseHangar.doorOffset]
     },
     { label: "Climb-out", x: 100, y: 59, z: 1180, radius: 28, heading: Math.PI / 2 },
-    { label: "Buzz the tower", x: -458, y: 69, z: AIRPORT.z + 50, radius: 12, heading: -Math.PI / 2 }
+    { label: "Buzz the tower", x: -458, y: 69, z: CLOUDREST_FIELD_Z + 50, radius: 12, heading: -Math.PI / 2 }
   ];
   var hoopPoints = 12;
   var landingPoints = 18;
@@ -35590,7 +35723,13 @@ ${fade}`);
       goal: "Earn 12 points per hoop and 18 points for landing at Cloudrest after the last hoop.",
       bonusRule: "Earn up to 10 bonus points by finishing within 220 seconds.",
       documentTitle: "Obstacle Course score",
-      approach: { eastOffset: -870, zOffset: 1100, altitude: 64, speed: 32, heading: 0 }
+      approach: {
+        eastOffset: obstacleGates[0].x - AIRPORT.x,
+        zOffset: obstacleGates[0].z + 350 - AIRPORT.z,
+        altitude: 64,
+        speed: 32,
+        heading: 0
+      }
     },
     {
       id: WATER_LANDING_ID,
@@ -35644,7 +35783,7 @@ ${fade}`);
         if (state.onGround) {
           if (liftoff !== void 0) return finish(state, "The airplane touched down again before climbing away.");
           if (state.groundSpeed <= 0.5) return finish(state, "The airplane stopped before taking off again.");
-          if (runwayAt(state.x, state.z) !== mission.airport) return finish(state, "The airplane left the runway before takeoff.");
+          if (runwayAt(state.x, state.z)?.id !== mission.airport.id) return finish(state, "The airplane left the runway before takeoff.");
           configured || (configured = takeoffFlaps(state.flapSetting) && state.flapSetting > touchdown.flaps);
         } else {
           liftoff ?? (liftoff = state.time);
@@ -37446,16 +37585,19 @@ ${windshieldOpeningShader(-8e-3)}
 
   // cloudrest-valley-plus.js
   var cloudrestStreets = {
-    northSouth: [-1060, -895, -730, -565],
+    northSouth: [FIR_HOLLOW_AVENUE.x, -895, -730, -565],
     eastWest: [-310, -90, 130, 350, 570]
   };
   var cloudrestAirportAccess = {
-    crossStreetZ: AIRPORT.z + cloudrestStreets.eastWest[2],
+    crossStreetZ: CLOUDREST_FIELD_Z + cloudrestStreets.eastWest[2],
     parkingOffsetX: 14,
     eastStopOffsetX: 15.5
   };
-  var drivewayStreets = [-310, -90, 130, 350, 570];
   var extraFrontYardDepth = 4;
+  var residentialDrivewayDepth = 41.6;
+  var garageDoorOffset = 0.4;
+  var frontWalkDepth = 2.5 + extraFrontYardDepth;
+  var fencedWalkDepth = 10 + extraFrontYardDepth;
   var houseFront = (house) => house.z - house.rearYardDirection * house.d / 2;
   var fencedHouseIndex = 9;
   var garageLots = /* @__PURE__ */ new Set([
@@ -37492,6 +37634,8 @@ ${windshieldOpeningShader(-8e-3)}
   ]);
   var cloudrestAsphaltTileSize = 128;
   var cloudrestCrossStreetWidth = 10;
+  var alpenglowStreetZ = CLOUDREST_FIELD_Z + cloudrestStreets.eastWest[0];
+  var municipalLotsFrontZ = alpenglowStreetZ - cloudrestCrossStreetWidth / 2 - 4.5;
   var publicSidewalkWidth = 2.5;
   function mapCloudrestAsphalt(geometry, x, z) {
     const { position, normal, uv } = geometry.attributes;
@@ -37501,23 +37645,27 @@ ${windshieldOpeningShader(-8e-3)}
   }
   function layoutCloudrestHouses(houses) {
     const columns = [-1030, -984, -929, -866, -819, -763, -686, -618];
-    const rowFronts = [-227, -18, 177, 307, 485];
+    const drivewayStreets = cloudrestStreets.eastWest;
     const garageWidth = 7 * garageScale, garageDepth = 8.2 * garageScale;
     const garageHeight = 4.35 * garageScale, garageRise = 1.45 * garageScale;
     return houses.map((house, index) => {
       const row = Math.floor(index / columns.length), column = index % columns.length;
       const xOffset = house.x - (-1025 + column * 58);
-      const flipped = row === rowFronts.length - 1;
+      const flipped = row === drivewayStreets.length - 1;
       const side = flipped ? -1 : 1;
-      const street = AIRPORT.z + drivewayStreets[row];
-      const driveDirection = Math.sign(drivewayStreets[row] - rowFronts[row]);
-      const front2 = AIRPORT.z + rowFronts[row] - driveDirection * extraFrontYardDepth;
+      const street = CLOUDREST_FIELD_Z + drivewayStreets[row];
+      const driveDirection = row < 3 ? -1 : 1;
+      const hasGarage = garageLots.has(index);
+      const doorOffset = hasGarage ? garageDoorOffset : frontWalkDepth;
+      const walkDepth = index === fencedHouseIndex ? fencedWalkDepth : doorOffset;
+      const setback = cloudrestCrossStreetWidth / 2 + residentialDrivewayDepth + walkDepth;
+      const front2 = street - driveDirection * setback;
       const x = columns[column] + xOffset * 0.65;
       const z = front2 - driveDirection * house.d / 2;
-      const garage = garageLots.has(index) ? {
+      const garage = hasGarage ? {
         // Keep the garage attached to the house and its door at the same setback.
         x: x - side * (house.w / 2 + garageWidth / 2 - 0.2),
-        z: front2 + driveDirection * (0.4 - garageDepth / 2),
+        z: front2 + driveDirection * (garageDoorOffset - garageDepth / 2),
         w: garageWidth,
         d: garageDepth,
         height: garageHeight,
@@ -37782,11 +37930,11 @@ ${windshieldOpeningShader(-8e-3)}
   function addCloudrestPark(group, grass) {
     const park = new Group();
     park.name = "Cloudrest park";
-    park.position.set(-769, AIRPORT.elevation, AIRPORT.z + 68);
+    park.position.set(-769, AIRPORT.elevation, CLOUDREST_FIELD_Z + 68);
     group.add(park);
     const outline = new Shape();
     const eastStreetEdge = cloudrestStreets.northSouth[2] - 5.5 - park.position.x;
-    const southStreetEdge = AIRPORT.z + cloudrestStreets.eastWest[2] - cloudrestCrossStreetWidth / 2 - park.position.z;
+    const southStreetEdge = CLOUDREST_FIELD_Z + cloudrestStreets.eastWest[2] - cloudrestCrossStreetWidth / 2 - park.position.z;
     const vergeWidth = 3;
     const eastEdge = eastStreetEdge - vergeWidth, southEdge = southStreetEdge - vergeWidth;
     for (const [index, [x, z]] of [
@@ -38011,7 +38159,7 @@ ${windshieldOpeningShader(-8e-3)}
       const doorZ = houseFront(house);
       const walkHalfWidth = 1.15;
       if (index === fencedHouseIndex) {
-        const front2 = doorZ + direction * (10 + extraFrontYardDepth);
+        const front2 = doorZ + direction * fencedWalkDepth;
         const drivewayHalfWidth = 2.6;
         drivewayPatch(
           house.x - drivewayHalfWidth,
@@ -38024,7 +38172,7 @@ ${windshieldOpeningShader(-8e-3)}
         walkPatch(house.x - walkHalfWidth, house.x + walkHalfWidth, doorZ, front2);
       } else if (house.flipped || house.garage || (column + row) % 3 !== 2) {
         const driveX = house.garage?.x ?? house.x;
-        const front2 = house.garage ? house.garage.z + direction * house.garage.d / 2 : doorZ + direction * (2.5 + extraFrontYardDepth);
+        const front2 = house.garage ? house.garage.z + direction * house.garage.d / 2 : doorZ + direction * frontWalkDepth;
         const halfWidth = house.garage ? 2.7 * garageScale : 1.9;
         drivewayPatch(driveX - halfWidth, driveX + halfWidth, Math.min(front2, streetEdge), Math.max(front2, streetEdge), base + 0.146);
         if (house.garage) {
@@ -38057,8 +38205,8 @@ ${windshieldOpeningShader(-8e-3)}
     const [westStreet, ...otherStreets] = cloudrestStreets.northSouth;
     const eastStreet = otherStreets.at(-1);
     const westWalk = westStreet + 10, eastWalk = eastStreet - 17;
-    const northStreetEdge = AIRPORT.z + cloudrestStreets.eastWest[3] + cloudrestCrossStreetWidth / 2;
-    const southStreetEdge = AIRPORT.z + cloudrestStreets.eastWest[4] - cloudrestCrossStreetWidth / 2;
+    const northStreetEdge = CLOUDREST_FIELD_Z + cloudrestStreets.eastWest[3] + cloudrestCrossStreetWidth / 2;
+    const southStreetEdge = CLOUDREST_FIELD_Z + cloudrestStreets.eastWest[4] - cloudrestCrossStreetWidth / 2;
     const northWalk = northStreetEdge + 10, southWalk = southStreetEdge - 12;
     const halfWalk = publicSidewalkWidth / 2, halfStreet = 5.5;
     const spans = [
@@ -38075,8 +38223,8 @@ ${windshieldOpeningShader(-8e-3)}
       walkPatch(x - halfWalk, x + halfWalk, northWalk + halfWalk, southWalk - halfWalk);
       walkPatch(x - halfWalk, x + halfWalk, southWalk + halfWalk, southStreetEdge);
     }
-    parkPickup(pickups, ["black", 2369065], -640, base + 0.115, AIRPORT.z + cloudrestStreets.eastWest[0] + 3.65, -Math.PI / 2);
-    parkPickup(pickups, ["green", 3757639], -659, base + 0.115, AIRPORT.z + cloudrestStreets.eastWest[4] - 3.65, Math.PI / 2);
+    parkPickup(pickups, ["black", 2369065], -640, base + 0.115, CLOUDREST_FIELD_Z + cloudrestStreets.eastWest[0] + 3.65, -Math.PI / 2);
+    parkPickup(pickups, ["green", 3757639], -659, base + 0.115, CLOUDREST_FIELD_Z + cloudrestStreets.eastWest[4] - 3.65, Math.PI / 2);
     const drivewayGeometry = new BufferGeometry();
     drivewayGeometry.setAttribute("position", new Float32BufferAttribute(paving, 3));
     drivewayGeometry.setAttribute("uv", new Float32BufferAttribute(uv, 2));
@@ -38303,7 +38451,7 @@ ${windshieldOpeningShader(-8e-3)}
     const base = AIRPORT.elevation;
     const civic = new Group();
     civic.name = "Cloudrest municipal building";
-    const x = -949, z = AIRPORT.z - 374, width = 57, depth = 32, height = 15;
+    const x = -949, z = CLOUDREST_FIELD_Z - 374, width = 57, depth = 32, height = 15;
     civic.position.set(x, base, z);
     group.add(civic);
     const masonry = new MeshStandardMaterial({ color: 10250836, map: masonryTexture(8, 16), roughness: 0.95 });
@@ -38327,10 +38475,9 @@ ${windshieldOpeningShader(-8e-3)}
     }
     sceneryPiece(civic, new BoxGeometry(9.3, 0.55, 4.8), trim, 0, 4.8, 17.9, true);
     sceneryPiece(civic, new BoxGeometry(9.6, 0.28, 5), trim, 0, 0.14, 18.5);
-    const lotZ = z + 41, lotDepth = 27;
-    const streetZ = AIRPORT.z + cloudrestStreets.eastWest[0];
+    const lotDepth = 27, lotZ = municipalLotsFrontZ - lotDepth / 2;
     addPavement(group, road, "Cloudrest municipal parking lot", x, lotZ, 63, lotDepth, base + 0.14);
-    const entryStart = lotZ + lotDepth / 2 - 0.25, entryEnd = streetZ - 3;
+    const entryStart = municipalLotsFrontZ - 0.25, entryEnd = alpenglowStreetZ - 3;
     addPavement(
       group,
       road,
@@ -38351,11 +38498,38 @@ ${windshieldOpeningShader(-8e-3)}
     sceneryPiece(group, new BoxGeometry(3.4, 0.08, 7), trim, x, base + 0.14, z + 24.05);
     const tower = new Group();
     tower.name = "Cloudrest water tower";
-    tower.position.set(-850, base, AIRPORT.z - 386);
+    tower.position.set(-1023, base, CLOUDREST_FIELD_Z - 399);
     group.add(tower);
     const steel = new MeshStandardMaterial({ color: 7834508, roughness: 0.56, metalness: 0.32 });
     const tank = new MeshStandardMaterial({ color: 11256772, roughness: 0.58, metalness: 0.2 });
     sceneryPiece(tower, new CylinderGeometry(5.6, 6.2, 0.3, 18), trim, 0, 0.15, 0);
+    const pumpHouse = new Group();
+    pumpHouse.name = "Cloudrest pump house";
+    pumpHouse.position.x = 10;
+    tower.add(pumpHouse);
+    sceneryPiece(pumpHouse, new BoxGeometry(5, 0.3, 4.6), trim, 0, 0.15, 0);
+    sceneryPiece(pumpHouse, new BoxGeometry(4.4, 3, 4), masonry, 0, 1.8, 0, true);
+    const gable = new Shape();
+    gable.moveTo(-2.42, 0);
+    gable.lineTo(2.42, 0);
+    gable.lineTo(0, 1.08);
+    gable.closePath();
+    sceneryPiece(
+      pumpHouse,
+      new ExtrudeGeometry(gable, { depth: 4.45, bevelEnabled: false }),
+      roof,
+      0,
+      3.3,
+      -2.225,
+      true
+    );
+    sceneryPiece(pumpHouse, new BoxGeometry(1.7, 2.28, 0.1), trim, 0, 1.44, 2.03);
+    sceneryPiece(pumpHouse, new BoxGeometry(1.48, 2.13, 0.085), steel, 0, 1.37, 2.1);
+    sceneryPiece(pumpHouse, new BoxGeometry(0.12, 0.08, 0.09), roof, 0.53, 1.35, 2.17);
+    sceneryPiece(pumpHouse, new BoxGeometry(0.065, 0.6, 0.92), steel, 2.23, 2.25, 0);
+    for (const y of [2.1, 2.25, 2.4]) {
+      sceneryPiece(pumpHouse, new BoxGeometry(0.08, 0.055, 0.75), roof, 2.27, y, 0);
+    }
     for (const sideX of [-1, 1]) {
       for (const sideZ of [-1, 1]) {
         sceneryPiece(tower, new CylinderGeometry(0.25, 0.37, 19, 8), steel, sideX * 3.4, 9.5, sideZ * 3.4, true);
@@ -38374,41 +38548,181 @@ ${windshieldOpeningShader(-8e-3)}
     sceneryPiece(tower, new CylinderGeometry(5.7, 2.9, 2.3, 20), tank, 0, 19.1, 0, true);
     sceneryPiece(tower, new CylinderGeometry(5.7, 5.7, 5.5, 20), tank, 0, 23, 0, true);
     sceneryPiece(tower, new CylinderGeometry(0.8, 5.9, 1.5, 20), steel, 0, 26.5, 0, true);
-    const pump = new Group();
-    pump.name = "Cloudrest water tower pump house";
-    pump.position.set(8.9, 0, 1.8);
-    tower.add(pump);
-    const pumpWidth = 5.2, pumpDepth = 4.2, pumpHeight = 3.5, roofRise = 1.05;
-    sceneryPiece(pump, new BoxGeometry(6.1, 0.18, 5.1), trim, 0, 0.09, 0);
-    sceneryPiece(pump, new BoxGeometry(pumpWidth, pumpHeight, pumpDepth), masonry, 0, pumpHeight / 2, 0, true);
-    sceneryPiece(pump, roofGeometry(0, 0, true).scale(pumpWidth, roofRise, pumpDepth), masonry, 0, pumpHeight, 0, true);
-    sceneryPiece(
-      pump,
-      roofGeometry(0, 0).scale(pumpWidth + 0.55, roofRise + 0.1, pumpDepth + 0.6),
-      roof,
-      0,
-      pumpHeight,
-      0,
-      true
-    );
-    sceneryPiece(pump, new BoxGeometry(1.45, 2.3, 0.14), steel, -0.85, 1.25, pumpDepth / 2 + 0.06);
-    sceneryPiece(pump, new BoxGeometry(0.78, 0.52, 0.1), roof, 1.1, 2.51, pumpDepth / 2 + 0.05);
     return [
       { x, z, w: width + 1, d: depth + 1, top: base + height + 1.1 },
       { x: tower.position.x, z: tower.position.z, w: 12, d: 12, top: base + 27.25 },
-      {
-        x: tower.position.x + pump.position.x,
-        z: tower.position.z + pump.position.z,
-        w: pumpWidth + 0.55,
-        d: pumpDepth + 0.6,
-        top: base + pumpHeight + roofRise + 0.1
+      { x: tower.position.x + pumpHouse.position.x, z: tower.position.z, w: 4.84, d: 4.45, top: base + 4.38 }
+    ];
+  }
+  function addMunicipalVehicleShed(group, road) {
+    const base = AIRPORT.elevation;
+    const streetZ = alpenglowStreetZ;
+    const x = -844, z = streetZ - 59;
+    const width = 74, depth = 30, eave = 9, rise = 3.7;
+    const shed = new Group();
+    shed.name = "Cloudrest municipal vehicle shed";
+    shed.position.set(x, base, z);
+    group.add(shed);
+    const ribs = new DataTexture(
+      new Uint8Array([172, 172, 172, 255, 224, 224, 224, 255, 251, 251, 251, 255, 230, 230, 230, 255]),
+      4,
+      1
+    );
+    ribs.colorSpace = SRGBColorSpace;
+    ribs.wrapS = RepeatWrapping;
+    ribs.repeat.x = 48;
+    ribs.minFilter = LinearMipmapLinearFilter;
+    ribs.magFilter = LinearFilter;
+    ribs.generateMipmaps = true;
+    ribs.needsUpdate = true;
+    const siding = new MeshStandardMaterial({ color: 10529447, map: ribs, roughness: 0.62, metalness: 0.32 });
+    const roofing = new MeshStandardMaterial({ color: 5793642, roughness: 0.65, metalness: 0.41 });
+    const trim = new MeshStandardMaterial({ color: 4675418, roughness: 0.62, metalness: 0.3 });
+    const garageDoor = new MeshStandardMaterial({ color: 12175301, roughness: 0.58, metalness: 0.37 });
+    const stripePaint = new MeshStandardMaterial({ color: 15196103, roughness: 0.92 });
+    const safetyPaint = new MeshStandardMaterial({ color: 14855491, roughness: 0.76 });
+    sceneryPiece(shed, new BoxGeometry(width, eave, depth), siding, 0, eave / 2, 0, true);
+    const roofHalfDepth = depth / 2 + 0.7;
+    const roofSlope = Math.atan2(rise, roofHalfDepth);
+    const roofPanel = new BoxGeometry(width + 1.4, 0.25, Math.hypot(roofHalfDepth, rise));
+    const gable = new Shape();
+    gable.moveTo(-depth / 2, 0);
+    gable.lineTo(depth / 2, 0);
+    gable.lineTo(0, rise);
+    gable.closePath();
+    const gableFace = new ShapeGeometry(gable);
+    for (const side of [-1, 1]) {
+      sceneryPiece(shed, roofPanel, roofing, 0, eave + rise / 2, side * roofHalfDepth / 2, true).rotation.x = side * roofSlope;
+      sceneryPiece(shed, gableFace, siding, side * width / 2, eave, 0, true).rotation.y = side * Math.PI / 2;
+    }
+    sceneryPiece(shed, new BoxGeometry(width + 1.4, 0.22, 0.42), trim, 0, eave + rise + 0.12, 0, true);
+    const doorWidth = 8.2, doorHeight = 7.2, front2 = depth / 2;
+    const doorPanel = new BoxGeometry(doorWidth, doorHeight, 0.2);
+    const panelSeam = new BoxGeometry(doorWidth, 0.045, 0.035);
+    for (const offset of [-26, -9, 9, 26]) {
+      sceneryPiece(shed, new BoxGeometry(doorWidth + 0.45, doorHeight + 0.3, 0.23), trim, offset, doorHeight / 2 + 0.1, front2 + 0.09);
+      sceneryPiece(shed, doorPanel, garageDoor, offset, doorHeight / 2, front2 + 0.23).name = "Cloudrest truck bay door";
+      for (let y = 0.7; y < doorHeight; y += 0.6) sceneryPiece(shed, panelSeam, trim, offset, y, front2 + 0.34);
+      for (const side of [-1, 1]) {
+        sceneryPiece(
+          shed,
+          new CylinderGeometry(0.18, 0.2, 1.42, 10),
+          safetyPaint,
+          offset + side * (doorWidth / 2 + 0.68),
+          0.71,
+          front2 + 0.94,
+          true
+        );
       }
+    }
+    const lotNorth = z + front2, lotSouth = municipalLotsFrontZ;
+    addPavement(group, road, "Cloudrest vehicle shed parking lot", x + 12, (lotNorth + lotSouth) / 2, 102, lotSouth - lotNorth, base + 0.139);
+    const apronEdge = lotSouth, roadEdge = streetZ - 3.2;
+    const drivewayDepth = roadEdge - apronEdge;
+    const throatStart = apronEdge + drivewayDepth * 0.35, throatEnd = roadEdge - drivewayDepth * 0.35;
+    const driveway = new Shape();
+    driveway.moveTo(-14, -apronEdge);
+    for (const [px2, pz2] of [
+      [14, apronEdge],
+      [10, throatStart],
+      [10, throatEnd],
+      [15, roadEdge],
+      [-15, roadEdge],
+      [-10, throatEnd],
+      [-10, throatStart]
+    ]) driveway.lineTo(px2, -pz2);
+    driveway.closePath();
+    const drivewayGeometry = new ShapeGeometry(driveway).rotateX(-Math.PI / 2);
+    mapCloudrestAsphalt(drivewayGeometry, x, 0);
+    sceneryPiece(group, drivewayGeometry, road, x, base + 0.131, 0).name = "Cloudrest vehicle shed truck driveway";
+    const stallStripe = new PlaneGeometry(8.8, 0.155).rotateX(-Math.PI / 2);
+    for (let index = 0; index <= 5; index++) {
+      sceneryPiece(group, stallStripe, stripePaint, x + 53, base + 0.158, lotNorth + 4 + 4.5 * index);
+    }
+    return { x, z, w: width + 1.4, d: depth + 1.4, top: base + eave + rise + 0.23 };
+  }
+  function addCloudlineMarket(group, road, glass) {
+    const base = AIRPORT.elevation;
+    const intersectionX = cloudrestStreets.northSouth.at(-1);
+    const intersectionZ = cloudrestAirportAccess.crossStreetZ;
+    const x = intersectionX - 37, z = intersectionZ - 43;
+    const width = 26, depth = 20, height = 8.1, roofHeight = 0.75;
+    const market = new Group();
+    market.name = "Cloudline Market";
+    market.position.set(x, base, z);
+    group.add(market);
+    const brick = new MeshStandardMaterial({ color: 11768180, map: masonryTexture(8, 18), roughness: 0.94 });
+    const awning = new MeshStandardMaterial({ color: 3235408, roughness: 0.88 });
+    const trim = new MeshStandardMaterial({ color: 14471342, roughness: 0.83 });
+    const roof = new MeshStandardMaterial({ color: 5593169, roughness: 0.95 });
+    sceneryPiece(market, new BoxGeometry(width, height, depth), brick, 0, height / 2, 0, true);
+    sceneryPiece(market, new BoxGeometry(width + 0.6, roofHeight, depth + 0.6), roof, 0, height + roofHeight / 2, 0, true).name = "Cloudline Market roof";
+    for (const [offset, paneWidth, paneHeight, paneY] of [[-7, 7.6, 2.3, 1.95], [0, 3.2, 2.9, 1.48], [7, 7.6, 2.3, 1.95]]) {
+      sceneryPiece(market, new BoxGeometry(paneWidth + 0.22, paneHeight + 0.24, 0.18), trim, offset, paneY, 10.04);
+      sceneryPiece(market, new BoxGeometry(paneWidth, paneHeight, 0.15), glass, offset, paneY, 10.16);
+      sceneryPiece(market, new BoxGeometry(0.12, paneHeight, 0.08), trim, offset, paneY, 10.27);
+    }
+    for (const [side, offset] of [["west", -7], ["east", 7]]) {
+      const windowAwning = new Group();
+      windowAwning.name = "Cloudline Market " + side + " window awning";
+      windowAwning.position.set(offset, 3.67, depth / 2);
+      market.add(windowAwning);
+      sceneryPiece(windowAwning, new BoxGeometry(8.35, 0.13, 2.22), awning, 0, 0, 0.98, true).rotation.x = 0.23;
+      sceneryPiece(windowAwning, new BoxGeometry(8.35, 0.28, 0.11), awning, 0, -0.31, 2.04, true);
+    }
+    const sign2 = document.createElement("canvas");
+    sign2.width = 768;
+    sign2.height = 112;
+    const signContext = sign2.getContext("2d");
+    signContext.fillStyle = "#315e50";
+    signContext.fillRect(0, 0, sign2.width, sign2.height);
+    signContext.fillStyle = "#fff3d9";
+    signContext.font = "bold 63px Arial";
+    signContext.textAlign = "center";
+    signContext.textBaseline = "middle";
+    signContext.fillText("CLOUDLINE MARKET", sign2.width / 2, sign2.height / 2);
+    const signMap = new CanvasTexture(sign2);
+    signMap.colorSpace = SRGBColorSpace;
+    sceneryPiece(
+      market,
+      new PlaneGeometry(14, 2.04),
+      new MeshStandardMaterial({ map: signMap, roughness: 0.9 }),
+      0,
+      6.12,
+      10.2
+    );
+    addPavement(group, road, "Cloudline Market parking lot", x, intersectionZ - 19, 40, 24, base + 0.13);
+    addPavement(group, road, "Cloudline Market driveway", x + 12, intersectionZ - 6, 7.5, 3.5, base + 0.135);
+    sceneryPiece(market, new BoxGeometry(23, 0.19, 2.8), trim, 0, 0.12, 11.4);
+    const stripe = new PlaneGeometry(0.13, 5.6).rotateX(-Math.PI / 2);
+    for (const offset of [-16, -12.8, -9.6, -6.4, 6.4, 9.6, 12.8, 16]) {
+      sceneryPiece(market, stripe, trim, offset, 0.145, 15.3);
+    }
+    const dumpster = new Group();
+    dumpster.name = "Cloudline Market closed dumpster";
+    dumpster.position.set(-16.2, 0, 8);
+    market.add(dumpster);
+    const dumpsterSteel = new MeshStandardMaterial({ color: 4020550, roughness: 0.75, metalness: 0.24 });
+    const lid = new MeshStandardMaterial({ color: 2436137, roughness: 0.86 });
+    sceneryPiece(dumpster, new BoxGeometry(2.85, 0.12, 4.2), trim, 0, 0.06, 0);
+    sceneryPiece(dumpster, new BoxGeometry(2.05, 1.45, 3.3), dumpsterSteel, 0, 0.92, 0, true);
+    for (const side of [-1, 1]) {
+      sceneryPiece(dumpster, new BoxGeometry(2.2, 0.16, 1.69), lid, 0, 1.725, side * 0.855, true).name = "Closed dumpster lid";
+      sceneryPiece(dumpster, new BoxGeometry(0.24, 0.22, 1.2), dumpsterSteel, side * 1.1, 0.66, 0, true);
+      for (const zOffset of [-1.32, 1.32]) {
+        sceneryPiece(dumpster, new CylinderGeometry(0.14, 0.14, 0.12, 10), lid, side * 0.77, 0.25, zOffset, true).rotation.z = Math.PI / 2;
+        sceneryPiece(dumpster, new BoxGeometry(0.07, 1.18, 0.12), dumpsterSteel, side * 1.05, 0.94, zOffset);
+      }
+    }
+    return [
+      { x, z, w: width + 0.6, d: depth + 0.6, top: base + height + roofHeight },
+      { x: x + dumpster.position.x, z: z + dumpster.position.z, w: 2.44, d: 3.4, top: base + 1.81 }
     ];
   }
   function addSolarArray(group, groundHeight) {
     const array = new Group();
     array.name = "Cloudrest solar array";
-    array.position.set(-957, 0, AIRPORT.z - 482);
+    array.position.set(-957, 0, CLOUDREST_FIELD_Z - 482);
     array.rotation.y = Math.PI / 8;
     group.add(array);
     const pixels = new Uint8Array(64 * 64 * 4);
@@ -38461,8 +38775,8 @@ ${windshieldOpeningShader(-8e-3)}
     array.add(supports, panels);
   }
   function addStreetLights(group, church) {
-    const churchStreet = AIRPORT.z + cloudrestStreets.eastWest.at(-1);
-    const parkCorner = AIRPORT.z + cloudrestStreets.eastWest[2];
+    const churchStreet = CLOUDREST_FIELD_Z + cloudrestStreets.eastWest.at(-1);
+    const parkCorner = CLOUDREST_FIELD_Z + cloudrestStreets.eastWest[2];
     const sites = [
       [church.position.x - 12, churchStreet + 7.4, Math.PI, "west church"],
       [church.position.x + 12, churchStreet + 7.4, Math.PI, "east church"],
@@ -38670,7 +38984,7 @@ ${windshieldOpeningShader(-8e-3)}
     add(new BoxGeometry(0.55, 0.38, 32.4), edging, 0, 23.96, 0);
     const stepCenter = 23.9, stepDepth = 3.3;
     add(new BoxGeometry(7, 0.26, stepDepth), limestone, 0, 0.26, stepCenter);
-    const streetEdge = AIRPORT.z + cloudrestStreets.eastWest.at(-1) + cloudrestCrossStreetWidth / 2;
+    const streetEdge = CLOUDREST_FIELD_Z + cloudrestStreets.eastWest.at(-1) + cloudrestCrossStreetWidth / 2;
     const walkStart = stepCenter + stepDepth / 2;
     const walkEnd = church.position.z - streetEdge;
     const walkSurface = new MeshStandardMaterial({ color: 12236974, roughness: 0.96 });
@@ -38810,7 +39124,7 @@ ${windshieldOpeningShader(-8e-3)}
       [-219, 637, [[-22, -48], [1, -37], [-21, -13], [-6, 14], [22, -22], [27, 8], [2, 41]]],
       [149, 577, [[-16, -43], [13, -38], [6, -10], [29, -16], [-13, 27], [18, 26], [45, 45]]]
     ];
-    const sites = stands.flatMap(([east, north, offsets]) => offsets.map(([x, z]) => [AIRPORT.x + east + x, AIRPORT.z + north + z]));
+    const sites = stands.flatMap(([east, north, offsets]) => offsets.map(([x, z]) => [-300 + east + x, CLOUDREST_FIELD_Z + north + z])).filter(([x, z]) => !withinRunway(AIRPORT, x, z, -20) && !withinRunway(CLOUDREST_CROSS_RUNWAY, x, z, -20) && !cloudrestTaxiwayAt(x, z, 12));
     const foliage = new MeshStandardMaterial({ color: 5400135, vertexColors: true, roughness: 0.98 });
     const bark = new MeshStandardMaterial({ color: 6706500, roughness: 1 });
     const crowns = new InstancedMesh(makeDetailedConiferCrown(), foliage, sites.length);
@@ -38861,7 +39175,11 @@ ${windshieldOpeningShader(-8e-3)}
     addHouseGarages(group, houses, plaster, tile);
     addChurchDetails(group, church);
     addChurchSwingSet(group, church, groundHeight);
-    group.userData.municipalObstacles = addMunicipalBlock(group, road, glass);
+    group.userData.municipalObstacles = [
+      ...addMunicipalBlock(group, road, glass),
+      addMunicipalVehicleShed(group, road),
+      ...addCloudlineMarket(group, road, glass)
+    ];
     addSolarArray(group, groundHeight);
     addStreetLights(group, church);
     addAirportIntersectionFixtures(group);
@@ -38977,7 +39295,7 @@ ${windshieldOpeningShader(-8e-3)}
   var stopDuration = 3;
   function buildCloudrestPickupPath(parking2) {
     const [west, middleWest, middleEast, east] = cloudrestStreets.northSouth;
-    const [first, second, third, fourth, fifth] = cloudrestStreets.eastWest.map((offset) => AIRPORT.z + offset);
+    const [first, second, third, fourth, fifth] = cloudrestStreets.eastWest.map((offset) => CLOUDREST_FIELD_Z + offset);
     const { x: lotX, y, z: lotZ } = parking2.position;
     const accessX = lotX + cloudrestAirportAccess.parkingOffsetX;
     const junctionZ = cloudrestAirportAccess.crossStreetZ;
@@ -40307,12 +40625,14 @@ ${windshieldOpeningShader(-8e-3)}
     const lakeSurface = addSouthdellLakeSurface(scene2, water.material.color);
     rippleGeometry.setAttribute("position", new Float32BufferAttribute(ripples, 3));
     const defaultRiverRippleTint = 15198932;
-    const riverRippleMaterial = new LineBasicMaterial({ color: defaultRiverRippleTint, transparent: true, opacity: 0.18 });
+    const defaultRiverRippleOpacity = 0.18;
+    const riverRippleMaterial = new LineBasicMaterial({ color: defaultRiverRippleTint, transparent: true, opacity: defaultRiverRippleOpacity });
     const riverRippleLines = new LineSegments(rippleGeometry, riverRippleMaterial);
     riverRippleLines.name = "Valley river ripples";
     scene2.add(riverRippleLines);
     function setValleyPlusRiverRipples(enabled) {
-      riverRippleMaterial.color.setHex(enabled ? 11525119 : defaultRiverRippleTint);
+      riverRippleMaterial.color.setHex(enabled ? 9425663 : defaultRiverRippleTint);
+      riverRippleMaterial.opacity = enabled ? 0.42 : defaultRiverRippleOpacity;
     }
     const taxiLineWidth = 0.55, parkingLineWidth = 0.45;
     const asphalt = standard(5395544), paint = standard(15262670, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), grass = standard(10464880), road = standard(7829883), roof = standard(10446673), stone = standard(14271648), glass = standard(4484208, { roughness: 0.3 });
@@ -40418,7 +40738,7 @@ ${windshieldOpeningShader(-8e-3)}
       return pavement;
     }
     function pavedRunway(parent, airport, x, y, z, taxiMarkings) {
-      const { width, length } = airport, featured = airport === AIRPORT;
+      const { width, length } = airport, featured = airport === AIRPORT || airport === CLOUDREST_CROSS_RUNWAY;
       const canvas = document.createElement("canvas");
       canvas.width = featured ? 512 : 256;
       canvas.height = featured ? 8192 : 4096;
@@ -40444,7 +40764,7 @@ ${windshieldOpeningShader(-8e-3)}
         context.font = "bold 100px Arial";
         context.textAlign = "center";
         context.textBaseline = "middle";
-        context.fillText(end < 0 ? "18" : "36", 0, 0);
+        context.fillText((airport.designators ?? ["18", "36"])[end < 0 ? 0 : 1], 0, 0);
         context.restore();
       }
       const centerlineLength = length - 2 * 95, stripeLength = 36.5;
@@ -40484,20 +40804,70 @@ ${windshieldOpeningShader(-8e-3)}
         }
       };
       const runway = box3(parent, width, RUNWAY_DECK.paved.thickness, length, [asphalt, asphalt, surface, asphalt, asphalt, asphalt], x, y, z);
+      runway.rotation.y = -(airport.heading ?? 0);
       runway.name = airport.name + " paved runway";
       runway.receiveShadow = true;
       return runway;
     }
-    const cloudrestZ = AIRPORT.z, apron = AIRPORT_APRONS[0];
-    const cloudrestTaxiMarkings = [[-359, apron.taxiZ, 118, taxiLineWidth], [apron.x, apron.z, taxiLineWidth, 170]];
+    const cloudrestZ = CLOUDREST_FIELD_Z, apron = AIRPORT_APRONS[0];
+    const apronEast = apron.x + apron.w / 2;
+    const apronTaxiMarking = (start, z) => [(start + apronEast) / 2, z, apronEast - start, taxiLineWidth];
+    const cloudrestTaxiMarkings = [apronTaxiMarking(-449, apron.taxiZ), apronTaxiMarking(-427, 1324), [-418, apron.z, taxiLineWidth, 195]];
     for (const offset of [205, 265, 375]) {
       const z = cloudrestZ + offset;
       cloudrestTaxiMarkings.push([-433, z, 34, parkingLineWidth], [-447, z, parkingLineWidth, 16]);
     }
-    const cloudrestRunway = pavedRunway(scene2, AIRPORT, AIRPORT.x, AIRPORT.elevation + RUNWAY_DECK.paved.mid, cloudrestZ, cloudrestTaxiMarkings);
-    box3(scene2, 83, 0.04, 1140, grass, AIRPORT.x, 20.02, cloudrestZ).receiveShadow = true;
+    const runwayY = AIRPORT.elevation + RUNWAY_DECK.paved.mid;
+    const cloudrestRunway = pavedRunway(scene2, AIRPORT, AIRPORT.x, runwayY, AIRPORT.z, []);
+    const cross = CLOUDREST_CROSS_RUNWAY;
+    const crossRunway2 = pavedRunway(scene2, cross, cross.x, runwayY - 6e-3, cross.z, []);
+    for (const runway of [AIRPORT, cross]) {
+      const shoulder = box3(scene2, runway.width + 27, 0.04, runway.length + 40, grass, runway.x, 20.02, runway.z);
+      shoulder.rotation.y = -(runway.heading ?? 0);
+      shoulder.receiveShadow = true;
+    }
     const cloudrestApron = pavedTarmac(scene2, "Cloudrest apron", apron.w, 0.12, apron.d, apron.x, 20.12, apron.z, cloudrestTaxiMarkings);
-    const cloudrestTaxiway = pavedTarmac(scene2, "Cloudrest taxiway", 30, 0.22, apron.taxiD, -343, 20.13, apron.taxiZ, cloudrestTaxiMarkings);
+    const concreteCanvas = document.createElement("canvas");
+    concreteCanvas.width = concreteCanvas.height = 256;
+    const concreteContext = concreteCanvas.getContext("2d");
+    concreteContext.drawImage(tarmacCanvas, 0, 0, 256, 256);
+    concreteContext.fillStyle = "#c5c1b5e6";
+    concreteContext.fillRect(0, 0, 256, 256);
+    concreteContext.fillStyle = "#847f743f";
+    concreteContext.fillRect(0, 0, 256, 2);
+    concreteContext.fillRect(0, 0, 2, 256);
+    const concreteMap = new CanvasTexture(concreteCanvas);
+    concreteMap.colorSpace = SRGBColorSpace;
+    concreteMap.wrapS = concreteMap.wrapT = RepeatWrapping;
+    concreteMap.anisotropy = 8;
+    const taxiConcrete = standard(16777215, { map: concreteMap });
+    const taxiPaint = standard(16767572);
+    const taxiways = new Group();
+    taxiways.name = "Cloudrest concrete taxiways and turnarounds";
+    scene2.add(taxiways);
+    function layTaxiPavement(geometry, x, z, angle, material2, y) {
+      geometry.rotateX(-Math.PI / 2).rotateY(angle).translate(x, y, z);
+      const { position, uv } = geometry.attributes;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getX(i) / 8, position.getZ(i) / 8);
+      const segment = new Mesh(geometry, material2);
+      segment.receiveShadow = true;
+      taxiways.add(segment);
+    }
+    for (const { width, points, marking = true } of CLOUDREST_TAXIWAYS) {
+      const taxiY = AIRPORT.elevation + 0.181;
+      const [startX, startZ] = points[0], [nextX, nextZ] = points[1];
+      const startsOnApron = Math.abs(startX - apron.x) < apron.w / 2 && Math.abs(startZ - apron.z) < apron.d / 2 && nextX > apronEast;
+      const renderedPoints = startsOnApron ? [[apronEast, startZ + (nextZ - startZ) * (apronEast - startX) / (nextX - startX)], ...points.slice(1)] : points;
+      for (const [x, z] of renderedPoints.slice(startsOnApron ? 1 : 0)) {
+        layTaxiPavement(new CircleGeometry(width / 2, 32), x, z, 0, taxiConcrete, taxiY);
+      }
+      for (let i = 1; i < renderedPoints.length; i++) {
+        const [ax, az] = renderedPoints[i - 1], [bx, bz] = renderedPoints[i], dx = bx - ax, dz = bz - az;
+        const length = Math.hypot(dx, dz), angle = Math.atan2(dx, dz), x = (ax + bx) / 2, z = (az + bz) / 2;
+        layTaxiPavement(new PlaneGeometry(width, length), x, z, angle, taxiConcrete, taxiY);
+        if (marking) layTaxiPavement(new PlaneGeometry(taxiLineWidth, length), x, z, angle, taxiPaint, taxiY + 8e-3);
+      }
+    }
     const hangars = [], metal = standard(9149592, { metalness: 0.35, roughness: 0.6 }), trim = standard(14277835), roofMetal = standard(4809567, { metalness: 0.45 }), safetyYellow = standard(15250255), lamp = standard(16770731, { emissive: 16762477, emissiveIntensity: 0.8 });
     function hangarWallMaterial(source) {
       const map = new TextureLoader().load(source);
@@ -40791,9 +41161,7 @@ ${windshieldOpeningShader(-8e-3)}
     const controlTowerBase = box3(scene2, 9, 25, 9, stone, -458, 32.5, terminalZ);
     controlTowerBase.name = "Cloudrest control tower shaft";
     controlTowerBase.castShadow = true;
-    const controlTowerCab = box3(scene2, 13, 7, 13, makeControlTowerGlass(), -458, 48.5, terminalZ);
-    controlTowerCab.name = "Cloudrest original control cab";
-    controlTowerCab.castShadow = true;
+    const controlCabPosition = new Vector3(-458, 48.5, terminalZ);
     const controlTowerRoof = box3(scene2, 15, 1, 15, roof, -458, 52.5, terminalZ);
     controlTowerRoof.name = "Cloudrest control tower roof";
     controlTowerRoof.castShadow = true;
@@ -40856,49 +41224,38 @@ ${windshieldOpeningShader(-8e-3)}
     remote.traverse((o) => {
       if (o.isMesh) o.receiveShadow = true;
     });
-    const cloudrestRoads = [];
     function addCloudrestStreet(x, y, z, w, d) {
-      const street = box3(scene2, w, 0.05, d, road, x, y, z);
+      const street = box3(scene2, w, 0.05, d, tarmac, x, y, z);
       street.name = "Cloudrest town street";
       street.receiveShadow = true;
       mapCloudrestAsphalt(street.geometry, x, z);
-      cloudrestRoads.push(street);
     }
-    for (const x of cloudrestStreets.northSouth) addCloudrestStreet(x, 20.08, cloudrestZ + 115, 11, 1100);
+    for (const x of cloudrestStreets.northSouth) addCloudrestStreet(x, 20.08, FIR_HOLLOW_AVENUE.z, FIR_HOLLOW_AVENUE.width, FIR_HOLLOW_AVENUE.length);
     for (const offset of cloudrestStreets.eastWest) addCloudrestStreet(-810, 20.09, cloudrestZ + offset, 520, cloudrestCrossStreetWidth);
     const houseLights = createHouseLights(scene2, randomGenerator(86753));
-    const houseMaterials = [14796957, 13223594, 14931126, 13941388, 12830382].map((c) => standard(c));
+    const houseMaterials = [14796957, 13223594, 14931126, 13941388, 12830382].map((color2) => standard(color2));
     const houseSeeds = [];
     for (let row = 0; row < 5; row++) for (let col = 0; col < 8; col++) {
       const x = -1025 + col * 58 + (random() - 0.5) * 13, z = cloudrestZ - 250 + row * 180 + random() * 50, w = 15 + random() * 9, d = 18 + random() * 10, h = 8 + random() * 7;
-      const wallMaterial = houseMaterials[Math.floor(random() * houseMaterials.length)];
-      houseSeeds.push({ x, z, w, d, h, wallMaterial, wallColor: wallMaterial.color });
+      const wallColor = houseMaterials[Math.floor(random() * houseMaterials.length)].color;
+      houseSeeds.push({ x, z, w, d, h, wallColor });
     }
     const cloudrestHouses = layoutCloudrestHouses(houseSeeds);
-    const simpleHouses = new Group();
-    simpleHouses.name = "Cloudrest simple house walls and gardens";
-    scene2.add(simpleHouses);
     for (const house of cloudrestHouses) {
-      const { x, z, w, d, h, flipped, wallMaterial } = house;
-      const front2 = flipped ? 1 : -1;
-      box3(simpleHouses, w + 5, 0.08, d + 7, grass, x, AIRPORT.elevation + 0.1, z);
-      const home = box3(simpleHouses, w, h, d, wallMaterial, x, AIRPORT.elevation + h / 2, z);
-      home.castShadow = home.receiveShadow = true;
-      box3(simpleHouses, w * 0.75, h * 0.25, 0.06, glass, x, AIRPORT.elevation + h * 0.65, z + front2 * (d / 2 + 0.04));
+      const { x, z, w, d, h } = house;
       houseLights.addHouse(house);
       obstacles.push({ x, z, w, d, top: AIRPORT.elevation + h * 1.6 });
     }
     const cloudrestHouseMaterials = makeCloudrestHouseMaterials();
     const cloudrestHouseRoofs = createCloudrestHouseRoofs(cloudrestHouses, cloudrestHouseMaterials);
     scene2.add(cloudrestHouseRoofs);
-    const originalChurchZ = cloudrestZ + 555;
-    const valleyPlusChurchZ = cloudrestZ + cloudrestStreets.eastWest.at(-1) + cloudrestCrossStreetWidth / 2 + 43;
+    const churchZ = cloudrestZ + cloudrestStreets.eastWest.at(-1) + cloudrestCrossStreetWidth / 2 + 43;
     const church = new Group();
     church.name = "Cloudrest church";
-    church.position.set(-815, 20, originalChurchZ);
+    church.position.set(-815, 20, churchZ);
+    church.rotation.y = Math.PI;
     scene2.add(church);
-    const churchObstacle = { x: church.position.x, z: originalChurchZ - 10, w: 32, d: 70, top: 76 };
-    obstacles.push(churchObstacle);
+    obstacles.push({ x: church.position.x, z: churchZ + 10, w: 32, d: 70, top: 76 });
     box3(church, 30, 15, 45, stone, 0, 7.5, 0).castShadow = true;
     box3(church, 10, 36, 10, stone, 0, 18, -27).castShadow = true;
     mesh(church, new ConeGeometry(8, 20, 4), standard(5076078), 0, 46, -27).rotation.y = Math.PI / 4;
@@ -40918,6 +41275,7 @@ ${windshieldOpeningShader(-8e-3)}
     const churchWindowLights = new Group();
     churchWindowLights.name = "Cloudrest lit church windows";
     churchWindowLights.position.copy(church.position);
+    churchWindowLights.rotation.copy(church.rotation);
     houseLights.group.add(churchWindowLights);
     const litWindow = new MeshBasicMaterial({ color: 16764802, toneMapped: false });
     const windowOffsets = [-15, -9, -3, 3, 9, 15];
@@ -40934,37 +41292,29 @@ ${windshieldOpeningShader(-8e-3)}
         glow.rotation.y = window2.rotation.y;
       }
     }
-    let cloudrestValleyPlus, garageObstacles, cloudrestGroundShadows, cloudrestPickup;
+    const cloudrestLayout = createCloudrestValleyPlus(
+      cloudrestHouses,
+      church,
+      controlCabPosition,
+      terminal,
+      groundMeshHeight,
+      randomGenerator(52831),
+      grass,
+      glass,
+      tarmac,
+      hangars.slice(0, 2).map((hangar) => hangar.position),
+      controlTowerBase,
+      terminalRoof,
+      cloudrestHouseMaterials
+    );
+    scene2.add(cloudrestLayout);
+    obstacles.push(...cloudrestHouses.flatMap((house) => house.garage ? [house.garage] : []), ...cloudrestLayout.userData.municipalObstacles);
+    let cloudrestGroundShadows, cloudrestPickup;
     function setCloudrestValleyPlus(enabled, sunOffset) {
-      if (!enabled && !cloudrestValleyPlus) return;
-      church.position.z = enabled ? valleyPlusChurchZ : originalChurchZ;
-      church.rotation.y = enabled ? Math.PI : 0;
-      churchWindowLights.position.copy(church.position);
-      churchWindowLights.rotation.copy(church.rotation);
-      churchObstacle.z = church.position.z + (enabled ? 10 : -10);
-      if (!cloudrestValleyPlus) {
-        garageObstacles = cloudrestHouses.flatMap((house) => house.garage ? [house.garage] : []);
-        cloudrestValleyPlus = createCloudrestValleyPlus(
-          cloudrestHouses,
-          church,
-          controlTowerCab.position,
-          terminal,
-          groundMeshHeight,
-          randomGenerator(52831),
-          grass,
-          glass,
-          tarmac,
-          hangars.slice(0, 2).map((hangar) => hangar.position),
-          controlTowerBase,
-          terminalRoof,
-          cloudrestHouseMaterials
-        );
-        scene2.add(cloudrestValleyPlus);
-      }
       if (enabled && !cloudrestGroundShadows) {
         terminalRoof.castShadow = true;
         cloudrestGroundShadows = bakeCloudrestShadows(
-          [terminal, terminalRoof, controlTowerBase, controlTowerRoof, church, ...hangars.slice(0, 2), cloudrestHouseRoofs, cloudrestValleyPlus],
+          [terminal, terminalRoof, controlTowerBase, controlTowerRoof, church, ...hangars.slice(0, 2), cloudrestHouseRoofs, cloudrestLayout],
           sunOffset
         );
         const receivers = /* @__PURE__ */ new Set([
@@ -40972,39 +41322,33 @@ ${windshieldOpeningShader(-8e-3)}
           grass,
           tarmac,
           polishedConcrete,
-          ...[cloudrestRunway, cloudrestApron, cloudrestTaxiway].map((surface) => surface.material[2])
+          taxiConcrete,
+          taxiPaint,
+          ...[cloudrestRunway, crossRunway2, cloudrestApron].map((surface) => surface.material[2])
         ]);
-        const churchDetails = cloudrestValleyPlus.getObjectByName("Cloudrest church exterior details");
+        const churchDetails = cloudrestLayout.getObjectByName("Cloudrest church exterior details");
         churchDetails.traverse((part2) => {
           if (part2.isMesh) receivers.add(part2.material);
         });
-        receivers.add(cloudrestValleyPlus.getObjectByName("Cloudrest park entry path").material);
-        receivers.add(cloudrestValleyPlus.getObjectByName("Cloudrest concrete driveways").material);
-        receivers.add(cloudrestValleyPlus.getObjectByName("Cloudrest terminal entry landing").material);
+        receivers.add(cloudrestLayout.getObjectByName("Cloudrest park entry path").material);
+        receivers.add(cloudrestLayout.getObjectByName("Cloudrest concrete driveways").material);
+        receivers.add(cloudrestLayout.getObjectByName("Cloudrest terminal entry landing").material);
         for (const material2 of receivers) receiveCloudrestShadows(material2, cloudrestGroundShadows);
       }
       if (enabled && !cloudrestPickup) {
-        cloudrestPickup = createCloudrestPickup(cloudrestValleyPlus.getObjectByName("Cloudrest parking lot pavement"));
-        cloudrestValleyPlus.add(cloudrestPickup.truck);
+        cloudrestPickup = createCloudrestPickup(cloudrestLayout.getObjectByName("Cloudrest parking lot pavement"));
+        cloudrestLayout.add(cloudrestPickup.truck);
       }
       if (cloudrestGroundShadows) {
         cloudrestGroundShadows.enabled.value = Number(enabled);
         for (const caster of cloudrestGroundShadows.casters) caster.castShadow = !enabled;
         terminalRoof.castShadow = false;
       }
-      cloudrestValleyPlus.visible = enabled;
-      controlTowerCab.visible = !enabled;
-      for (const street of cloudrestRoads) street.material = enabled ? tarmac : road;
-      for (const garage of [...garageObstacles, ...cloudrestValleyPlus.userData.municipalObstacles]) {
-        const index = obstacles.indexOf(garage);
-        if (enabled && index < 0) obstacles.push(garage);
-        else if (!enabled && index >= 0) obstacles.splice(index, 1);
-      }
-      simpleHouses.visible = !enabled;
-      return cloudrestValleyPlus;
+      if (cloudrestPickup) cloudrestPickup.truck.visible = enabled;
+      return cloudrestLayout;
     }
     function updateCloudrestPickup(dt) {
-      if (cloudrestValleyPlus?.visible) cloudrestPickup.update(dt);
+      if (cloudrestPickup?.truck.visible) cloudrestPickup.update(dt);
     }
     const south = new Group(), strip = SOUTH_STRIP, village = SOUTH_SETTLEMENT;
     south.name = "Southdell settlement and dirt strip";
@@ -41143,6 +41487,7 @@ ${windshieldOpeningShader(-8e-3)}
     const waterLanding = addLakeDock(scene2, groundMeshHeight);
     obstacles.push({ x: waterLanding.x, z: waterLanding.z, w: waterLanding.w, d: waterLanding.d, top: waterLanding.top });
     const treeCount = 4800, hillTreeCount = 96, treeCapacity = treeCount + hillTreeCount;
+    const valleyTrunkHeight = 10, valleyTrunkScale = 1.2;
     const trunks = new InstancedMesh(new CylinderGeometry(0.65, 1, 6, 5), standard(7363902), treeCapacity);
     const pines = new InstancedMesh(new ConeGeometry(5, 19, 7), standard(3433811), treeCapacity);
     const tops = new InstancedMesh(new ConeGeometry(3.8, 14, 6), standard(5407338), treeCapacity), dummy = new Object3D();
@@ -41154,8 +41499,9 @@ ${windshieldOpeningShader(-8e-3)}
         const heightVariation = nextRandom(), spread = nextRandom(), colorVariation = nextRandom();
         const height = s * (0.82 + heightVariation * 0.3), width = s * (0.64 + spread * 0.62);
         dummy.rotation.y = rotation * 2;
-        dummy.position.set(x, y + 3.6 * height, z);
-        dummy.scale.set(0.78 * width, 1.2 * height, 0.78 * width);
+        const trunkScale = valleyTrunkScale * height;
+        dummy.position.set(x, y + valleyTrunkHeight * trunkScale / 2, z);
+        dummy.scale.set(0.78 * width, trunkScale, 0.78 * width);
         dummy.updateMatrix();
         trunks.setMatrixAt(count, dummy.matrix);
         dummy.position.y = y;
@@ -41188,7 +41534,7 @@ ${windshieldOpeningShader(-8e-3)}
       let attempts = 0;
       while (count < target && attempts++ < 3e4) {
         const x = (nextRandom() - 0.5) * 10500, z = minZ + nextRandom() * (maxZ - minZ), y = terrainHeight(x, z), riverDistance = Math.abs(x - riverX(z));
-        if (LANDING_SITES.some((a2) => Math.abs(x - a2.x) < 280 && Math.abs(z - a2.z) < a2.length / 2 + 140) || y > 1450 || riverDistance < riverWidth(z) + 45 || x > -1160 && x < -210 && z > cloudrestZ - 580 && z < cloudrestZ + 770) continue;
+        if (RUNWAYS.some((a2) => withinRunway(a2, x, z, -140)) || cloudrestTaxiwayAt(x, z, 20) || y > 1450 || riverDistance < riverWidth(z) + 45 || x > -1160 && x < -210 && z > cloudrestZ - 580 && z < cloudrestZ + 770) continue;
         if (Math.abs(x - village.x) < 225 && Math.abs(z - village.z) < 265) continue;
         if (nearBridgeRoad(x, z) || nearSouthdellWaterBank(x, z) || Math.hypot(x - lakeDock.cabinX, z - lakeDock.cabinZ) < 40) continue;
         if (clustered && nextRandom() > 0.025 + 0.94 * groveCover(x, z, y) ** 1.25) continue;
@@ -41235,7 +41581,7 @@ ${windshieldOpeningShader(-8e-3)}
         plantTrees(treeCount, 6e3, 22300, randomGenerator(258077), true);
         plantSouthdellHill(true);
         valleyGroves = snapshotForest();
-        valleyTrunk = new CylinderGeometry(0.54, 0.85, 6, 4);
+        valleyTrunk = new CylinderGeometry(0.54, 0.85, valleyTrunkHeight, 4);
         valleyCrown = makeValleyConiferCrown();
         closeCanopies = new InstancedMesh(makeDetailedConiferCrown(), pines.material, closeTreeCapacity);
         closeCanopies.name = "Valley Plus close conifer crowns";
@@ -41273,7 +41619,7 @@ ${windshieldOpeningShader(-8e-3)}
       if (!grovesActive) return;
       if (detailPosition && Math.hypot(x - detailPosition.x, z - detailPosition.z) < 65 && Math.abs(y - detailPosition.y) < 45) return;
       detailPosition = { x, y, z };
-      const [trunkSource, crownSource] = valleyGroves.meshes;
+      const crownSource = valleyGroves.meshes[1];
       const crownMatrices = crownSource.matrices;
       const candidates = [];
       for (let index = 0; index < valleyGroves.count; index++) {
@@ -41287,9 +41633,7 @@ ${windshieldOpeningShader(-8e-3)}
       for (const index of detailIndices) {
         const offset = index * 16;
         pines.instanceMatrix.array.set(crownMatrices.subarray(offset, offset + 16), offset);
-        trunks.instanceMatrix.array.set(trunkSource.matrices.subarray(offset, offset + 16), offset);
         pines.instanceMatrix.addUpdateRange(offset, 16);
-        trunks.instanceMatrix.addUpdateRange(offset, 16);
       }
       for (const [slot, index] of next.entries()) {
         const offset = index * 16;
@@ -41298,17 +41642,12 @@ ${windshieldOpeningShader(-8e-3)}
         closeTreeColor.fromArray(crownSource.colors, index * 3);
         closeCanopies.setColorAt(slot, closeTreeColor);
         pines.instanceMatrix.array.fill(0, offset, offset + 12);
-        const trunkMatrix = trunks.instanceMatrix.array;
-        trunkMatrix[offset + 5] *= 1.35;
-        trunkMatrix[offset + 13] += (trunkMatrix[offset + 13] - crownMatrices[offset + 13]) * 0.35;
         pines.instanceMatrix.addUpdateRange(offset, 16);
-        trunks.instanceMatrix.addUpdateRange(offset, 16);
       }
       closeCanopies.count = next.length;
       closeCanopies.instanceMatrix.needsUpdate = true;
       if (closeCanopies.instanceColor) closeCanopies.instanceColor.needsUpdate = true;
       pines.instanceMatrix.needsUpdate = true;
-      trunks.instanceMatrix.needsUpdate = true;
       detailIndices = next;
     }
     const bridgeZ = -1200, bridgeX = riverX(bridgeZ), wood = standard(9792327);
@@ -41414,7 +41753,7 @@ ${windshieldOpeningShader(-8e-3)}
     homePickup.add(pickupFill);
     homePickup.visible = false;
     hangars[1].add(homePickup);
-    const homeMarker = airportMarkers[0], airportLighting = createAirportLighting(scene2, AIRPORTS, hangarFootprints), hangarLighting = createHangarLighting(scene2, hangars);
+    const homeMarker = airportMarkers[0], airportLighting = createAirportLighting(scene2, [...AIRPORTS, cross], hangarFootprints), hangarLighting = createHangarLighting(scene2, hangars);
     obstacles.push({ ...CLOUDREST_TAXIWAY_LIGHT, w: 0.5, d: 0.5, top: 45.5 }, { x: SECOND_AIRPORT.x + 148, z: SECOND_AIRPORT.z + 60, w: 0.5, d: 0.5, top: SECOND_AIRPORT.elevation + 25.5 });
     return { sky, sun, water, lakeSurface, setValleyPlusRiverRipples, setValleyGroves, updateValleyConifers, setCloudrestValleyPlus, updateCloudrestPickup, bridge, southBridge, waterLanding, floatWaterEffects: createFloatWaterEffects(scene2, water, lakeSurface.time), deliveryParking: addDeliveryParking(scene2), homePickup, updateRunwayFocus, setRunwayDarkening, airportLighting, houseLights, hangarLighting, hangars, parkedAircraft, setParkedLivery, remoteAirport: remote, southSettlement: south, dirtRunway, airportMarkers, gates, courseHoops, setObstacleCourse, homeMarker, obstacles, terrain, trees: count };
   }
@@ -42700,6 +43039,8 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   var cameraAnchor = new Vector3();
   var cameraFollowDelta = new Vector3();
   var pilotEyePosition = new Vector3();
+  var cameraWaterRay = new Raycaster(new Vector3(), new Vector3(0, 1, 0));
+  var cameraWaterHits = [];
   var trail = [];
   var visited = /* @__PURE__ */ new Set();
   var trailTime = 0;
@@ -43721,6 +44062,26 @@ ${SIDE_WINDOW_SHADER}  return false;
     });
     window.addEventListener("blur", clearCameraGesture);
   }
+  function keepCameraAboveSurface(position, followTerrain) {
+    const { x, z } = position;
+    let floor = followTerrain ? terrainHeight(x, z) + CHASE_CAMERA_GROUND_CLEARANCE : -Infinity;
+    if (model.floatplane) {
+      const waterLevel = model.state.waterLevel ?? model.state.waterImpact?.level ?? -Infinity;
+      floor = Math.max(floor, waterLevel + CHASE_CAMERA_GROUND_CLEARANCE);
+      const water = world.water, geometry = water.geometry;
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
+      const rayStart = Math.max(position.y, floor) - CHASE_CAMERA_GROUND_CLEARANCE;
+      if (rayStart <= geometry.boundingBox.max.y) {
+        cameraWaterRay.ray.origin.set(x, rayStart, z);
+        cameraWaterHits.length = 0;
+        cameraWaterRay.intersectObject(water, false, cameraWaterHits);
+        const surface = cameraWaterHits.at(-1);
+        if (surface) floor = Math.max(floor, surface.point.y + CHASE_CAMERA_GROUND_CLEARANCE);
+      }
+    }
+    position.y = Math.max(position.y, floor);
+    return floor;
+  }
   function cameraPositions() {
     const s = model.state, forward = new Vector3(Math.sin(s.heading), 0, -Math.cos(s.heading));
     const orientation = aircraft.group.quaternion;
@@ -43732,6 +44093,7 @@ ${SIDE_WINDOW_SHADER}  return false;
         const eye = aircraft.cockpitEye || aircraft.bodyPoint([-0.23, 1.105, -0.45]);
         desiredCamera.set(...eye).applyQuaternion(orientation).add(aircraft.group.position);
       } else desiredCamera.copy(pilotEyePosition);
+      keepCameraAboveSurface(desiredCamera, false);
       const pitch = cameraPitch - (cameraMode === "interior" ? aircraft.cockpitPitch ?? 0.36 : 0);
       const direction = new Vector3(Math.sin(cameraYaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(cameraYaw) * Math.cos(pitch)).applyQuaternion(orientation);
       camera.up.applyQuaternion(orientation);
@@ -43753,11 +44115,10 @@ ${SIDE_WINDOW_SHADER}  return false;
       lookAt.set(s.x - (ready ? 4.3 : 0), s.y + targetHeight, s.z + (ready ? 5 : 0));
       if (!ready && aircraft.chaseTargetZ) lookAt.add(new Vector3(0, 0, aircraft.chaseTargetZ).applyQuaternion(aircraft.group.quaternion));
       desiredCamera.set(lookAt.x - Math.sin(yaw) * Math.cos(orbitElevation) * orbitRadius, lookAt.y + Math.sin(orbitElevation) * orbitRadius, lookAt.z + Math.cos(yaw) * Math.cos(orbitElevation) * orbitRadius);
-      const floor = terrainHeight(desiredCamera.x, desiredCamera.z) + CHASE_CAMERA_GROUND_CLEARANCE;
-      desiredCamera.y = Math.max(desiredCamera.y, floor);
+      const floor = keepCameraAboveSurface(desiredCamera, true);
       const lowOrbit = 1 - clamp4((desiredCamera.y - floor - 0.35) / 1.2, 0, 1);
       if (lowOrbit > 0) {
-        const inspectionHeight = terrainHeight(lookAt.x, lookAt.z) + 1.25;
+        const inspectionHeight = Math.max(terrainHeight(lookAt.x, lookAt.z), s.waterLevel ?? s.waterImpact?.level ?? -Infinity) + 1.25;
         lookAt.y = MathUtils.lerp(lookAt.y, Math.max(lookAt.y, inspectionHeight), lowOrbit);
       }
       if (!ready) {
@@ -43780,7 +44141,7 @@ ${SIDE_WINDOW_SHADER}  return false;
     aircraft.updateLights(dt);
     if (model.floatplane && s.onGround && s.waterLevel === null) updateFloatWheels(aircraft, s.floatGearPosition, s.groundSpeed, dt);
     const visualThrottle = s.airframe === "jet" && model.jetHandling === 0 ? Math.min(s.throttle, JET.afterburnerDetent) : s.throttle;
-    aircraft.updateEngine?.(visualThrottle, s.speed, dt, s.onGround && onRunway(s.x, s.z));
+    aircraft.updateEngine?.(visualThrottle, s.speed, dt, s.onGround && onTakeoffSurface(s.x, s.z, s.airframe));
     if (aircraft.updateGear && !model.floatplane) {
       aircraft.updateGear(dt, ...gearConditions(s));
       model.setJetGearPosition(aircraft.gearPosition);
@@ -43797,10 +44158,7 @@ ${SIDE_WINDOW_SHADER}  return false;
     } else {
       camera.position.lerp(desiredCamera, 1 - Math.exp(-dt * 3.2));
       cameraTarget.lerp(lookAt, 1 - Math.exp(-dt * 3.5));
-      if (cameraMode === "chase") {
-        const position = camera.position;
-        position.y = Math.max(position.y, terrainHeight(position.x, position.z) + CHASE_CAMERA_GROUND_CLEARANCE);
-      }
+      keepCameraAboveSurface(camera.position, cameraMode === "chase");
     }
     camera.lookAt(cameraTarget);
     world.airportLighting.update(dt, camera.position, pilotEyePosition);
@@ -43902,15 +44260,15 @@ ${SIDE_WINDOW_SHADER}  return false;
     }
     ctx.strokeStyle = nightInterface ? "#a88255" : "#f9e7c1";
     ctx.lineWidth = 2;
-    for (const airport of LANDING_SITES) {
+    for (const airport of RUNWAYS) {
       ctx.strokeStyle = airport.surface === "dirt" ? nightInterface ? "#bd9263" : "#e1ba8a" : nightInterface ? "#a88255" : "#f9e7c1";
-      const runway = mapPoint(airport.x, airport.z + airport.length / 2), end = mapPoint(airport.x, airport.z - airport.length / 2);
+      const runway = mapPoint(...runwayPoint(airport, 0, airport.length / 2)), end = mapPoint(...runwayPoint(airport, 0, -airport.length / 2));
       ctx.beginPath();
       ctx.moveTo(runway.x, runway.y);
       ctx.lineTo(end.x, end.y);
       ctx.stroke();
     }
-    const town = mapPoint(-850, AIRPORT.z + 50), settlement = mapPoint(SOUTH_SETTLEMENT.x, SOUTH_SETTLEMENT.z);
+    const town = mapPoint(-850, CLOUDREST_FIELD_Z + 50), settlement = mapPoint(SOUTH_SETTLEMENT.x, SOUTH_SETTLEMENT.z);
     ctx.fillStyle = nightInterface ? "#655037" : "#d5bc91";
     ctx.fillRect(town.x - 5, town.y - 5, 10, 10);
     ctx.fillRect(settlement.x - 5, settlement.y - 2, 4, 5);
@@ -44138,9 +44496,11 @@ ${SIDE_WINDOW_SHADER}  return false;
     $("map-coordinates").textContent = visited.size ? "SCENIC GATES " + visited.size + " / 3" : "CLOUDREST";
     $("destination").textContent = "TO: " + airportLabel(destination) + (deliveryRun || compact ? "" : " / N");
     $("home-distance").textContent = s.mode === "ready" ? "CLOUDREST AIRFIELD" : (range / 1e3).toFixed(1) + " KM TO " + airportLabel(destination);
-    const groundAirport = airportSurfaceAt(s.x, s.z) || LANDING_SITES.find((a) => a.id === s.landingAirport) || AIRPORT;
+    const groundSurface = airportSurfaceAt(s.x, s.z);
+    const groundAirport = groundSurface || LANDING_SITES.find((a) => a.id === s.landingAirport) || AIRPORT;
     const groundName = airportLabel(groundAirport);
-    $("phase").textContent = s.mode === "ready" ? "CLEAR FOR TAKEOFF" : s.onGround ? s.phase === "rollout" ? compact ? "TOUCHDOWN / BRAKE" : "TOUCHDOWN / B TO BRAKE" : s.phase === "taxi" ? !airportSurfaceAt(s.x, s.z) ? "GRASS TAXI / 5 KT MAX" : (s.speed < 0.1 ? "PARKED AT " : "TAXI / ") + groundName : "RUNWAY 36 / CLEARED" : s.explored ? "EXPLORE / LAND / FLY AGAIN" : "THE VALLEY IS YOURS";
+    const groundTakeoff = groundSurface === FIR_HOLLOW_AVENUE ? "FIR HOLLOW AVE. / TAKEOFF" : "RUNWAY 36 / CLEARED";
+    $("phase").textContent = s.mode === "ready" ? "CLEAR FOR TAKEOFF" : s.onGround ? s.phase === "rollout" ? compact ? "TOUCHDOWN / BRAKE" : "TOUCHDOWN / B TO BRAKE" : s.phase === "taxi" ? !groundSurface ? "GRASS TAXI / " + GRASS_TAXI_MAX_KNOTS + " KT MAX" : (s.speed < 0.1 ? "PARKED AT " : "TAXI / ") + groundName : groundTakeoff : s.explored ? "EXPLORE / LAND / FLY AGAIN" : "THE VALLEY IS YOURS";
     const jet = isJetSelected();
     const jetApproach = jet && !s.onGround && agl < 150 && (s.verticalSpeed < 0 || s.explored && s.airborneTime >= 12) ? LANDING_SITES.find((airport) => Math.hypot(s.x - airport.x, s.z - airport.z) < 1800) : void 0;
     const jetTakeoff = (compact ? "Jet takeoff: add throttle." : "Jet takeoff: add power with W.") + " Rotate near " + Math.round(s.rotationKias) + " KIAS.";
@@ -44148,8 +44508,9 @@ ${SIDE_WINDOW_SHADER}  return false;
     if (s.mode === "playing") {
       if (s.onGround) {
         if (s.phase === "rollout") tip = "Touchdown at " + groundAirport.name + ". " + brakePrompt + ", then use low power to taxi.";
+        else if (s.phase === "taxi" && groundSurface === FIR_HOLLOW_AVENUE && !jet) tip = "Line up along Fir Hollow Ave. before adding takeoff power.";
         else if (s.phase === "taxi" && compact) tip = "Use low throttle, steer with the joystick, and hold Brake to slow down.";
-        else if (s.phase === "taxi" && !airportSurfaceAt(s.x, s.z)) tip = "Grass taxi: walking pace, 5 knots maximum. W/S: power. Left/Right: steer. B or Space: brakes. Return to the runway for takeoff.";
+        else if (s.phase === "taxi" && !groundSurface) tip = "Grass taxi: walking pace, " + GRASS_TAXI_MAX_KNOTS + " knots maximum. W/S: power. Left/Right: steer. B or Space: brakes. Return to the runway for takeoff.";
         else if (s.phase === "taxi" && groundAirport.surface === "dirt") tip = "Southdell dirt strip: use low power with W/S, steer with Left/Right, and brake with B or Space.";
         else if (s.phase === "taxi") tip = "W/S: low taxi power. Left/Right: steer. B or Space: brakes. Follow the yellow lines to parking or back to the runway for takeoff.";
         else if (jet) tip = knots < s.rotationKias ? jetTakeoff : compact ? "Pull the joystick down smoothly to rotate." : "Jet rotation: pull back smoothly with Down.";

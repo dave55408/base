@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.js';
-import {AIRPORTS,AIRPORT_APRONS,riverX,riverWidth} from './flight.js';
+import {RUNWAYS,AIRPORT_APRONS,withinRunway,cloudrestTaxiwayAt,riverX,riverWidth} from './flight.js';
 
 // Sample the rendered terrain's regular grid, including its triangle split.
 // Decorative plants then meet the visible ground rather than floating above it.
@@ -30,7 +30,7 @@ export function createAlpineFlowers(terrain,obstacles){
   let seed=193401,accepted=0,attempts=0;const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;},dummy=new THREE.Object3D(),color=new THREE.Color();
   while(accepted<count&&attempts++<150000){
     const [cx,cz,radius]=patches[Math.floor(random()*patches.length)],angle=random()*Math.PI*2,r=Math.sqrt(random())*radius,x=cx+Math.cos(angle)*r,z=cz+Math.sin(angle)*r;
-    if(AIRPORTS.some(a=>Math.abs(x-a.x)<a.width/2+10&&Math.abs(z-a.z)<a.length/2+18))continue;
+    if(RUNWAYS.some(runway=>withinRunway(runway,x,z,-15))||cloudrestTaxiwayAt(x,z,8))continue;
     if(AIRPORT_APRONS.some(a=>Math.abs(x-a.x)<a.w/2+8&&Math.abs(z-a.z)<a.d/2+8||Math.abs(x-a.taxiX)<a.taxiW/2+8&&Math.abs(z-a.taxiZ)<a.taxiD/2+8))continue;
     if(Math.abs(x-riverX(z))<riverWidth(z)+20||obstacles.some(b=>Math.abs(x-b.x)<b.w/2+7&&Math.abs(z-b.z)<b.d/2+7))continue;
     const y=ground(x,z);if(y<18.5||y>680||Math.abs(ground(x+1,z)-y)>.6||Math.abs(ground(x,z+1)-y)>.6)continue;

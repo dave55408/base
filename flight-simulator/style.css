@@ -98,7 +98,7 @@ body:not(.ready):not(.cockpit-view) .flight-controls .flight-instruments>.power-
 .cloudrest-map-dialog form{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin:0 0 9px}
 .cloudrest-map-dialog form a{color:inherit;font-size:13px}
 .cloudrest-map-dialog form button{min-height:36px;padding:6px 13px;border:1px solid #e8c38d;border-radius:6px;background:#f4d39f;color:#1c3932;font-weight:bold;font-size:13px}
-.cloudrest-map-dialog img{display:block;width:100%;height:auto;max-height:calc(100dvh - 95px);object-fit:contain;border-radius:6px}
+.cloudrest-map-dialog iframe{display:block;width:min(100%,calc((100dvh - 95px) * 1160 / 900));height:auto;aspect-ratio:1160 / 900;margin:auto;border:0;border-radius:6px}
 body.night-ui .cloudrest-map-dialog{background:#101a24;color:#e3c7a5;border-color:#80664f}
 
 .header-controls{grid-area:controls;justify-self:end;display:flex;flex-direction:column;align-items:flex-end;gap:10px;pointer-events:auto}

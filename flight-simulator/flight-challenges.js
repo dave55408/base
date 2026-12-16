@@ -1,9 +1,9 @@
-import { AIRPORT, GROUND_CLEARANCE, SOUTH_STRIP, runwayAt, wrap } from './flight.js';
+import { AIRPORT, CLOUDREST_FIELD_Z, GROUND_CLEARANCE, SOUTH_STRIP, runwayAt, wrap } from './flight.js';
 import { WATER_LANDING_ID, FLOAT_CLEARANCE, lakeApproach, lakeDock, lakeScout, lakeTarget, lakeWindHeading } from './water-landing.js';
 import { southdellLakeLevel } from './southdell-water.js';
 
 const radians = Math.PI / 180;
-export const courseHangar = { x: -475, z: AIRPORT.z + 230, doorOffset: 26, doorHalfWidth: 12 };
+export const courseHangar = { x: -475, z: CLOUDREST_FIELD_Z + 230, doorOffset: 26, doorHalfWidth: 12 };
 const takeoffFlaps = setting => setting === 0 || setting === -15;
 
 export const obstacleGates = [
@@ -13,7 +13,7 @@ export const obstacleGates = [
   { label: 'Fly through Hangar 01', x: courseHangar.x, y: 28, z: courseHangar.z, radius: 6, heading: Math.PI / 2,
     planes: [-courseHangar.doorOffset, 0, courseHangar.doorOffset] },
   { label: 'Climb-out', x: 100, y: 59, z: 1180, radius: 28, heading: Math.PI / 2 },
-  { label: 'Buzz the tower', x: -458, y: 69, z: AIRPORT.z + 50, radius: 12, heading: -Math.PI / 2 },
+  { label: 'Buzz the tower', x: -458, y: 69, z: CLOUDREST_FIELD_Z + 50, radius: 12, heading: -Math.PI / 2 },
 ];
 const hoopPoints = 12;
 const landingPoints = 18;
@@ -35,7 +35,11 @@ export const flightChallenges = [
     goal: 'Earn 12 points per hoop and 18 points for landing at Cloudrest after the last hoop.',
     bonusRule: 'Earn up to 10 bonus points by finishing within 220 seconds.',
     documentTitle: 'Obstacle Course score',
-    approach: { eastOffset: -870, zOffset: 1100, altitude: 64, speed: 32, heading: 0 },
+    approach: {
+      eastOffset: obstacleGates[0].x - AIRPORT.x,
+      zOffset: obstacleGates[0].z + 350 - AIRPORT.z,
+      altitude: 64, speed: 32, heading: 0
+    },
   },
   {
     id: WATER_LANDING_ID, challenge: true, floatplane: true, airport: SOUTH_STRIP, title: 'Water Landing',
@@ -83,7 +87,7 @@ function createTouchAndGo(mission) {
       if (state.onGround) {
         if (liftoff !== undefined) return finish(state, 'The airplane touched down again before climbing away.');
         if (state.groundSpeed <= .5) return finish(state, 'The airplane stopped before taking off again.');
-        if (runwayAt(state.x, state.z) !== mission.airport) return finish(state, 'The airplane left the runway before takeoff.');
+        if (runwayAt(state.x, state.z)?.id !== mission.airport.id) return finish(state, 'The airplane left the runway before takeoff.');
         configured ||= takeoffFlaps(state.flapSetting) && state.flapSetting > touchdown.flaps;
       } else {
         liftoff ??= state.time;

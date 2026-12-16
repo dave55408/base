@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.js';
-import { AIRPORT } from './flight.js';
+import { CLOUDREST_FIELD_Z } from './flight.js';
 import { cloudrestAirportAccess, cloudrestStreets } from './cloudrest-valley-plus.js';
 import { makeHomePickup } from './delivery-trucks.js';
 
@@ -12,7 +12,7 @@ const stopDuration = 3;
 
 export function buildCloudrestPickupPath(parking) {
   const [west, middleWest, middleEast, east] = cloudrestStreets.northSouth;
-  const [first, second, third, fourth, fifth] = cloudrestStreets.eastWest.map(offset => AIRPORT.z + offset);
+  const [first, second, third, fourth, fifth] = cloudrestStreets.eastWest.map(offset => CLOUDREST_FIELD_Z + offset);
   const {x: lotX, y, z: lotZ} = parking.position;
   const accessX = lotX + cloudrestAirportAccess.parkingOffsetX;
   const junctionZ = cloudrestAirportAccess.crossStreetZ;

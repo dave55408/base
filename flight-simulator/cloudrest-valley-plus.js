@@ -1,18 +1,21 @@
 import * as THREE from './vendor/three.module.js';
-import { AIRPORT, AIRPORT_APRONS } from './flight.js';
+import { AIRPORT, AIRPORT_APRONS, CLOUDREST_FIELD_Z, CLOUDREST_CROSS_RUNWAY, FIR_HOLLOW_AVENUE, withinRunway, cloudrestTaxiwayAt } from './flight.js';
 import { makeHomePickup } from './delivery-trucks.js';
 
 export const cloudrestStreets = {
-  northSouth: [-1060, -895, -730, -565],
+  northSouth: [FIR_HOLLOW_AVENUE.x, -895, -730, -565],
   eastWest: [-310, -90, 130, 350, 570],
 };
 export const cloudrestAirportAccess = {
-  crossStreetZ: AIRPORT.z + cloudrestStreets.eastWest[2],
+  crossStreetZ: CLOUDREST_FIELD_Z + cloudrestStreets.eastWest[2],
   parkingOffsetX: 14,
   eastStopOffsetX: 15.5,
 };
-const drivewayStreets = [-310, -90, 130, 350, 570];
 const extraFrontYardDepth = 4;
+const residentialDrivewayDepth = 41.6; // Existing garage driveways on Driftwood St.
+const garageDoorOffset = .4;
+const frontWalkDepth = 2.5 + extraFrontYardDepth;
+const fencedWalkDepth = 10 + extraFrontYardDepth;
 const houseFront = house => house.z - house.rearYardDirection * house.d / 2;
 const fencedHouseIndex = 9; // Middle house in the west block off the second cross street.
 // Keep garages on 24 of the 40 lots, spread across all five rows.
@@ -31,6 +34,8 @@ const drivewayPickups = new Map([
 ]);
 export const cloudrestAsphaltTileSize = 128;
 export const cloudrestCrossStreetWidth = 10;
+const alpenglowStreetZ = CLOUDREST_FIELD_Z + cloudrestStreets.eastWest[0];
+const municipalLotsFrontZ = alpenglowStreetZ - cloudrestCrossStreetWidth / 2 - 4.5;
 const publicSidewalkWidth = 2.5;
 
 export function mapCloudrestAsphalt(geometry,x,z) {
@@ -43,23 +48,27 @@ export function mapCloudrestAsphalt(geometry,x,z) {
 export function layoutCloudrestHouses(houses) {
   // Three, three, and two lots across the blocks. The southern row leaves room for the church.
   const columns = [-1030, -984, -929, -866, -819, -763, -686, -618];
-  const rowFronts = [-227, -18, 177, 307, 485];
+  const drivewayStreets = cloudrestStreets.eastWest;
   const garageWidth = 7 * garageScale, garageDepth = 8.2 * garageScale;
   const garageHeight = 4.35 * garageScale, garageRise = 1.45 * garageScale;
   return houses.map((house, index) => {
     const row = Math.floor(index / columns.length), column = index % columns.length;
     const xOffset = house.x - (-1025 + column * 58);
-    const flipped = row === rowFronts.length - 1;
+    const flipped = row === drivewayStreets.length - 1;
     const side = flipped ? -1 : 1;
-    const street = AIRPORT.z + drivewayStreets[row];
-    const driveDirection = Math.sign(drivewayStreets[row] - rowFronts[row]);
-    const front = AIRPORT.z + rowFronts[row] - driveDirection * extraFrontYardDepth;
+    const street = CLOUDREST_FIELD_Z + drivewayStreets[row];
+    const driveDirection = row < 3 ? -1 : 1;
+    const hasGarage = garageLots.has(index);
+    const doorOffset = hasGarage ? garageDoorOffset : frontWalkDepth;
+    const walkDepth = index === fencedHouseIndex ? fencedWalkDepth : doorOffset;
+    const setback = cloudrestCrossStreetWidth / 2 + residentialDrivewayDepth + walkDepth;
+    const front = street - driveDirection * setback;
     const x = columns[column] + xOffset * .65;
     const z = front - driveDirection * house.d / 2;
-    const garage = garageLots.has(index) ? {
+    const garage = hasGarage ? {
       // Keep the garage attached to the house and its door at the same setback.
       x: x - side * (house.w / 2 + garageWidth / 2 - .2),
-      z: front + driveDirection * (.4 - garageDepth / 2),
+      z: front + driveDirection * (garageDoorOffset - garageDepth / 2),
       w: garageWidth, d: garageDepth, height: garageHeight, rise: garageRise,
       top: AIRPORT.elevation + garageHeight + garageRise, direction: driveDirection,
     } : null;
@@ -308,11 +317,11 @@ function addDeciduousTrees(group, sites, name) {
 function addCloudrestPark(group, grass) {
   const park = new THREE.Group();
   park.name = 'Cloudrest park';
-  park.position.set(-769, AIRPORT.elevation, AIRPORT.z + 68);
+  park.position.set(-769, AIRPORT.elevation, CLOUDREST_FIELD_Z + 68);
   group.add(park);
   const outline = new THREE.Shape();
   const eastStreetEdge = cloudrestStreets.northSouth[2] - 5.5 - park.position.x;
-  const southStreetEdge = AIRPORT.z + cloudrestStreets.eastWest[2] - cloudrestCrossStreetWidth / 2 - park.position.z;
+  const southStreetEdge = CLOUDREST_FIELD_Z + cloudrestStreets.eastWest[2] - cloudrestCrossStreetWidth / 2 - park.position.z;
   const vergeWidth = 3;
   const eastEdge = eastStreetEdge - vergeWidth, southEdge = southStreetEdge - vergeWidth;
   for (const [index, [x, z]] of [
@@ -515,7 +524,7 @@ function addRoadsideDetails(group, houses) {
     const doorZ = houseFront(house);
     const walkHalfWidth = 1.15;
     if (index === fencedHouseIndex) {
-      const front = doorZ + direction * (10 + extraFrontYardDepth);
+      const front = doorZ + direction * fencedWalkDepth;
       const drivewayHalfWidth = 2.6;
       drivewayPatch(house.x - drivewayHalfWidth, house.x + drivewayHalfWidth,
         Math.min(streetEdge, front), Math.max(streetEdge, front), base + .146);
@@ -525,7 +534,7 @@ function addRoadsideDetails(group, houses) {
       const driveX=house.garage?.x??house.x;
       const front = house.garage
         ? house.garage.z + direction * house.garage.d / 2
-        : doorZ + direction * (2.5 + extraFrontYardDepth);
+        : doorZ + direction * frontWalkDepth;
       const halfWidth=house.garage ? 2.7 * garageScale : 1.9;
       drivewayPatch(driveX-halfWidth,driveX+halfWidth,Math.min(front,streetEdge),Math.max(front,streetEdge),base+.146);
       if (house.garage) {
@@ -559,8 +568,8 @@ function addRoadsideDetails(group, houses) {
   const [westStreet, ...otherStreets] = cloudrestStreets.northSouth;
   const eastStreet = otherStreets.at(-1);
   const westWalk = westStreet + 10, eastWalk = eastStreet - 17;
-  const northStreetEdge = AIRPORT.z + cloudrestStreets.eastWest[3] + cloudrestCrossStreetWidth / 2;
-  const southStreetEdge = AIRPORT.z + cloudrestStreets.eastWest[4] - cloudrestCrossStreetWidth / 2;
+  const northStreetEdge = CLOUDREST_FIELD_Z + cloudrestStreets.eastWest[3] + cloudrestCrossStreetWidth / 2;
+  const southStreetEdge = CLOUDREST_FIELD_Z + cloudrestStreets.eastWest[4] - cloudrestCrossStreetWidth / 2;
   const northWalk = northStreetEdge + 10, southWalk = southStreetEdge - 12;
   const halfWalk = publicSidewalkWidth / 2, halfStreet = 5.5;
   const spans = [
@@ -578,8 +587,8 @@ function addRoadsideDetails(group, houses) {
     walkPatch(x - halfWalk, x + halfWalk, southWalk + halfWalk, southStreetEdge);
   }
   // Use blocks outside the moving pickup's route and leave the intersections open.
-  parkPickup(pickups, ['black', 0x242629], -640, base+.115, AIRPORT.z+cloudrestStreets.eastWest[0]+3.65, -Math.PI/2);
-  parkPickup(pickups, ['green', 0x395647], -659, base+.115, AIRPORT.z+cloudrestStreets.eastWest[4]-3.65, Math.PI/2);
+  parkPickup(pickups, ['black', 0x242629], -640, base+.115, CLOUDREST_FIELD_Z+cloudrestStreets.eastWest[0]+3.65, -Math.PI/2);
+  parkPickup(pickups, ['green', 0x395647], -659, base+.115, CLOUDREST_FIELD_Z+cloudrestStreets.eastWest[4]-3.65, Math.PI/2);
   const drivewayGeometry = new THREE.BufferGeometry();
   drivewayGeometry.setAttribute('position', new THREE.Float32BufferAttribute(paving, 3));
   drivewayGeometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -772,7 +781,7 @@ function addMunicipalBlock(group, road, glass) {
   const base = AIRPORT.elevation;
   const civic = new THREE.Group();
   civic.name = 'Cloudrest municipal building';
-  const x = -949, z = AIRPORT.z - 374, width = 57, depth = 32, height = 15;
+  const x = -949, z = CLOUDREST_FIELD_Z - 374, width = 57, depth = 32, height = 15;
   civic.position.set(x, base, z);
   group.add(civic);
   const masonry = new THREE.MeshStandardMaterial({ color: 0x9c6a54, map: masonryTexture(8, 16), roughness: .95 });
@@ -797,10 +806,9 @@ function addMunicipalBlock(group, road, glass) {
   sceneryPiece(civic, new THREE.BoxGeometry(9.3, .55, 4.8), trim, 0, 4.8, 17.9, true);
   sceneryPiece(civic, new THREE.BoxGeometry(9.6, .28, 5), trim, 0, .14, 18.5);
 
-  const lotZ = z + 41, lotDepth = 27;
-  const streetZ = AIRPORT.z + cloudrestStreets.eastWest[0];
+  const lotDepth = 27, lotZ = municipalLotsFrontZ - lotDepth / 2;
   addPavement(group, road, 'Cloudrest municipal parking lot', x, lotZ, 63, lotDepth, base + .14);
-  const entryStart = lotZ + lotDepth / 2 - .25, entryEnd = streetZ - 3;
+  const entryStart = municipalLotsFrontZ - .25, entryEnd = alpenglowStreetZ - 3;
   addPavement(group, road, 'Cloudrest municipal parking entrance', x, (entryStart + entryEnd) / 2,
     8.5, entryEnd - entryStart, base + .13);
   const paint = new THREE.MeshStandardMaterial({ color: 0xe1decb, roughness: .95 });
@@ -814,11 +822,28 @@ function addMunicipalBlock(group, road, glass) {
 
   const tower = new THREE.Group();
   tower.name = 'Cloudrest water tower';
-  tower.position.set(-850, base, AIRPORT.z - 386);
+  tower.position.set(-1023, base, CLOUDREST_FIELD_Z - 399);
   group.add(tower);
   const steel = new THREE.MeshStandardMaterial({ color: 0x778b8c, roughness: .56, metalness: .32 });
   const tank = new THREE.MeshStandardMaterial({ color: 0xabc3c4, roughness: .58, metalness: .2 });
   sceneryPiece(tower, new THREE.CylinderGeometry(5.6, 6.2, .3, 18), trim, 0, .15, 0);
+  const pumpHouse = new THREE.Group();
+  pumpHouse.name = 'Cloudrest pump house';
+  pumpHouse.position.x = 10;
+  tower.add(pumpHouse);
+  sceneryPiece(pumpHouse, new THREE.BoxGeometry(5, .3, 4.6), trim, 0, .15, 0);
+  sceneryPiece(pumpHouse, new THREE.BoxGeometry(4.4, 3, 4), masonry, 0, 1.8, 0, true);
+  const gable = new THREE.Shape();
+  gable.moveTo(-2.42, 0); gable.lineTo(2.42, 0); gable.lineTo(0, 1.08); gable.closePath();
+  sceneryPiece(pumpHouse, new THREE.ExtrudeGeometry(gable, { depth: 4.45, bevelEnabled: false }),
+    roof, 0, 3.3, -2.225, true);
+  sceneryPiece(pumpHouse, new THREE.BoxGeometry(1.7, 2.28, .1), trim, 0, 1.44, 2.03);
+  sceneryPiece(pumpHouse, new THREE.BoxGeometry(1.48, 2.13, .085), steel, 0, 1.37, 2.1);
+  sceneryPiece(pumpHouse, new THREE.BoxGeometry(.12, .08, .09), roof, .53, 1.35, 2.17);
+  sceneryPiece(pumpHouse, new THREE.BoxGeometry(.065, .6, .92), steel, 2.23, 2.25, 0);
+  for (const y of [2.1, 2.25, 2.4]) {
+    sceneryPiece(pumpHouse, new THREE.BoxGeometry(.08, .055, .75), roof, 2.27, y, 0);
+  }
   for (const sideX of [-1, 1]) {
     for (const sideZ of [-1, 1]) {
       sceneryPiece(tower, new THREE.CylinderGeometry(.25, .37, 19, 8), steel, sideX * 3.4, 9.5, sideZ * 3.4, true);
@@ -831,13 +856,164 @@ function addMunicipalBlock(group, road, glass) {
   sceneryPiece(tower, new THREE.CylinderGeometry(5.7, 5.7, 5.5, 20), tank, 0, 23, 0, true);
   sceneryPiece(tower, new THREE.CylinderGeometry(.8, 5.9, 1.5, 20), steel, 0, 26.5, 0, true);
   return [{ x, z, w: width + 1, d: depth + 1, top: base + height + 1.1 },
-    { x: tower.position.x, z: tower.position.z, w: 12, d: 12, top: base + 27.25 }];
+    { x: tower.position.x, z: tower.position.z, w: 12, d: 12, top: base + 27.25 },
+    { x: tower.position.x + pumpHouse.position.x, z: tower.position.z, w: 4.84, d: 4.45, top: base + 4.38 }];
+}
+
+function addMunicipalVehicleShed(group, road) {
+  const base = AIRPORT.elevation;
+  const streetZ = alpenglowStreetZ;
+  const x = -844, z = streetZ - 59;
+  const width = 74, depth = 30, eave = 9, rise = 3.7;
+  const shed = new THREE.Group();
+  shed.name = 'Cloudrest municipal vehicle shed';
+  shed.position.set(x, base, z);
+  group.add(shed);
+
+  const ribs = new THREE.DataTexture(
+    new Uint8Array([172, 172, 172, 255, 224, 224, 224, 255, 251, 251, 251, 255, 230, 230, 230, 255]), 4, 1);
+  ribs.colorSpace = THREE.SRGBColorSpace;
+  ribs.wrapS = THREE.RepeatWrapping;
+  ribs.repeat.x = 48;
+  ribs.minFilter = THREE.LinearMipmapLinearFilter;
+  ribs.magFilter = THREE.LinearFilter;
+  ribs.generateMipmaps = true;
+  ribs.needsUpdate = true;
+  const siding = new THREE.MeshStandardMaterial({ color: 0xa0aaa7, map: ribs, roughness: .62, metalness: .32 });
+  const roofing = new THREE.MeshStandardMaterial({ color: 0x58676a, roughness: .65, metalness: .41 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0x47575a, roughness: .62, metalness: .3 });
+  const garageDoor = new THREE.MeshStandardMaterial({ color: 0xb9c7c5, roughness: .58, metalness: .37 });
+  const stripePaint = new THREE.MeshStandardMaterial({ color: 0xe7dfc7, roughness: .92 });
+  const safetyPaint = new THREE.MeshStandardMaterial({ color: 0xe2ad43, roughness: .76 });
+  sceneryPiece(shed, new THREE.BoxGeometry(width, eave, depth), siding, 0, eave/2, 0, true);
+
+  const roofHalfDepth = depth/2 + .7;
+  const roofSlope = Math.atan2(rise, roofHalfDepth);
+  const roofPanel = new THREE.BoxGeometry(width+1.4, .25, Math.hypot(roofHalfDepth, rise));
+  const gable = new THREE.Shape();
+  gable.moveTo(-depth/2, 0); gable.lineTo(depth/2, 0); gable.lineTo(0, rise); gable.closePath();
+  const gableFace = new THREE.ShapeGeometry(gable);
+  for (const side of [-1, 1]) {
+    sceneryPiece(shed, roofPanel, roofing, 0, eave+rise/2, side*roofHalfDepth/2, true).rotation.x = side*roofSlope;
+    sceneryPiece(shed, gableFace, siding, side*width/2, eave, 0, true).rotation.y = side*Math.PI/2;
+  }
+  sceneryPiece(shed, new THREE.BoxGeometry(width+1.4, .22, .42), trim, 0, eave+rise+.12, 0, true);
+
+  const doorWidth = 8.2, doorHeight = 7.2, front = depth/2;
+  const doorPanel = new THREE.BoxGeometry(doorWidth, doorHeight, .2);
+  const panelSeam = new THREE.BoxGeometry(doorWidth, .045, .035);
+  for (const offset of [-26, -9, 9, 26]) {
+    sceneryPiece(shed, new THREE.BoxGeometry(doorWidth+.45, doorHeight+.3, .23), trim, offset, doorHeight/2+.1, front+.09);
+    sceneryPiece(shed, doorPanel, garageDoor, offset, doorHeight/2, front+.23).name = 'Cloudrest truck bay door';
+    for (let y = .7; y < doorHeight; y += .6) sceneryPiece(shed, panelSeam, trim, offset, y, front+.34);
+    for (const side of [-1, 1]) {
+      sceneryPiece(shed, new THREE.CylinderGeometry(.18, .2, 1.42, 10), safetyPaint,
+        offset+side*(doorWidth/2+.68), .71, front+.94, true);
+    }
+  }
+
+  const lotNorth = z+front, lotSouth = municipalLotsFrontZ;
+  addPavement(group, road, 'Cloudrest vehicle shed parking lot', x+12, (lotNorth+lotSouth)/2, 102, lotSouth-lotNorth, base+.139);
+  const apronEdge = lotSouth, roadEdge = streetZ-3.2;
+  const drivewayDepth = roadEdge-apronEdge;
+  const throatStart = apronEdge+drivewayDepth*.35, throatEnd = roadEdge-drivewayDepth*.35;
+  const driveway = new THREE.Shape();
+  driveway.moveTo(-14, -apronEdge);
+  for (const [px, pz] of [[14, apronEdge], [10, throatStart], [10, throatEnd], [15, roadEdge],
+    [-15, roadEdge], [-10, throatEnd], [-10, throatStart]]) driveway.lineTo(px, -pz);
+  driveway.closePath();
+  const drivewayGeometry = new THREE.ShapeGeometry(driveway).rotateX(-Math.PI/2);
+  mapCloudrestAsphalt(drivewayGeometry, x, 0);
+  sceneryPiece(group, drivewayGeometry, road, x, base+.131, 0).name = 'Cloudrest vehicle shed truck driveway';
+
+  const stallStripe = new THREE.PlaneGeometry(8.8, .155).rotateX(-Math.PI/2);
+  for (let index = 0; index <= 5; index++) {
+    sceneryPiece(group, stallStripe, stripePaint, x+53, base+.158, lotNorth+4+4.5*index);
+  }
+  return { x, z, w: width+1.4, d: depth+1.4, top: base+eave+rise+.23 };
+}
+
+function addCloudlineMarket(group, road, glass) {
+  const base = AIRPORT.elevation;
+  const intersectionX = cloudrestStreets.northSouth.at(-1);
+  const intersectionZ = cloudrestAirportAccess.crossStreetZ;
+  const x = intersectionX - 37, z = intersectionZ - 43;
+  const width = 26, depth = 20, height = 8.1, roofHeight = .75;
+  const market = new THREE.Group();
+  market.name = 'Cloudline Market';
+  market.position.set(x, base, z);
+  group.add(market);
+
+  const brick = new THREE.MeshStandardMaterial({ color: 0xb39174, map: masonryTexture(8, 18), roughness: .94 });
+  const awning = new THREE.MeshStandardMaterial({ color: 0x315e50, roughness: .88 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0xdcd0ae, roughness: .83 });
+  const roof = new THREE.MeshStandardMaterial({ color: 0x555851, roughness: .95 });
+  sceneryPiece(market, new THREE.BoxGeometry(width, height, depth), brick, 0, height / 2, 0, true);
+  sceneryPiece(market, new THREE.BoxGeometry(width + .6, roofHeight, depth + .6), roof, 0, height + roofHeight / 2, 0, true)
+    .name = 'Cloudline Market roof';
+  for (const [offset, paneWidth, paneHeight, paneY] of [[-7, 7.6, 2.3, 1.95], [0, 3.2, 2.9, 1.48], [7, 7.6, 2.3, 1.95]]) {
+    sceneryPiece(market, new THREE.BoxGeometry(paneWidth + .22, paneHeight + .24, .18), trim, offset, paneY, 10.04);
+    sceneryPiece(market, new THREE.BoxGeometry(paneWidth, paneHeight, .15), glass, offset, paneY, 10.16);
+    sceneryPiece(market, new THREE.BoxGeometry(.12, paneHeight, .08), trim, offset, paneY, 10.27);
+  }
+  for (const [side, offset] of [['west', -7], ['east', 7]]) {
+    const windowAwning = new THREE.Group();
+    windowAwning.name = 'Cloudline Market ' + side + ' window awning';
+    windowAwning.position.set(offset, 3.67, depth / 2);
+    market.add(windowAwning);
+    sceneryPiece(windowAwning, new THREE.BoxGeometry(8.35, .13, 2.22), awning, 0, 0, .98, true).rotation.x = .23;
+    sceneryPiece(windowAwning, new THREE.BoxGeometry(8.35, .28, .11), awning, 0, -.31, 2.04, true);
+  }
+  const sign = document.createElement('canvas');
+  sign.width = 768; sign.height = 112;
+  const signContext = sign.getContext('2d');
+  signContext.fillStyle = '#315e50';
+  signContext.fillRect(0, 0, sign.width, sign.height);
+  signContext.fillStyle = '#fff3d9';
+  signContext.font = 'bold 63px Arial';
+  signContext.textAlign = 'center';
+  signContext.textBaseline = 'middle';
+  signContext.fillText('CLOUDLINE MARKET', sign.width / 2, sign.height / 2);
+  const signMap = new THREE.CanvasTexture(sign);
+  signMap.colorSpace = THREE.SRGBColorSpace;
+  sceneryPiece(market, new THREE.PlaneGeometry(14, 2.04), new THREE.MeshStandardMaterial({ map: signMap, roughness: .9 }),
+    0, 6.12, 10.2);
+
+  addPavement(group, road, 'Cloudline Market parking lot', x, intersectionZ - 19, 40, 24, base + .13);
+  addPavement(group, road, 'Cloudline Market driveway', x + 12, intersectionZ - 6, 7.5, 3.5, base + .135);
+  sceneryPiece(market, new THREE.BoxGeometry(23, .19, 2.8), trim, 0, .12, 11.4);
+  const stripe = new THREE.PlaneGeometry(.13, 5.6).rotateX(-Math.PI / 2);
+  for (const offset of [-16, -12.8, -9.6, -6.4, 6.4, 9.6, 12.8, 16]) {
+    sceneryPiece(market, stripe, trim, offset, .145, 15.3);
+  }
+
+  const dumpster = new THREE.Group();
+  dumpster.name = 'Cloudline Market closed dumpster';
+  dumpster.position.set(-16.2, 0, 8);
+  market.add(dumpster);
+  const dumpsterSteel = new THREE.MeshStandardMaterial({ color: 0x3d5946, roughness: .75, metalness: .24 });
+  const lid = new THREE.MeshStandardMaterial({ color: 0x252c29, roughness: .86 });
+  sceneryPiece(dumpster, new THREE.BoxGeometry(2.85, .12, 4.2), trim, 0, .06, 0);
+  sceneryPiece(dumpster, new THREE.BoxGeometry(2.05, 1.45, 3.3), dumpsterSteel, 0, .92, 0, true);
+  for (const side of [-1, 1]) {
+    sceneryPiece(dumpster, new THREE.BoxGeometry(2.2, .16, 1.69), lid, 0, 1.725, side * .855, true)
+      .name = 'Closed dumpster lid';
+    sceneryPiece(dumpster, new THREE.BoxGeometry(.24, .22, 1.2), dumpsterSteel, side * 1.1, .66, 0, true);
+    for (const zOffset of [-1.32, 1.32]) {
+      sceneryPiece(dumpster, new THREE.CylinderGeometry(.14, .14, .12, 10), lid, side * .77, .25, zOffset, true).rotation.z = Math.PI / 2;
+      sceneryPiece(dumpster, new THREE.BoxGeometry(.07, 1.18, .12), dumpsterSteel, side * 1.05, .94, zOffset);
+    }
+  }
+  return [
+    { x, z, w: width + .6, d: depth + .6, top: base + height + roofHeight },
+    { x: x + dumpster.position.x, z: z + dumpster.position.z, w: 2.44, d: 3.4, top: base + 1.81 }
+  ];
 }
 
 function addSolarArray(group, groundHeight) {
   const array = new THREE.Group();
   array.name = 'Cloudrest solar array';
-  array.position.set(-957, 0, AIRPORT.z - 482);
+  array.position.set(-957, 0, CLOUDREST_FIELD_Z - 482);
   // Positive Z is south. Turn 22.5 degrees east of south.
   array.rotation.y = Math.PI / 8;
   group.add(array);
@@ -891,8 +1067,8 @@ function addSolarArray(group, groundHeight) {
 }
 
 function addStreetLights(group, church) {
-  const churchStreet = AIRPORT.z + cloudrestStreets.eastWest.at(-1);
-  const parkCorner = AIRPORT.z + cloudrestStreets.eastWest[2];
+  const churchStreet = CLOUDREST_FIELD_Z + cloudrestStreets.eastWest.at(-1);
+  const parkCorner = CLOUDREST_FIELD_Z + cloudrestStreets.eastWest[2];
   const sites = [
     [church.position.x - 12, churchStreet + 7.4, Math.PI, 'west church'],
     [church.position.x + 12, churchStreet + 7.4, Math.PI, 'east church'],
@@ -1097,7 +1273,7 @@ function addChurchDetails(group, church) {
   add(new THREE.BoxGeometry(.55, .38, 32.4), edging, 0, 23.96, 0);
   const stepCenter = 23.9, stepDepth = 3.3;
   add(new THREE.BoxGeometry(7, .26, stepDepth), limestone, 0, .26, stepCenter);
-  const streetEdge = AIRPORT.z + cloudrestStreets.eastWest.at(-1) + cloudrestCrossStreetWidth / 2;
+  const streetEdge = CLOUDREST_FIELD_Z + cloudrestStreets.eastWest.at(-1) + cloudrestCrossStreetWidth / 2;
   const walkStart = stepCenter + stepDepth / 2;
   const walkEnd = church.position.z - streetEdge;
   const walkSurface = new THREE.MeshStandardMaterial({color:0xbab8ae, roughness:.96});
@@ -1237,7 +1413,8 @@ function addApproachConifers(group, groundHeight, random) {
     [149, 577, [[-16,-43],[13,-38],[6,-10],[29,-16],[-13,27],[18,26],[45,45]]],
   ];
   const sites = stands.flatMap(([east, north, offsets]) =>
-    offsets.map(([x, z]) => [AIRPORT.x + east + x, AIRPORT.z + north + z]));
+    offsets.map(([x, z]) => [-300 + east + x, CLOUDREST_FIELD_Z + north + z]))
+    .filter(([x,z])=>!withinRunway(AIRPORT,x,z,-20)&&!withinRunway(CLOUDREST_CROSS_RUNWAY,x,z,-20)&&!cloudrestTaxiwayAt(x,z,12));
   const foliage = new THREE.MeshStandardMaterial({ color: 0x526647, vertexColors: true, roughness: .98 });
   const bark = new THREE.MeshStandardMaterial({ color: 0x665544, roughness: 1 });
   const crowns = new THREE.InstancedMesh(makeDetailedConiferCrown(), foliage, sites.length);
@@ -1292,7 +1469,11 @@ export function createCloudrestValleyPlus(houses, church, controlCabPosition, te
   addHouseGarages(group,houses,plaster,tile);
   addChurchDetails(group, church);
   addChurchSwingSet(group, church, groundHeight);
-  group.userData.municipalObstacles = addMunicipalBlock(group, road, glass);
+  group.userData.municipalObstacles = [
+    ...addMunicipalBlock(group, road, glass),
+    addMunicipalVehicleShed(group, road),
+    ...addCloudlineMarket(group, road, glass)
+  ];
   addSolarArray(group, groundHeight);
   addStreetLights(group, church);
   addAirportIntersectionFixtures(group);

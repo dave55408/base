@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from './vendor/three.module.js';
-import {AIRPORT,AIRPORTS,SOUTH_STRIP} from './flight.js';
+import {AIRPORT,AIRPORTS,SOUTH_STRIP,CLOUDREST_FIELD_Z,CLOUDREST_CROSS_RUNWAY,CLOUDREST_TAXIWAYS,withinRunway} from './flight.js';
 import {createAirportLighting,papiWhiteCount} from './airport-lighting.js';
 
 test('both airports have paired white edges, blue taxiways, four-light PAPIs and civil beacons',()=>{
@@ -21,7 +21,7 @@ test('both airports have paired white edges, blue taxiways, four-light PAPIs and
   }
 });
 test('taxiway markers and their fixtures stay outside hangar footprints',()=>{
-  const floor=new THREE.Box3(new THREE.Vector3(-500,20,AIRPORT.z+202),new THREE.Vector3(-450,20.4,AIRPORT.z+258));
+  const floor=new THREE.Box3(new THREE.Vector3(-500,20,CLOUDREST_FIELD_Z+202),new THREE.Vector3(-450,20.4,CLOUDREST_FIELD_Z+258));
   const inside=(x,z)=>x>=floor.min.x&&x<=floor.max.x&&z>=floor.min.z&&z<=floor.max.z;
   const bluePositions=lighting=>lighting.batches.find(batch=>batch.name==='Cloudrest Airfield blue taxiway edges').geometry.attributes.position;
   const before=bluePositions(createAirportLighting(new THREE.Scene(),AIRPORTS));
@@ -36,11 +36,49 @@ test('taxiway markers and their fixtures stay outside hangar footprints',()=>{
     assert(!inside(position.x,position.z));
   }
 });
+test('Cloudrest lights Runway 18/36 and its taxiways while leaving Runway 05/23 unlit',()=>{
+  const cross=CLOUDREST_CROSS_RUNWAY,lights=createAirportLighting(new THREE.Scene(),[...AIRPORTS,cross]);
+  lights.setMode('night');
+  assert.equal(lights.beacons.length,2);
+  assert.equal(lights.ends.filter(row=>row.airport===AIRPORT).length,2);
+  assert.equal(lights.papis.filter(papi=>papi.airport===AIRPORT).length,2);
+  assert(!lights.ends.some(row=>row.airport===cross));
+  assert(!lights.papis.some(papi=>papi.airport===cross));
+  assert(!lights.batches.some(batch=>batch.name.startsWith(cross.name)));
+  const taxi=lights.batches.find(batch=>batch.name===AIRPORT.name+' blue taxiway edges').geometry.attributes.position;
+  assert(taxi.count>20);
+  for(let i=0;i<taxi.count;i++){
+    const x=taxi.getX(i),z=taxi.getZ(i);
+    assert(x<AIRPORT.x);
+    assert(!withinRunway(cross,x,z));
+  }
+});
 test('edge, taxiway and beacon lighting is enabled only for Sunrise, Sunset and Night',()=>{
   const lights=createAirportLighting(new THREE.Scene(),AIRPORTS);
   for(const mode of ['original','valley','spring','rose-dawn']){lights.setMode(mode);assert.equal(lights.enabled,false);}
   for(const mode of ['sunrise','sunset','night']){lights.setMode(mode);assert.equal(lights.enabled,true);}
   lights.setMode('original');assert.equal(lights.enabled,false);
+});
+test('the south end of the main taxiway has two inset white lights and no east corner fixture',()=>{
+  const scene=new THREE.Scene(),lights=createAirportLighting(scene,[...AIRPORTS,CLOUDREST_CROSS_RUNWAY]);
+  const newLights=lights.batches.find(batch=>batch.name===AIRPORT.name+' south taxiway white inset lights');
+  const pair=newLights.geometry.attributes.position;
+  assert.equal(pair.count,2);
+  assert.equal(newLights.material.color.getHex(),0xfff4df);
+  const {width,points:[,[taxiX,northZ],[,southZ]]}=CLOUDREST_TAXIWAYS[0];
+  const length=southZ-northZ;
+  assert(Math.abs(pair.getX(0)-(taxiX-width*.225))<.01);
+  assert(Math.abs(pair.getX(1)-(taxiX+width*.225))<.01);
+  assert(Math.abs(pair.getZ(0)-(southZ-length/Math.ceil(length/18)))<.01);
+  assert.equal(pair.getZ(0),pair.getZ(1));
+  const inset=scene.getObjectByName('Taxiway inset light fixtures');
+  assert.equal(inset.count,2);
+  const housings=scene.getObjectByName('Airport light fixtures'),matrix=new THREE.Matrix4();
+  for(let i=0;i<housings.count;i++){
+    housings.getMatrixAt(i,matrix);
+    const [x,,z]=matrix.elements.slice(12,15);
+    assert(Math.abs(x-(taxiX+width/2+1.2))>.01||Math.abs(z-southZ)>.01);
+  }
 });
 test('thresholds show green on approach and red inside the runway at either end',()=>{
   const lights=createAirportLighting(new THREE.Scene(),AIRPORTS);lights.setMode('night');

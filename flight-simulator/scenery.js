@@ -278,7 +278,7 @@ export function createSceneryController(scene,world,renderer,onChange=()=>{},ini
     }
     world.setValleyGroves(valleyPlus);
     const cloudrest=world.setCloudrestValleyPlus(valleyPlus,preset.offset);
-    if(valleyPlus&&cloudrest!==cloudrestWithConiferHaze){
+    if(cloudrest!==cloudrestWithConiferHaze){
       for(const name of ['Cloudrest approach conifer trunks','Cloudrest approach conifer crowns']){
         applyLandscapeHaze(cloudrest.getObjectByName(name).material,.3,midgroundHaze,aerialHaze,valleyAtmosphere,coniferHaze);
       }

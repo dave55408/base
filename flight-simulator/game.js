@@ -8,7 +8,7 @@ import {createAircraftPicker} from './aircraft-picker.js';
 import {layoutMapPanel,createMapViewport} from './draggable-map.js';
 import {createSceneryController,createSceneryPicker} from './scenery.js';
 import * as THREE from './vendor/three.module.js';
-import {FlightModel,AIRPORT,LANDING_SITES,SOUTH_SETTLEMENT,VALLEY_BOUNDS,RIVER_LEVEL,riverWaterAt,airportSurfaceAt,onRunway,collidesWithObstacle,terrainHeight,riverX,riverWidth,clamp,wrap} from './flight.js';
+import {FlightModel,AIRPORT,CLOUDREST_FIELD_Z,FIR_HOLLOW_AVENUE,LANDING_SITES,RUNWAYS,runwayPoint,SOUTH_SETTLEMENT,VALLEY_BOUNDS,RIVER_LEVEL,GRASS_TAXI_MAX_KNOTS,riverWaterAt,airportSurfaceAt,onTakeoffSurface,collidesWithObstacle,terrainHeight,riverX,riverWidth,clamp,wrap} from './flight.js';
 import {buildWorld,makeAircraft} from './world.js';
 import {createDeliveryMenu,createDeliveryRun} from './delivery-missions.js';
 import {createChallengeRun} from './flight-challenges.js';
@@ -190,6 +190,8 @@ let perimeterWarning=null,perimeterWarned=false;
 let splashSound=null,lastWaterImpact=null;
 const cameraTarget=new THREE.Vector3(),desiredCamera=new THREE.Vector3(),lookAt=new THREE.Vector3(),cameraAnchor=new THREE.Vector3(),cameraFollowDelta=new THREE.Vector3();
 const pilotEyePosition=new THREE.Vector3();
+const cameraWaterRay=new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(0,1,0));
+const cameraWaterHits=[];
 const trail=[],visited=new Set();let trailTime=0;
 
 function jetApproachSpeedRange(){
@@ -920,6 +922,27 @@ function bindCameraInput(){
   });
   window.addEventListener('blur',clearCameraGesture);
 }
+function keepCameraAboveSurface(position,followTerrain){
+  const {x,z}=position;
+  let floor=followTerrain?terrainHeight(x,z)+CHASE_CAMERA_GROUND_CLEARANCE:-Infinity;
+  if(model.floatplane){
+    const waterLevel=model.state.waterLevel??model.state.waterImpact?.level??-Infinity;
+    floor=Math.max(floor,waterLevel+CHASE_CAMERA_GROUND_CLEARANCE);
+    // Use the rendered surface for a camera orbit that crosses a shore or stream.
+    const water=world.water,geometry=water.geometry;
+    if(!geometry.boundingBox)geometry.computeBoundingBox();
+    const rayStart=Math.max(position.y,floor)-CHASE_CAMERA_GROUND_CLEARANCE;
+    if(rayStart<=geometry.boundingBox.max.y){
+      cameraWaterRay.ray.origin.set(x,rayStart,z);
+      cameraWaterHits.length=0;
+      cameraWaterRay.intersectObject(water,false,cameraWaterHits);
+      const surface=cameraWaterHits.at(-1);
+      if(surface)floor=Math.max(floor,surface.point.y+CHASE_CAMERA_GROUND_CLEARANCE);
+    }
+  }
+  position.y=Math.max(position.y,floor);
+  return floor;
+}
 function cameraPositions(){
   const s=model.state,forward=new THREE.Vector3(Math.sin(s.heading),0,-Math.cos(s.heading));
   const orientation=aircraft.group.quaternion;
@@ -931,6 +954,7 @@ function cameraPositions(){
       const eye=aircraft.cockpitEye||aircraft.bodyPoint([-.23,1.105,-.45]);
       desiredCamera.set(...eye).applyQuaternion(orientation).add(aircraft.group.position);
     }else desiredCamera.copy(pilotEyePosition);
+    keepCameraAboveSurface(desiredCamera,false);
     const pitch=cameraPitch-(cameraMode==='interior'?(aircraft.cockpitPitch??.36):0);
     const direction=new THREE.Vector3(Math.sin(cameraYaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(cameraYaw)*Math.cos(pitch)).applyQuaternion(orientation);
     camera.up.applyQuaternion(orientation);lookAt.copy(desiredCamera).addScaledVector(direction,120);
@@ -954,12 +978,11 @@ function cameraPositions(){
     lookAt.set(s.x-(ready?4.3:0),s.y+targetHeight,s.z+(ready?5:0));
     if(!ready&&aircraft.chaseTargetZ)lookAt.add(new THREE.Vector3(0,0,aircraft.chaseTargetZ).applyQuaternion(aircraft.group.quaternion));
     desiredCamera.set(lookAt.x-Math.sin(yaw)*Math.cos(orbitElevation)*orbitRadius,lookAt.y+Math.sin(orbitElevation)*orbitRadius,lookAt.z+Math.cos(yaw)*Math.cos(orbitElevation)*orbitRadius);
-    const floor=terrainHeight(desiredCamera.x,desiredCamera.z)+CHASE_CAMERA_GROUND_CLEARANCE;
-    desiredCamera.y=Math.max(desiredCamera.y,floor);
+    const floor=keepCameraAboveSurface(desiredCamera,true);
     // Raise the aim smoothly near the ground so the belly stays in view.
     const lowOrbit=1-clamp((desiredCamera.y-floor-.35)/1.2,0,1);
     if(lowOrbit>0){
-      const inspectionHeight=terrainHeight(lookAt.x,lookAt.z)+1.25;
+      const inspectionHeight=Math.max(terrainHeight(lookAt.x,lookAt.z),s.waterLevel??s.waterImpact?.level??-Infinity)+1.25;
       lookAt.y=THREE.MathUtils.lerp(lookAt.y,Math.max(lookAt.y,inspectionHeight),lowOrbit);
     }
     if(!ready){
@@ -974,7 +997,7 @@ function updateScene(dt){
   const s=model.state;updateAircraft();aircraft.updateLights(dt);
   if(model.floatplane&&s.onGround&&s.waterLevel===null)updateFloatWheels(aircraft,s.floatGearPosition,s.groundSpeed,dt);
   const visualThrottle=s.airframe==='jet'&&model.jetHandling===0?Math.min(s.throttle,JET.afterburnerDetent):s.throttle;
-  aircraft.updateEngine?.(visualThrottle,s.speed,dt,s.onGround&&onRunway(s.x,s.z));
+  aircraft.updateEngine?.(visualThrottle,s.speed,dt,s.onGround&&onTakeoffSurface(s.x,s.z,s.airframe));
   if(aircraft.updateGear&&!model.floatplane){
     aircraft.updateGear(dt,...gearConditions(s));
     model.setJetGearPosition(aircraft.gearPosition);
@@ -987,10 +1010,7 @@ function updateScene(dt){
   if(cameraMode==='interior'){camera.position.copy(desiredCamera);cameraTarget.copy(lookAt);}
   else{
     camera.position.lerp(desiredCamera,1-Math.exp(-dt*3.2));cameraTarget.lerp(lookAt,1-Math.exp(-dt*3.5));
-    if(cameraMode==='chase'){
-      const position=camera.position;
-      position.y=Math.max(position.y,terrainHeight(position.x,position.z)+CHASE_CAMERA_GROUND_CLEARANCE);
-    }
+    keepCameraAboveSurface(camera.position,cameraMode==='chase');
   }
   camera.lookAt(cameraTarget);
   world.airportLighting.update(dt,camera.position,pilotEyePosition);
@@ -1070,10 +1090,10 @@ function buildMap(){
   ctx.restore();
   ctx.strokeStyle=nightInterface?'#7f8b9829':'#dbe0b72b';ctx.lineWidth=.7;for(let n=0;n<=mapSize;n+=40){ctx.beginPath();ctx.moveTo(n,0);ctx.lineTo(n,mapSize);ctx.moveTo(0,n);ctx.lineTo(mapSize,n);ctx.stroke();}
   ctx.strokeStyle=nightInterface?'#a88255':'#f9e7c1';ctx.lineWidth=2;
-  for(const airport of LANDING_SITES){
+  for(const airport of RUNWAYS){
     ctx.strokeStyle=airport.surface==='dirt'?(nightInterface?'#bd9263':'#e1ba8a'):(nightInterface?'#a88255':'#f9e7c1');
-    const runway=mapPoint(airport.x,airport.z+airport.length/2),end=mapPoint(airport.x,airport.z-airport.length/2);ctx.beginPath();ctx.moveTo(runway.x,runway.y);ctx.lineTo(end.x,end.y);ctx.stroke();}
-  const town=mapPoint(-850,AIRPORT.z+50),settlement=mapPoint(SOUTH_SETTLEMENT.x,SOUTH_SETTLEMENT.z);
+    const runway=mapPoint(...runwayPoint(airport,0,airport.length/2)),end=mapPoint(...runwayPoint(airport,0,-airport.length/2));ctx.beginPath();ctx.moveTo(runway.x,runway.y);ctx.lineTo(end.x,end.y);ctx.stroke();}
+  const town=mapPoint(-850,CLOUDREST_FIELD_Z+50),settlement=mapPoint(SOUTH_SETTLEMENT.x,SOUTH_SETTLEMENT.z);
   ctx.fillStyle=nightInterface?'#655037':'#d5bc91';
   ctx.fillRect(town.x-5,town.y-5,10,10);
   ctx.fillRect(settlement.x-5,settlement.y-2,4,5);
@@ -1219,9 +1239,11 @@ function updateHUD(){
   $('distance-flown').textContent=(s.distance/1000).toFixed(1)+' KM FLOWN';$('map-coordinates').textContent=visited.size?'SCENIC GATES '+visited.size+' / 3':'CLOUDREST';
   $('destination').textContent='TO: '+airportLabel(destination)+(deliveryRun||compact?'':' / N');
   $('home-distance').textContent=s.mode==='ready'?'CLOUDREST AIRFIELD':(range/1000).toFixed(1)+' KM TO '+airportLabel(destination);
-  const groundAirport=airportSurfaceAt(s.x,s.z)||LANDING_SITES.find(a=>a.id===s.landingAirport)||AIRPORT;
+  const groundSurface=airportSurfaceAt(s.x,s.z);
+  const groundAirport=groundSurface||LANDING_SITES.find(a=>a.id===s.landingAirport)||AIRPORT;
   const groundName=airportLabel(groundAirport);
-  $('phase').textContent=s.mode==='ready'?'CLEAR FOR TAKEOFF':s.onGround?s.phase==='rollout'?(compact?'TOUCHDOWN / BRAKE':'TOUCHDOWN / B TO BRAKE'):s.phase==='taxi'?(!airportSurfaceAt(s.x,s.z)?'GRASS TAXI / 5 KT MAX':(s.speed<.1?'PARKED AT ':'TAXI / ')+groundName):'RUNWAY 36 / CLEARED':s.explored?'EXPLORE / LAND / FLY AGAIN':'THE VALLEY IS YOURS';
+  const groundTakeoff=groundSurface===FIR_HOLLOW_AVENUE?'FIR HOLLOW AVE. / TAKEOFF':'RUNWAY 36 / CLEARED';
+  $('phase').textContent=s.mode==='ready'?'CLEAR FOR TAKEOFF':s.onGround?s.phase==='rollout'?(compact?'TOUCHDOWN / BRAKE':'TOUCHDOWN / B TO BRAKE'):s.phase==='taxi'?(!groundSurface?'GRASS TAXI / '+GRASS_TAXI_MAX_KNOTS+' KT MAX':(s.speed<.1?'PARKED AT ':'TAXI / ')+groundName):groundTakeoff:s.explored?'EXPLORE / LAND / FLY AGAIN':'THE VALLEY IS YOURS';
   const jet=isJetSelected();
   const jetApproach=jet&&!s.onGround&&agl<150&&(s.verticalSpeed<0||(s.explored&&s.airborneTime>=12))
     ?LANDING_SITES.find(airport=>Math.hypot(s.x-airport.x,s.z-airport.z)<1800):undefined;
@@ -1230,8 +1252,9 @@ function updateHUD(){
   if(s.mode==='playing'){
     if(s.onGround){
       if(s.phase==='rollout')tip='Touchdown at '+groundAirport.name+'. '+brakePrompt+', then use low power to taxi.';
+      else if(s.phase==='taxi'&&groundSurface===FIR_HOLLOW_AVENUE&&!jet)tip='Line up along Fir Hollow Ave. before adding takeoff power.';
       else if(s.phase==='taxi'&&compact)tip='Use low throttle, steer with the joystick, and hold Brake to slow down.';
-      else if(s.phase==='taxi'&&!airportSurfaceAt(s.x,s.z))tip='Grass taxi: walking pace, 5 knots maximum. W/S: power. Left/Right: steer. B or Space: brakes. Return to the runway for takeoff.';
+      else if(s.phase==='taxi'&&!groundSurface)tip='Grass taxi: walking pace, '+GRASS_TAXI_MAX_KNOTS+' knots maximum. W/S: power. Left/Right: steer. B or Space: brakes. Return to the runway for takeoff.';
       else if(s.phase==='taxi'&&groundAirport.surface==='dirt')tip='Southdell dirt strip: use low power with W/S, steer with Left/Right, and brake with B or Space.';
       else if(s.phase==='taxi')tip='W/S: low taxi power. Left/Right: steer. B or Space: brakes. Follow the yellow lines to parking or back to the runway for takeoff.';
       else if(jet)tip=knots<s.rotationKias?jetTakeoff:(compact?'Pull the joystick down smoothly to rotate.':'Jet rotation: pull back smoothly with Down.');

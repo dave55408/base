@@ -16,13 +16,13 @@ import {addControlSurfaceRibs,applyPaintFinish} from './paint-finish.js';
 import {addRecessedIntakes,roundCowling,SPINNER_RING_COLOR} from './nose-intakes.js';
 import {addRedCowling} from './side-stripe.js';
 import {applyReferenceProportions,bodyPoint,bodySourceYAt,bodySourceZAt,CABIN_KEEL_BREAK,CESSNA_PROPELLER_SCALE,CESSNA_PROPELLER_Z,FIN_HEIGHT_SCALE,wingPoint} from './aircraft-proportions.js';
-import {AIRPORT,SECOND_AIRPORT,AIRPORTS,LANDING_SITES,AIRPORT_APRONS,CLOUDREST_HANGAR_02,CLOUDREST_TAXIWAY_LIGHT,SOUTH_STRIP,SOUTH_SETTLEMENT,SOUTHDELL_HILL,GROUND_CLEARANCE,RIVER_LEVEL,RUNWAY_DECK,terrainHeight,riverX,riverWidth} from './flight.js';
+import {AIRPORT,SECOND_AIRPORT,AIRPORTS,LANDING_SITES,RUNWAYS,AIRPORT_APRONS,CLOUDREST_FIELD_Z,CLOUDREST_CROSS_RUNWAY,CLOUDREST_TAXIWAYS,CLOUDREST_HANGAR_02,CLOUDREST_TAXIWAY_LIGHT,FIR_HOLLOW_AVENUE,SOUTH_STRIP,SOUTH_SETTLEMENT,SOUTHDELL_HILL,GROUND_CLEARANCE,RIVER_LEVEL,RUNWAY_DECK,terrainHeight,riverX,riverWidth,withinRunway,cloudrestTaxiwayAt} from './flight.js';
 import {courseHangar,obstacleGates} from './flight-challenges.js';
 import {addLakeDock} from './floatplane.js';
 import {createFloatWaterEffects} from './float-water-effects.js';
 import {addSouthdellLakeSurface} from './lake-surface-ripples.js';
 import {groveCover,makeValleyConiferCrown} from './valley-plus.js';
-import {cloudrestAsphaltTileSize,cloudrestCrossStreetWidth,cloudrestStreets,createCloudrestHouseRoofs,createCloudrestValleyPlus,layoutCloudrestHouses,makeCloudrestHouseMaterials,makeControlTowerGlass,makeDetailedConiferCrown,mapCloudrestAsphalt} from './cloudrest-valley-plus.js';
+import {cloudrestAsphaltTileSize,cloudrestCrossStreetWidth,cloudrestStreets,createCloudrestHouseRoofs,createCloudrestValleyPlus,layoutCloudrestHouses,makeCloudrestHouseMaterials,makeDetailedConiferCrown,mapCloudrestAsphalt} from './cloudrest-valley-plus.js';
 import {bakeCloudrestShadows,receiveCloudrestShadows} from './cloudrest-shadows.js';
 import {createCloudrestPickup} from './cloudrest-pickup.js';
 import {lakeDock} from './water-landing.js';
@@ -984,12 +984,14 @@ export function buildWorld(scene){
   const lakeSurface=addSouthdellLakeSurface(scene,water.material.color);
   rippleGeometry.setAttribute('position', new THREE.Float32BufferAttribute(ripples, 3));
   const defaultRiverRippleTint = 0xe7ead4;
-  const riverRippleMaterial = new THREE.LineBasicMaterial({ color: defaultRiverRippleTint, transparent: true, opacity: .18 });
+  const defaultRiverRippleOpacity = .18;
+  const riverRippleMaterial = new THREE.LineBasicMaterial({ color: defaultRiverRippleTint, transparent: true, opacity: defaultRiverRippleOpacity });
   const riverRippleLines = new THREE.LineSegments(rippleGeometry, riverRippleMaterial);
   riverRippleLines.name = 'Valley river ripples';
   scene.add(riverRippleLines);
   function setValleyPlusRiverRipples(enabled) {
-    riverRippleMaterial.color.setHex(enabled ? 0xafdbff : defaultRiverRippleTint);
+    riverRippleMaterial.color.setHex(enabled ? 0x8fd2ff : defaultRiverRippleTint);
+    riverRippleMaterial.opacity = enabled ? .42 : defaultRiverRippleOpacity;
   }
   // Fields and landing strip. Airport buildings and the town sit on the same flat apron.
   const taxiLineWidth=.55,parkingLineWidth=.45;
@@ -1090,7 +1092,7 @@ export function buildWorld(scene){
     return pavement;
   }
   function pavedRunway(parent,airport,x,y,z,taxiMarkings){
-    const {width,length}=airport,featured=airport===AIRPORT;
+    const {width,length}=airport,featured=airport===AIRPORT||airport===CLOUDREST_CROSS_RUNWAY;
     const canvas=document.createElement('canvas');
     canvas.width=featured?512:256;canvas.height=featured?8192:4096;
     const context=canvas.getContext('2d');
@@ -1114,7 +1116,7 @@ export function buildWorld(scene){
       context.scale(.14,.25);
       context.font='bold 100px Arial';
       context.textAlign='center';context.textBaseline='middle';
-      context.fillText(end<0?'18':'36',0,0);
+      context.fillText((airport.designators??['18','36'])[end<0?0:1],0,0);
       context.restore();
     }
 
@@ -1154,19 +1156,64 @@ export function buildWorld(scene){
       }
     };
     const runway=box(parent,width,RUNWAY_DECK.paved.thickness,length,[asphalt,asphalt,surface,asphalt,asphalt,asphalt],x,y,z);
+    runway.rotation.y=-(airport.heading??0);
     runway.name=airport.name+' paved runway';runway.receiveShadow=true;
     return runway;
   }
-  const cloudrestZ=AIRPORT.z,apron=AIRPORT_APRONS[0];
-  const cloudrestTaxiMarkings=[[-359,apron.taxiZ,118,taxiLineWidth],[apron.x,apron.z,taxiLineWidth,170]];
+  const cloudrestZ=CLOUDREST_FIELD_Z,apron=AIRPORT_APRONS[0];
+  const apronEast=apron.x+apron.w/2;
+  const apronTaxiMarking=(start,z)=>[(start+apronEast)/2,z,apronEast-start,taxiLineWidth];
+  const cloudrestTaxiMarkings=[apronTaxiMarking(-449,apron.taxiZ),apronTaxiMarking(-427,1324),[-418,apron.z,taxiLineWidth,195]];
   for(const offset of [205,265,375]){
     const z=cloudrestZ+offset;
     cloudrestTaxiMarkings.push([-433,z,34,parkingLineWidth],[-447,z,parkingLineWidth,16]);
   }
-  const cloudrestRunway=pavedRunway(scene,AIRPORT,AIRPORT.x,AIRPORT.elevation+RUNWAY_DECK.paved.mid,cloudrestZ,cloudrestTaxiMarkings);
-  box(scene,83,.04,1140,grass,AIRPORT.x,20.02,cloudrestZ).receiveShadow=true;
+  const runwayY=AIRPORT.elevation+RUNWAY_DECK.paved.mid;
+  const cloudrestRunway=pavedRunway(scene,AIRPORT,AIRPORT.x,runwayY,AIRPORT.z,[]);
+  const cross=CLOUDREST_CROSS_RUNWAY;
+  const crossRunway=pavedRunway(scene,cross,cross.x,runwayY-.006,cross.z,[]);
+  for(const runway of [AIRPORT,cross]){
+    const shoulder=box(scene,runway.width+27,.04,runway.length+40,grass,runway.x,20.02,runway.z);
+    shoulder.rotation.y=-(runway.heading??0);
+    shoulder.receiveShadow=true;
+  }
   const cloudrestApron=pavedTarmac(scene,'Cloudrest apron',apron.w,.12,apron.d,apron.x,20.12,apron.z,cloudrestTaxiMarkings);
-  const cloudrestTaxiway=pavedTarmac(scene,'Cloudrest taxiway',30,.22,apron.taxiD,-343,20.13,apron.taxiZ,cloudrestTaxiMarkings);
+  const concreteCanvas=document.createElement('canvas');
+  concreteCanvas.width=concreteCanvas.height=256;
+  const concreteContext=concreteCanvas.getContext('2d');
+  concreteContext.drawImage(tarmacCanvas,0,0,256,256);
+  concreteContext.fillStyle='#c5c1b5e6';concreteContext.fillRect(0,0,256,256);
+  concreteContext.fillStyle='#847f743f';concreteContext.fillRect(0,0,256,2);concreteContext.fillRect(0,0,2,256);
+  const concreteMap=new THREE.CanvasTexture(concreteCanvas);
+  concreteMap.colorSpace=THREE.SRGBColorSpace;concreteMap.wrapS=concreteMap.wrapT=THREE.RepeatWrapping;
+  concreteMap.anisotropy=8;
+  const taxiConcrete=standard(0xffffff,{map:concreteMap});
+  const taxiPaint=standard(0xffda54);
+  const taxiways=new THREE.Group();taxiways.name='Cloudrest concrete taxiways and turnarounds';scene.add(taxiways);
+  function layTaxiPavement(geometry,x,z,angle,material,y){
+    geometry.rotateX(-Math.PI/2).rotateY(angle).translate(x,y,z);
+    const {position,uv}=geometry.attributes;
+    for(let i=0;i<uv.count;i++)uv.setXY(i,position.getX(i)/8,position.getZ(i)/8);
+    const segment=new THREE.Mesh(geometry,material);segment.receiveShadow=true;taxiways.add(segment);
+  }
+  for(const {width,points,marking=true} of CLOUDREST_TAXIWAYS){
+    const taxiY=AIRPORT.elevation+.181;
+    const [startX,startZ]=points[0], [nextX,nextZ]=points[1];
+    const startsOnApron=Math.abs(startX-apron.x)<apron.w/2&&Math.abs(startZ-apron.z)<apron.d/2&&nextX>apronEast;
+    const renderedPoints=startsOnApron
+      ? [[apronEast,startZ+(nextZ-startZ)*(apronEast-startX)/(nextX-startX)],...points.slice(1)]
+      : points;
+    // Butt the concrete against the asphalt so neither surface covers the other.
+    for(const [x,z] of renderedPoints.slice(startsOnApron?1:0)){
+      layTaxiPavement(new THREE.CircleGeometry(width/2,32),x,z,0,taxiConcrete,taxiY);
+    }
+    for(let i=1;i<renderedPoints.length;i++){
+      const [ax,az]=renderedPoints[i-1],[bx,bz]=renderedPoints[i],dx=bx-ax,dz=bz-az;
+      const length=Math.hypot(dx,dz),angle=Math.atan2(dx,dz),x=(ax+bx)/2,z=(az+bz)/2;
+      layTaxiPavement(new THREE.PlaneGeometry(width,length),x,z,angle,taxiConcrete,taxiY);
+      if(marking)layTaxiPavement(new THREE.PlaneGeometry(taxiLineWidth,length),x,z,angle,taxiPaint,taxiY+.008);
+    }
+  }
   // Hangars, terminal, and watchtower.
   const hangars=[],metal=standard(0x8b9c98,{metalness:.35,roughness:.6}),trim=standard(0xd9dccb),roofMetal=standard(0x49635f,{metalness:.45}),safetyYellow=standard(0xe8b34f),lamp=standard(0xffe6ab,{emissive:0xffc66d,emissiveIntensity:.8});
   function hangarWallMaterial(source){
@@ -1410,9 +1457,7 @@ export function buildWorld(scene){
   const terminalRoof=box(scene,38,1,28,roof,-430,31.5,terminalZ);
   const controlTowerBase=box(scene,9,25,9,stone,-458,32.5,terminalZ);
   controlTowerBase.name='Cloudrest control tower shaft';controlTowerBase.castShadow=true;
-  const controlTowerCab=box(scene,13,7,13,makeControlTowerGlass(),-458,48.5,terminalZ);
-  controlTowerCab.name='Cloudrest original control cab';
-  controlTowerCab.castShadow=true;
+  const controlCabPosition=new THREE.Vector3(-458,48.5,terminalZ);
   const controlTowerRoof=box(scene,15,1,15,roof,-458,52.5,terminalZ);
   controlTowerRoof.name='Cloudrest control tower roof';controlTowerRoof.castShadow=true;
   obstacles.push({x:-430,z:terminalZ,w:42,d:28,top:32},{x:-458,z:terminalZ,w:16,d:16,top:54});
@@ -1440,46 +1485,34 @@ export function buildWorld(scene){
   obstacles.push({x:a.x+175,z:a.z+100,w:52,d:56,top:a.elevation+27.5},{x:a.x+155,z:a.z-15,w:38,d:28,top:a.elevation+12},{x:a.x+190,z:a.z-15,w:16,d:16,top:a.elevation+31});
   remote.traverse(o=>{if(o.isMesh)o.receiveShadow=true;});
   // A little town: warm plaster, terracotta roofs, gardens, a church, and tree-lined roads.
-  const cloudrestRoads=[];
   function addCloudrestStreet(x,y,z,w,d){
-    const street=box(scene,w,.05,d,road,x,y,z);
+    const street=box(scene,w,.05,d,tarmac,x,y,z);
     street.name='Cloudrest town street';
     street.receiveShadow=true;
     mapCloudrestAsphalt(street.geometry,x,z);
-    cloudrestRoads.push(street);
   }
-  for(const x of cloudrestStreets.northSouth)addCloudrestStreet(x,20.08,cloudrestZ+115,11,1100);
+  for(const x of cloudrestStreets.northSouth)addCloudrestStreet(x,20.08,FIR_HOLLOW_AVENUE.z,FIR_HOLLOW_AVENUE.width,FIR_HOLLOW_AVENUE.length);
   for(const offset of cloudrestStreets.eastWest)addCloudrestStreet(-810,20.09,cloudrestZ+offset,520,cloudrestCrossStreetWidth);
   const houseLights=createHouseLights(scene,randomGenerator(86753));
-  const houseMaterials=[0xe1c89d,0xc9c6aa,0xe3d4b6,0xd4ba8c,0xc3c6ae].map(c=>standard(c));
+  const houseMaterials=[0xe1c89d,0xc9c6aa,0xe3d4b6,0xd4ba8c,0xc3c6ae].map(color=>standard(color));
   const houseSeeds=[];
   for(let row=0;row<5;row++)for(let col=0;col<8;col++){
     const x=-1025+col*58+(random()-.5)*13,z=cloudrestZ-250+row*180+random()*50,w=15+random()*9,d=18+random()*10,h=8+random()*7;
-    const wallMaterial=houseMaterials[Math.floor(random()*houseMaterials.length)];
-    houseSeeds.push({x,z,w,d,h,wallMaterial,wallColor:wallMaterial.color});
+    const wallColor=houseMaterials[Math.floor(random()*houseMaterials.length)].color;
+    houseSeeds.push({x,z,w,d,h,wallColor});
   }
   const cloudrestHouses=layoutCloudrestHouses(houseSeeds);
-  const simpleHouses=new THREE.Group();
-  simpleHouses.name='Cloudrest simple house walls and gardens';
-  scene.add(simpleHouses);
   for(const house of cloudrestHouses){
-    const {x,z,w,d,h,flipped,wallMaterial}=house;
-    const front=flipped?1:-1;
-    box(simpleHouses,w+5,.08,d+7,grass,x,AIRPORT.elevation+.1,z);
-    const home=box(simpleHouses,w,h,d,wallMaterial,x,AIRPORT.elevation+h/2,z);
-    home.castShadow=home.receiveShadow=true;
-    box(simpleHouses,w*.75,h*.25,.06,glass,x,AIRPORT.elevation+h*.65,z+front*(d/2+.04));
+    const {x,z,w,d,h}=house;
     houseLights.addHouse(house);
     obstacles.push({x,z,w,d,top:AIRPORT.elevation+h*1.6});
   }
   const cloudrestHouseMaterials=makeCloudrestHouseMaterials();
   const cloudrestHouseRoofs=createCloudrestHouseRoofs(cloudrestHouses,cloudrestHouseMaterials);
   scene.add(cloudrestHouseRoofs);
-  const originalChurchZ=cloudrestZ+555;
-  const valleyPlusChurchZ=cloudrestZ+cloudrestStreets.eastWest.at(-1)+cloudrestCrossStreetWidth/2+43;
-  const church=new THREE.Group();church.name='Cloudrest church';church.position.set(-815,20,originalChurchZ);scene.add(church);
-  const churchObstacle={x:church.position.x,z:originalChurchZ-10,w:32,d:70,top:76};
-  obstacles.push(churchObstacle);
+  const churchZ=cloudrestZ+cloudrestStreets.eastWest.at(-1)+cloudrestCrossStreetWidth/2+43;
+  const church=new THREE.Group();church.name='Cloudrest church';church.position.set(-815,20,churchZ);church.rotation.y=Math.PI;scene.add(church);
+  obstacles.push({x:church.position.x,z:churchZ+10,w:32,d:70,top:76});
   box(church,30,15,45,stone,0,7.5,0).castShadow=true;
   box(church,10,36,10,stone,0,18,-27).castShadow=true;
   mesh(church,new THREE.ConeGeometry(8,20,4),standard(0x4d746e),0,46,-27).rotation.y=Math.PI/4;
@@ -1499,6 +1532,7 @@ export function buildWorld(scene){
   const churchWindowLights=new THREE.Group();
   churchWindowLights.name='Cloudrest lit church windows';
   churchWindowLights.position.copy(church.position);
+  churchWindowLights.rotation.copy(church.rotation);
   houseLights.group.add(churchWindowLights);
   const litWindow=new THREE.MeshBasicMaterial({color:0xffcf82,toneMapped:false});
   const windowOffsets=[-15,-9,-3,3,9,15];
@@ -1512,56 +1546,40 @@ export function buildWorld(scene){
       glow.rotation.y=window.rotation.y;
     }
   }
-  let cloudrestValleyPlus,garageObstacles,cloudrestGroundShadows,cloudrestPickup;
+  const cloudrestLayout=createCloudrestValleyPlus(cloudrestHouses,church,controlCabPosition,terminal,groundMeshHeight,
+    randomGenerator(52831),grass,glass,tarmac,hangars.slice(0,2).map(hangar=>hangar.position),controlTowerBase,terminalRoof,cloudrestHouseMaterials);
+  scene.add(cloudrestLayout);
+  obstacles.push(...cloudrestHouses.flatMap(house=>house.garage?[house.garage]:[]),...cloudrestLayout.userData.municipalObstacles);
+  let cloudrestGroundShadows,cloudrestPickup;
   function setCloudrestValleyPlus(enabled,sunOffset){
-    if(!enabled&&!cloudrestValleyPlus)return;
-    church.position.z=enabled?valleyPlusChurchZ:originalChurchZ;
-    church.rotation.y=enabled?Math.PI:0;
-    churchWindowLights.position.copy(church.position);
-    churchWindowLights.rotation.copy(church.rotation);
-    churchObstacle.z=church.position.z+(enabled?10:-10);
-    if(!cloudrestValleyPlus){
-      garageObstacles=cloudrestHouses.flatMap(house=>house.garage?[house.garage]:[]);
-      cloudrestValleyPlus=createCloudrestValleyPlus(cloudrestHouses,church,controlTowerCab.position,terminal,groundMeshHeight,
-        randomGenerator(52831),grass,glass,tarmac,hangars.slice(0,2).map(hangar=>hangar.position),controlTowerBase,terminalRoof,cloudrestHouseMaterials);
-      scene.add(cloudrestValleyPlus);
-    }
     if(enabled&&!cloudrestGroundShadows){
       terminalRoof.castShadow=true;
       cloudrestGroundShadows=bakeCloudrestShadows(
-        [terminal,terminalRoof,controlTowerBase,controlTowerRoof,church,...hangars.slice(0,2),cloudrestHouseRoofs,cloudrestValleyPlus],sunOffset);
+        [terminal,terminalRoof,controlTowerBase,controlTowerRoof,church,...hangars.slice(0,2),cloudrestHouseRoofs,cloudrestLayout],sunOffset);
       const receivers=new Set([terrain.material,grass,tarmac,polishedConcrete,
-        ...[cloudrestRunway,cloudrestApron,cloudrestTaxiway].map(surface=>surface.material[2])]);
-      const churchDetails=cloudrestValleyPlus.getObjectByName('Cloudrest church exterior details');
+        taxiConcrete,taxiPaint,...[cloudrestRunway,crossRunway,cloudrestApron].map(surface=>surface.material[2])]);
+      const churchDetails=cloudrestLayout.getObjectByName('Cloudrest church exterior details');
       churchDetails.traverse(part=>{if(part.isMesh)receivers.add(part.material);});
-      receivers.add(cloudrestValleyPlus.getObjectByName('Cloudrest park entry path').material);
-      receivers.add(cloudrestValleyPlus.getObjectByName('Cloudrest concrete driveways').material);
-      receivers.add(cloudrestValleyPlus.getObjectByName('Cloudrest terminal entry landing').material);
+      receivers.add(cloudrestLayout.getObjectByName('Cloudrest park entry path').material);
+      receivers.add(cloudrestLayout.getObjectByName('Cloudrest concrete driveways').material);
+      receivers.add(cloudrestLayout.getObjectByName('Cloudrest terminal entry landing').material);
       for(const material of receivers)receiveCloudrestShadows(material,cloudrestGroundShadows);
     }
     if(enabled&&!cloudrestPickup){
       // Add the moving pickup after the static building silhouettes have been baked.
-      cloudrestPickup=createCloudrestPickup(cloudrestValleyPlus.getObjectByName('Cloudrest parking lot pavement'));
-      cloudrestValleyPlus.add(cloudrestPickup.truck);
+      cloudrestPickup=createCloudrestPickup(cloudrestLayout.getObjectByName('Cloudrest parking lot pavement'));
+      cloudrestLayout.add(cloudrestPickup.truck);
     }
     if(cloudrestGroundShadows){
       cloudrestGroundShadows.enabled.value=Number(enabled);
       for(const caster of cloudrestGroundShadows.casters)caster.castShadow=!enabled;
       terminalRoof.castShadow=false;
     }
-    cloudrestValleyPlus.visible=enabled;
-    controlTowerCab.visible=!enabled;
-    for(const street of cloudrestRoads)street.material=enabled?tarmac:road;
-    for(const garage of [...garageObstacles,...cloudrestValleyPlus.userData.municipalObstacles]){
-      const index=obstacles.indexOf(garage);
-      if(enabled&&index<0)obstacles.push(garage);
-      else if(!enabled&&index>=0)obstacles.splice(index,1);
-    }
-    simpleHouses.visible=!enabled;
-    return cloudrestValleyPlus;
+    if(cloudrestPickup)cloudrestPickup.truck.visible=enabled;
+    return cloudrestLayout;
   }
   function updateCloudrestPickup(dt){
-    if(cloudrestValleyPlus?.visible)cloudrestPickup.update(dt);
+    if(cloudrestPickup?.truck.visible)cloudrestPickup.update(dt);
   }
   const south=new THREE.Group(),strip=SOUTH_STRIP,village=SOUTH_SETTLEMENT;
   south.name='Southdell settlement and dirt strip';south.position.y=strip.elevation;scene.add(south);
@@ -1679,6 +1697,7 @@ export function buildWorld(scene){
   obstacles.push({x:waterLanding.x,z:waterLanding.z,w:waterLanding.w,d:waterLanding.d,top:waterLanding.top});
   // Pine forests are instanced, keeping thousands of trees inexpensive to draw.
   const treeCount=4800,hillTreeCount=96,treeCapacity=treeCount+hillTreeCount;
+  const valleyTrunkHeight=10,valleyTrunkScale=1.2;
   const trunks=new THREE.InstancedMesh(new THREE.CylinderGeometry(.65,1,6,5),standard(0x705d3e),treeCapacity);
   const pines=new THREE.InstancedMesh(new THREE.ConeGeometry(5,19,7),standard(0x346553),treeCapacity);
   const tops=new THREE.InstancedMesh(new THREE.ConeGeometry(3.8,14,6),standard(0x52826a),treeCapacity),dummy=new THREE.Object3D();
@@ -1690,8 +1709,9 @@ export function buildWorld(scene){
       const heightVariation=nextRandom(), spread=nextRandom(), colorVariation=nextRandom();
       const height=s*(.82+heightVariation*.30),width=s*(.64+spread*.62);
       dummy.rotation.y=rotation*2;
-      dummy.position.set(x,y+3.6*height,z);
-      dummy.scale.set(.78*width,1.2*height,.78*width);
+      const trunkScale=valleyTrunkScale*height;
+      dummy.position.set(x,y+valleyTrunkHeight*trunkScale/2,z);
+      dummy.scale.set(.78*width,trunkScale,.78*width);
       dummy.updateMatrix();trunks.setMatrixAt(count,dummy.matrix);
       dummy.position.y=y;
       dummy.scale.set(width,height,width*(.78+colorVariation*.34));
@@ -1712,7 +1732,7 @@ export function buildWorld(scene){
     let attempts=0;
     while(count<target&&attempts++<30000){
       const x=(nextRandom()-.5)*10500,z=minZ+nextRandom()*(maxZ-minZ),y=terrainHeight(x,z),riverDistance=Math.abs(x-riverX(z));
-      if(LANDING_SITES.some(a=>Math.abs(x-a.x)<280&&Math.abs(z-a.z)<a.length/2+140)||y>1450||riverDistance<riverWidth(z)+45||x> -1160&&x< -210&&z>cloudrestZ-580&&z<cloudrestZ+770)continue;
+      if(RUNWAYS.some(a=>withinRunway(a,x,z,-140))||cloudrestTaxiwayAt(x,z,20)||y>1450||riverDistance<riverWidth(z)+45||x> -1160&&x< -210&&z>cloudrestZ-580&&z<cloudrestZ+770)continue;
       if(Math.abs(x-village.x)<225&&Math.abs(z-village.z)<265)continue;
       if(nearBridgeRoad(x,z)||nearSouthdellWaterBank(x,z)||Math.hypot(x-lakeDock.cabinX,z-lakeDock.cabinZ)<40)continue;
       if(clustered&&nextRandom()>.025+.94*groveCover(x,z,y)**1.25)continue;
@@ -1754,7 +1774,7 @@ export function buildWorld(scene){
       plantTrees(treeCount,6000,22300,randomGenerator(258077),true);
       plantSouthdellHill(true);
       valleyGroves=snapshotForest();
-      valleyTrunk=new THREE.CylinderGeometry(.54,.85,6,4);
+      valleyTrunk=new THREE.CylinderGeometry(.54,.85,valleyTrunkHeight,4);
       valleyCrown=makeValleyConiferCrown();
       closeCanopies=new THREE.InstancedMesh(makeDetailedConiferCrown(),pines.material,closeTreeCapacity);
       closeCanopies.name='Valley Plus close conifer crowns';
@@ -1792,7 +1812,7 @@ export function buildWorld(scene){
     if(!grovesActive)return;
     if(detailPosition&&Math.hypot(x-detailPosition.x,z-detailPosition.z)<65&&Math.abs(y-detailPosition.y)<45)return;
     detailPosition={x,y,z};
-    const [trunkSource,crownSource]=valleyGroves.meshes;
+    const crownSource=valleyGroves.meshes[1];
     const crownMatrices=crownSource.matrices;
     const candidates=[];
     for(let index=0;index<valleyGroves.count;index++){
@@ -1806,9 +1826,7 @@ export function buildWorld(scene){
     for(const index of detailIndices){
       const offset=index*16;
       pines.instanceMatrix.array.set(crownMatrices.subarray(offset,offset+16),offset);
-      trunks.instanceMatrix.array.set(trunkSource.matrices.subarray(offset,offset+16),offset);
       pines.instanceMatrix.addUpdateRange(offset,16);
-      trunks.instanceMatrix.addUpdateRange(offset,16);
     }
     for(const [slot,index] of next.entries()){
       const offset=index*16;
@@ -1816,19 +1834,14 @@ export function buildWorld(scene){
       closeCanopies.setMatrixAt(slot,closeTreeTransform);
       closeTreeColor.fromArray(crownSource.colors,index*3);
       closeCanopies.setColorAt(slot,closeTreeColor);
-      // Replace the distant silhouette in place and extend the visible trunk to the layered crown.
+      // Both crown meshes overlap the same trunk, anchored at ground level.
       pines.instanceMatrix.array.fill(0,offset,offset+12);
-      const trunkMatrix=trunks.instanceMatrix.array;
-      trunkMatrix[offset+5]*=1.35;
-      trunkMatrix[offset+13]+=(trunkMatrix[offset+13]-crownMatrices[offset+13])*.35;
       pines.instanceMatrix.addUpdateRange(offset,16);
-      trunks.instanceMatrix.addUpdateRange(offset,16);
     }
     closeCanopies.count=next.length;
     closeCanopies.instanceMatrix.needsUpdate=true;
     if(closeCanopies.instanceColor)closeCanopies.instanceColor.needsUpdate=true;
     pines.instanceMatrix.needsUpdate=true;
-    trunks.instanceMatrix.needsUpdate=true;
     detailIndices=next;
   }
   // A timber bridge across the river adds a landmark on the northern circuit.
@@ -1898,7 +1911,7 @@ export function buildWorld(scene){
   homePickup.add(pickupFill);
   homePickup.visible=false;
   hangars[1].add(homePickup);
-  const homeMarker=airportMarkers[0],airportLighting=createAirportLighting(scene,AIRPORTS,hangarFootprints),hangarLighting=createHangarLighting(scene,hangars);
+  const homeMarker=airportMarkers[0],airportLighting=createAirportLighting(scene,[...AIRPORTS,cross],hangarFootprints),hangarLighting=createHangarLighting(scene,hangars);
   obstacles.push({...CLOUDREST_TAXIWAY_LIGHT,w:.5,d:.5,top:45.5},{x:SECOND_AIRPORT.x+148,z:SECOND_AIRPORT.z+60,w:.5,d:.5,top:SECOND_AIRPORT.elevation+25.5});
   return {sky,sun,water,lakeSurface,setValleyPlusRiverRipples,setValleyGroves,updateValleyConifers,setCloudrestValleyPlus,updateCloudrestPickup,bridge,southBridge,waterLanding,floatWaterEffects:createFloatWaterEffects(scene,water,lakeSurface.time),deliveryParking:addDeliveryParking(scene),homePickup,updateRunwayFocus,setRunwayDarkening,airportLighting,houseLights,hangarLighting,hangars,parkedAircraft,setParkedLivery,remoteAirport:remote,southSettlement:south,dirtRunway,airportMarkers,gates,courseHoops,setObstacleCourse,homeMarker,obstacles,terrain,trees:count};
 }

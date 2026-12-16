@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {C150,liftCurve,groundEffect,propeller,atmosphere,evaluateAerodynamics,trimForSpeed} from './aerodynamics.js';
-import {FlightModel,AIRPORT,LANDING_SITES,AIRPORT_APRONS,GROUND_CLEARANCE,terrainHeight,onRunway,airportSurfaceAt,collidesWithObstacle,rotateVector,clamp,wrap} from './flight.js';
+import {FlightModel,AIRPORT,LANDING_SITES,AIRPORT_APRONS,CLOUDREST_CROSS_RUNWAY,CLOUDREST_TAXIWAYS,FIR_HOLLOW_AVENUE,GROUND_CLEARANCE,terrainHeight,onRunway,onTakeoffSurface,runwayAt,runwayPoint,airportSurfaceAt,collidesWithObstacle,rotateVector,clamp,wrap} from './flight.js';
 import {makeAircraft} from './world.js';
+import {PAPI_THRESHOLD_INSET} from './airport-lighting.js';
 import {WINDSHIELD_COLUMNS} from './rear-window-shape.js';
 import * as THREE from './vendor/three.module.js';
 const D=Math.PI/180;
@@ -104,6 +105,68 @@ test('all landing sites support a trimmed approach, touchdown, braking and conti
     const trim=trimForSpeed(29,{flaps:-30,altitude:a.elevation+4,height:2}),m=new FlightModel();m.start();m.setState({...trim,x:a.x,z:a.z+(heading===0?300:-300),y:a.elevation+4,heading,pitch:trim.pitch-.06,alpha:trim.alpha,flaps:-30,flapSetting:-30});
     for(let i=0;i<2500&&m.state.mode==='playing';i++)m.update(.02,{brake:m.state.onGround});
     assert.equal(m.state.mode,'playing');assert.equal(m.state.onGround,true);assert.equal(m.state.phase,'taxi');assert.equal(m.state.landingAirport,a.id);assert.equal(m.state.groundSpeed,0);
+  }
+});
+test('Cloudrest accepts both diagonal approaches and either runway heading at the intersection',()=>{
+  const cross=CLOUDREST_CROSS_RUNWAY;
+  const crossingZ=cross.z+(cross.x-AIRPORT.x)/Math.tan(cross.heading);
+  for(const [x,z,heading] of [
+    [...runwayPoint(cross,0,0),cross.heading],
+    [...runwayPoint(cross,0,0),cross.heading+Math.PI],
+    [AIRPORT.x,crossingZ,0],
+    [AIRPORT.x,crossingZ,cross.heading]
+  ]){
+    const model=air(27,{x,z,y:AIRPORT.elevation+GROUND_CLEARANCE+.01,
+      heading,pitch:0,bank:0,verticalSpeed:-1,throttle:0});
+    model.update(.05);
+    assert.equal(model.state.mode,'playing',model.state.reason);
+    assert.equal(model.state.landingAirport,AIRPORT.id);
+    assert(model.state.onGround);
+  }
+  const model=new FlightModel();
+  model.placeAtRunway(cross);
+  assert.equal(runwayAt(model.state.x,model.state.z),cross);
+  assert(Math.abs(model.state.heading-cross.heading)<.001);
+  for(const {points} of CLOUDREST_TAXIWAYS){
+    for(let i=1;i<points.length;i++){
+      const [x,z]=points[i-1],[bx,bz]=points[i];
+      assert.equal(airportSurfaceAt(x,z),AIRPORT);
+      assert.equal(airportSurfaceAt((x+bx)/2,(z+bz)/2),AIRPORT);
+      assert.equal(airportSurfaceAt(bx,bz),AIRPORT);
+    }
+  }
+});
+test('the Runway 05 aiming bars clear Runway 18/36 and its taxiway reaches the extended threshold',()=>{
+  const cross=CLOUDREST_CROSS_RUNWAY;
+  const markingStation=cross.length/2-PAPI_THRESHOLD_INSET;
+  const mainRunwayWestEdge=AIRPORT.x-AIRPORT.width/2;
+  for(const side of [-1,1]){
+    const barCenter=side*cross.width*.31;
+    for(const lateral of [barCenter-2.75,barCenter+2.75]){
+      for(const station of [markingStation-15.25,markingStation+15.25]){
+        const [x]=runwayPoint(cross,lateral,station);
+        assert(x<mainRunwayWestEdge-10);
+      }
+    }
+  }
+  const thresholdConnector=CLOUDREST_TAXIWAYS[0].points.at(-1);
+  assert.equal(runwayAt(...thresholdConnector),cross);
+  const [thresholdX,thresholdZ]=runwayPoint(cross,-cross.width/2,cross.length/2);
+  assert(Math.hypot(thresholdConnector[0]-thresholdX,thresholdConnector[1]-thresholdZ)<11);
+});
+test('a Cessna can take off along Fir Hollow Avenue in either direction',()=>{
+  const avenue=FIR_HOLLOW_AVENUE;
+  for(const [heading,direction] of [[0,1],[Math.PI,-1]]){
+    const x=avenue.x,z=avenue.z+direction*(avenue.length/2-45);
+    const model=new FlightModel();
+    model.start();
+    model.setState({x,z,y:model.groundContactY(x,z),heading,onGround:true,phase:'taxi'});
+    assert.equal(airportSurfaceAt(x,z),avenue);
+    assert(!onRunway(x,z));
+    assert(!onTakeoffSurface(x,z,'jet'));
+    assert(!onTakeoffSurface(x+avenue.width/2+.05,z,'cessna'));
+    takeoff(model);
+    assert(Math.abs(model.state.z-avenue.z)<avenue.length/2);
   }
 });
 test('unsafe landings identify the cause for post-crash coaching',()=>{

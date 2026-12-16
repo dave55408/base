@@ -133,6 +133,6 @@ Night scenery automatically gives the gauges, physical cockpit, map and buttons 
 Viewed from above with north at 12 o'clock, Sunrise keeps its original direction and Sunset comes from 5:30 (165 degrees). Both retain their low horizon elevation and matching directional light/shadows.
 
 
-Slow grass taxiing is supported at both airports: reduced rough-ground rolling resistance lets low power move the plane, and a five-knot ground-speed governor keeps taxiing at walking pace. Steering, braking and returning to pavement remain available. Fast off-pavement excursions still crash, and takeoff/landing still require a runway. The HUD identifies grass taxiing and its speed limit.
+Slow grass taxiing is supported at both airports. Reduced rough-ground rolling resistance lets low power move the plane, and a ten-knot ground-speed governor limits grass taxiing. Steering, braking and returning to pavement remain available. Fast off-pavement excursions still crash. The HUD identifies grass taxiing and its speed limit.
 
 Both airports now have matching roof-height taxiway floodlight posts. Ridgeview's post stands near the hangar and points outward over its apron. Paired doorway floods aim slightly inward for overlapping pools at the center.

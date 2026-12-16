@@ -31,7 +31,9 @@ const {createServer}=require('./server.cjs');
     const daylight=sampleLights();
     a.scenery.set('night');lights.update(0,a.camera.position);a.renderer.render(a.scene,a.camera);
     const night=sampleLights(),image=a.renderer.domElement.toDataURL();
-    Object.assign(a.state,{x:papi.airport.x,y:papi.y+350*Math.tan(Math.PI/60)-1,z:papi.z+350,heading:0,quaternion:[0,0,0,1]});
+    const [eyeX,eyeY,eyeZ]=a.aircraft.pilotEye||a.aircraft.bodyPoint([0,1.35,-1.9]);
+    a.model.setState({x:papi.airport.x-eyeX,y:papi.y+350*Math.tan(Math.PI/60)-eyeY,z:papi.z+350-eyeZ,
+      mode:'playing',onGround:false,heading:0,quaternion:[0,0,0,1]});
     const viewCounts=[];
     for(let i=0;i<3;i++){
       await new Promise(requestAnimationFrame);
