@@ -15,11 +15,11 @@ export function createStrobePulse(){
     get on(){return enabled&&(phase===0||phase===2);}
   };
 }
-export function addStrobeLights(aircraft,rearStrobeZ){
+export function addStrobeLights(aircraft,rearStrobeZ,wingStrobeMounts){
   const texture=glowTexture(),lamps=[];
   const tips=[];aircraft.group.traverse(o=>{if(o.name==='Wingtip light')tips.push(o.position.clone());});
   aircraft.group.updateMatrixWorld(true);
-  const wingMounts=tips.map(nav=>{
+  const wingMounts=wingStrobeMounts??tips.map(nav=>{
     const side=Math.sign(nav.x),label=side<0?'Left':'Right';
     const wing=aircraft.group.getObjectByName(label+' red wingtip')||aircraft.group.getObjectByName(label+' swept jet wing');
     const bounds=new THREE.Box3().setFromObject(wing),y=(bounds.min.y+bounds.max.y)/2;

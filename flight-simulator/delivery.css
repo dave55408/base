@@ -2,7 +2,7 @@
   position: fixed;
   inset: 0;
   display: grid;
-  grid-template-rows: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr)) minmax(min-content, 1fr);
   justify-items: center;
   pointer-events: none;
 }
@@ -80,6 +80,39 @@
   pointer-events: auto;
   font-size: 11px;
   letter-spacing: 1px;
+}
+.welcome-performance {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px 6px;
+  margin-top: 8px;
+  padding: 7px;
+  border: 1px solid #0003;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, .46);
+  color: #000;
+  font-size: 11px;
+  pointer-events: auto;
+}
+.welcome-performance select {
+  min-width: 68px;
+  min-height: 28px;
+  border: 1px solid #0006;
+  border-radius: 4px;
+  padding: 3px 4px;
+  background: transparent;
+  color: inherit;
+  color-scheme: light;
+  font: inherit;
+}
+.welcome-performance select:focus-visible {
+  outline: 2px solid #163e3e;
+  outline-offset: 2px;
+}
+.welcome-performance small {
+  grid-column: 1 / -1;
+  font-size: 10px;
 }
 @media (max-width: 700px) {
   .welcome .welcome-actions > button { font-size: 10px; }

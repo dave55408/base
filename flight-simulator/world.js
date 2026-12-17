@@ -1,10 +1,10 @@
 import * as THREE from './vendor/three.module.js';
-import {HULL_PATTERN} from './hull-pattern.js';
 import {FRONT_SIDE_WINDOW_PROFILE,REAR_WINDOW_PROFILE,WINDSHIELD_SILL,WINDSHIELD_COLUMNS,windshieldHeader,windshieldSillZ,windshieldSillHeight} from './rear-window-shape.js';
 import {makeJetAircraft} from './jet-aircraft.js';
+import {makeDC3Aircraft} from './dc3-aircraft.js';
 import {cessnaWingGeometry,cessnaControlGeometry,horizontalTailGeometry,verticalTailGeometry,CESSNA_CONTROL_SECTION} from './rounded-wing.js';
 import {createAirportLighting,PAPI_THRESHOLD_INSET} from './airport-lighting.js';
-import {createHouseLights} from './house-lights.js';
+import {createHouseLights,isLowLightScenery} from './house-lights.js';
 import {createHangarLighting} from './hangar-lights.js';
 import {HANGAR_SIDE_WALL_TEXTURE,HANGAR_BACK_WALL_TEXTURE} from './hangar-wall-texture.js';
 import {addAircraftLights} from './aircraft-lights.js';
@@ -12,7 +12,7 @@ import {addDeliveryParking,makeHomePickup,HOME_PICKUP_WHEELS} from './delivery-t
 import {makeDirtRunwaySurface} from './dirt-runway.js';
 import {addCessnaLandingLights} from './landing-lights.js';
 import {addRudderDetails} from './rudder-details.js';
-import {addControlSurfaceRibs,applyPaintFinish} from './paint-finish.js';
+import {addControlSurfaceRibs,applyPaintFinish,createBareMetalFinish,createRivetedMetalTexture} from './paint-finish.js';
 import {addRecessedIntakes,roundCowling,SPINNER_RING_COLOR} from './nose-intakes.js';
 import {addRedCowling} from './side-stripe.js';
 import {applyReferenceProportions,bodyPoint,bodySourceYAt,bodySourceZAt,CABIN_KEEL_BREAK,CESSNA_PROPELLER_SCALE,CESSNA_PROPELLER_Z,FIN_HEIGHT_SCALE,wingPoint} from './aircraft-proportions.js';
@@ -158,15 +158,9 @@ function addDirtRunwayMarkers(parent, strip, turnout) {
 
 export function makeAircraft({livery='classic'}={}){
   if(livery==='jet')return makeJetAircraft();
+  if(livery==='dc3')return makeDC3Aircraft();
   const polished=livery==='silver-red';
-  let roughnessTexture=null,bumpTexture=null;
-  if(polished&&typeof document!=='undefined'){
-    const grain=document.createElement('canvas');grain.width=256;grain.height=256;const gc=grain.getContext('2d'),image=gc.createImageData(256,256),noise=randomGenerator(8721);
-    for(let y=0;y<256;y++)for(let x=0;x<256;x++){const i=(y*256+x)*4,value=220+Math.round((noise()-.5)*18+Math.sin(y*.24)*5);image.data[i]=image.data[i+1]=image.data[i+2]=value;image.data[i+3]=255;}
-    gc.putImageData(image,0,0);roughnessTexture=new THREE.CanvasTexture(grain);roughnessTexture.wrapS=roughnessTexture.wrapT=THREE.RepeatWrapping;roughnessTexture.repeat.set(5,2);roughnessTexture.anisotropy=4;
-    bumpTexture=roughnessTexture.clone();bumpTexture.needsUpdate=true;
-  }
-  const metal={metalness:.82,roughness:.19,roughnessMap:roughnessTexture,bumpMap:bumpTexture,bumpScale:.00055,envMapIntensity:2.05,userData:{cessnaEnvironment:true}};
+  const metal=polished?createBareMetalFinish():null;
   const group=new THREE.Group(),cream=polished?standard(0xcbd0d4,metal):standard(0xf0dfb8),teal=standard(polished?0xbd1825:0x235d59,polished?{roughness:.3,metalness:.25}:{}),gold=standard(polished?0xcf1e29:0xdf8747),dark=standard(0x262b2a),glass=standard(0x123c2b,{metalness:.25,roughness:.1,envMapIntensity:.75,side:THREE.DoubleSide});
   glass.userData.cessnaEnvironment=polished;
   cream.userData.cessnaCoat=polished?.36:.10;
@@ -239,18 +233,8 @@ export function makeAircraft({livery='classic'}={}){
   roundCowling(fuselageGeometry,sections[0],sections[1],polished);
   const hullMaterial=cream.clone();
   if(polished){
-    const texture=new THREE.Texture();texture.name='Supplied repeating riveted hull image';
-    texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=texture.wrapT=THREE.RepeatWrapping;texture.repeat.set(8,5);texture.anisotropy=8;
-    // Embedded image avoids local-file texture loading restrictions.
-    if(typeof Image!=='undefined'){
-      const image=new Image();image.onload=()=>{
-        const canvas=document.createElement('canvas');canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
-        const context=canvas.getContext('2d');context.fillStyle='#bfc2c1';context.fillRect(0,0,canvas.width,canvas.height);
-        // Blend the pattern at 70% opacity over silver, keeping the aircraft skin solid.
-        context.globalAlpha=.7;context.drawImage(image,0,0);texture.image=canvas;texture.needsUpdate=true;
-      };image.src=HULL_PATTERN;
-    }
-    hullMaterial.map=texture;hullMaterial.color.set(0xffffff);
+    hullMaterial.map=createRivetedMetalTexture();
+    hullMaterial.color.set(0xffffff);
   }
   const fuselageMaterial=hullMaterial.clone();
   // Use the sun-facing skin so shadow bias doesn't clip the tapered tail's silhouette.
@@ -1091,22 +1075,37 @@ export function buildWorld(scene){
     pavement.receiveShadow=true;
     return pavement;
   }
-  function pavedRunway(parent,airport,x,y,z,taxiMarkings){
-    const {width,length}=airport,featured=airport===AIRPORT||airport===CLOUDREST_CROSS_RUNWAY;
+  function pavedRunway(parent,airport,x,y,z,taxiMarkings,overlap){
+    const {width,length}=airport,cross=airport===CLOUDREST_CROSS_RUNWAY,featured=airport===AIRPORT||cross;
     const canvas=document.createElement('canvas');
     canvas.width=featured?512:256;canvas.height=featured?8192:4096;
     const context=canvas.getContext('2d');
-    paintPavement(context,width,length,featured?8727:8731);
+    if(!featured)paintPavement(context,width,length,8731);
     context.translate(canvas.width/2,canvas.height/2);
     context.scale(canvas.width/width,canvas.height/length);
+    if(featured){
+      // Map the same asphalt in world coordinates before painting local runway markings.
+      const cos=Math.cos(airport.heading??0),sin=Math.sin(airport.heading??0);
+      const scale=tarmacTileSize/tarmacCanvas.width;
+      const pattern=context.createPattern(tarmacCanvas,'repeat');
+      pattern.setTransform({a:cos*scale,b:-sin*scale,c:sin*scale,d:cos*scale,
+        e:-cos*x-sin*z,f:sin*x-cos*z});
+      context.fillStyle=pattern;
+      context.fillRect(-width/2,-length/2,width,length);
+    }
     context.fillStyle='#f3f1e7';
     const rectangle=(centerX,centerZ,w,d)=>context.fillRect(centerX-w/2,centerZ-d/2,w,d);
+    // The narrower Cloudrest runways use fewer stripes at the original size and spacing.
+    const thresholdStripesPerSide=cross?2:featured?3:4;
+    const thresholdStripeWidth=featured?2.8:2.5;
+    const thresholdStripeSpacing=thresholdStripeWidth*2;
     const thresholdLength=45.7;
     for(const end of [-1,1]){
       const station=inset=>end*(length/2-inset);
       for(const side of [-1,1]){
-        for(let stripe=1;stripe<=4;stripe++){
-          rectangle(side*stripe*width/10,station(6+thresholdLength/2),width/20,thresholdLength);
+        for(let stripe=0;stripe<thresholdStripesPerSide;stripe++){
+          const lateral=width/4+(stripe-(thresholdStripesPerSide-1)/2)*thresholdStripeSpacing;
+          rectangle(side*lateral,station(6+thresholdLength/2),thresholdStripeWidth,thresholdLength);
         }
         rectangle(side*width*.31,station(PAPI_THRESHOLD_INSET),5.5,30.5);
       }
@@ -1131,9 +1130,21 @@ export function buildWorld(scene){
     const texture=new THREE.CanvasTexture(canvas);
     texture.name=airport.name+' runway paint';texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=featured?16:8;
     const surface=asphalt.clone();surface.color.setHex(0xffffff);surface.map=texture;
-    surface.customProgramCacheKey=()=>featured?'cloudrest-runway-focus':'ridgeview-runway';
+    surface.customProgramCacheKey=()=>overlap?'cloudrest-cross-runway':featured?'cloudrest-runway-focus':'ridgeview-runway';
+    const overlapBounds=overlap&&new THREE.Vector4(overlap.x-overlap.width/2,overlap.z-overlap.length/2,
+      overlap.x+overlap.width/2,overlap.z+overlap.length/2);
     surface.onBeforeCompile=shader=>{
       shadeAsphalt(shader);
+      if(overlapBounds){
+        // Runway 18/36 supplies the pavement and markings inside the crossing.
+        shader.uniforms.runwayOverlapBounds={value:overlapBounds};
+        shader.vertexShader='varying vec2 runwayWorldXZ;\n'+shader.vertexShader;
+        shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',
+          '#include <begin_vertex>\n runwayWorldXZ=(modelMatrix*vec4(transformed,1.0)).xz;');
+        shader.fragmentShader='varying vec2 runwayWorldXZ;\n uniform vec4 runwayOverlapBounds;\n'+
+          shader.fragmentShader.replace('#include <clipping_planes_fragment>',
+            '#include <clipping_planes_fragment>\n if(all(greaterThanEqual(runwayWorldXZ,runwayOverlapBounds.xy)) && all(lessThanEqual(runwayWorldXZ,runwayOverlapBounds.zw))) discard;');
+      }
       shader.uniforms.runwayDarkening=runwayDarkening;
       shader.fragmentShader='uniform float runwayDarkening;\n'+shader.fragmentShader
         .replace('#include <shadowmap_pars_fragment>','#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>')
@@ -1171,7 +1182,7 @@ export function buildWorld(scene){
   const runwayY=AIRPORT.elevation+RUNWAY_DECK.paved.mid;
   const cloudrestRunway=pavedRunway(scene,AIRPORT,AIRPORT.x,runwayY,AIRPORT.z,[]);
   const cross=CLOUDREST_CROSS_RUNWAY;
-  const crossRunway=pavedRunway(scene,cross,cross.x,runwayY-.006,cross.z,[]);
+  const crossRunway=pavedRunway(scene,cross,cross.x,runwayY,cross.z,[],AIRPORT);
   for(const runway of [AIRPORT,cross]){
     const shoulder=box(scene,runway.width+27,.04,runway.length+40,grass,runway.x,20.02,runway.z);
     shoulder.rotation.y=-(runway.heading??0);
@@ -1467,8 +1478,12 @@ export function buildWorld(scene){
   box(remote,a.width+24,.04,a.length+40,grass,0,.02,0).receiveShadow=true;
   const ridgeviewTaxiMarkings=[[50,80,100,taxiLineWidth],[100,100,taxiLineWidth,180]];
   pavedRunway(remote,a,0,RUNWAY_DECK.paved.mid,0,ridgeviewTaxiMarkings);
-  pavedTarmac(remote,'Ridgeview apron',140,.12,230,100,.12,100,ridgeviewTaxiMarkings);
-  pavedTarmac(remote,'Ridgeview taxiway',5,.22,20,27.5,.13,80,ridgeviewTaxiMarkings);
+  const ridgeviewApron=AIRPORT_APRONS.find(apron=>apron.airport===a);
+  const apronLocalX=ridgeviewApron.x-a.x,apronLocalZ=ridgeviewApron.z-a.z;
+  const runwayEdge=a.width/2,apronEdge=apronLocalX-ridgeviewApron.w/2;
+  pavedTarmac(remote,'Ridgeview apron',ridgeviewApron.w,.12,ridgeviewApron.d,apronLocalX,.12,apronLocalZ,ridgeviewTaxiMarkings);
+  pavedTarmac(remote,'Ridgeview taxiway',apronEdge-runwayEdge,.22,ridgeviewApron.taxiD,
+    (runwayEdge+apronEdge)/2,.13,ridgeviewApron.taxiZ-a.z,ridgeviewTaxiMarkings);
   const remoteHangar=hangars[0].clone(true);remoteHangar.name='Ridgeview Hangar';remoteHangar.position.set(a.x+175,a.elevation+.2,a.z+100);remoteHangar.rotation.y=Math.PI;scene.add(remoteHangar);
   const remoteFinish=remoteHangar.getObjectByName('Polished hangar concrete');
   remoteFinish.material=polishedConcrete.clone();
@@ -1549,9 +1564,15 @@ export function buildWorld(scene){
   const cloudrestLayout=createCloudrestValleyPlus(cloudrestHouses,church,controlCabPosition,terminal,groundMeshHeight,
     randomGenerator(52831),grass,glass,tarmac,hangars.slice(0,2).map(hangar=>hangar.position),controlTowerBase,terminalRoof,cloudrestHouseMaterials);
   scene.add(cloudrestLayout);
+  const cloudrestBuildingLights=[
+    cloudrestLayout.getObjectByName('Cloudrest water tower obstruction light'),
+    cloudrestLayout.getObjectByName('Cloudline Market lights'),
+  ];
   obstacles.push(...cloudrestHouses.flatMap(house=>house.garage?[house.garage]:[]),...cloudrestLayout.userData.municipalObstacles);
   let cloudrestGroundShadows,cloudrestPickup;
-  function setCloudrestValleyPlus(enabled,sunOffset){
+  function setCloudrestValleyPlus(enabled,sunOffset,mode){
+    const lowLight=isLowLightScenery(mode);
+    for(const lights of cloudrestBuildingLights)lights.visible=lowLight;
     if(enabled&&!cloudrestGroundShadows){
       terminalRoof.castShadow=true;
       cloudrestGroundShadows=bakeCloudrestShadows(
@@ -1603,11 +1624,11 @@ export function buildWorld(scene){
     houseLights.addHouse({x,z,w,d,h,baseY:strip.elevation});
     obstacles.push({x,z,w,d,top:strip.elevation+h*1.55});
   }
-  const shedX=turnout.x-32,shedZ=turnout.z;
-  box(south,29,9,24,metal,shedX,4.5,shedZ).castShadow=true;
+  const shedX=turnout.x-32,shedZ=turnout.z,shedWidth=29,shedDepth=24;
+  box(south,shedWidth,9,shedDepth,metal,shedX,4.5,shedZ).castShadow=true;
   box(south,32,1.3,27,barnRoof,shedX,9.65,shedZ).castShadow=true;
   const shedFront=new THREE.Group();shedFront.name='Southdell shed frontage';
-  shedFront.position.set(shedX+14.5,0,shedZ);shedFront.rotation.y=Math.PI/2;south.add(shedFront);
+  shedFront.position.set(shedX+shedWidth/2,0,shedZ);shedFront.rotation.y=Math.PI/2;south.add(shedFront);
   const shedDoor=standard(0x465955,{roughness:.86}),shedRibs=standard(0x687b70,{roughness:.83});
   box(shedFront,11.9,5.95,.20,trim,0,3.07,.10).receiveShadow=true;
   const doorPanel=box(shedFront,11.35,5.59,.18,shedDoor,0,2.97,.235);
@@ -1616,10 +1637,15 @@ export function buildWorld(scene){
   for(const side of [-1,1]){
     for(const offset of [1.38,2.76,4.14])box(shedFront,.09,5.35,.075,shedRibs,side*offset,2.97,.34);
     box(shedFront,.15,.56,.15,trim,side*.40,2.59,.41);
-    box(shedFront,4.25,1.65,.17,trim,side*5.55,7.58,.095);
-    const highWindow=box(shedFront,3.86,1.27,.13,glass,side*5.55,7.58,.208);
+    const windowWall=new THREE.Group();
+    windowWall.name=side<0?'Southdell shed north wall window':'Southdell shed south wall window';
+    windowWall.position.set(shedX,0,shedZ+side*shedDepth/2);
+    windowWall.rotation.y=side<0?Math.PI:0;
+    south.add(windowWall);
+    box(windowWall,4.25,1.65,.17,trim,0,7.58,.095);
+    const highWindow=box(windowWall,3.86,1.27,.13,glass,0,7.58,.208);
     highWindow.name='Southdell shed high window';highWindow.receiveShadow=true;
-    box(shedFront,.12,1.32,.10,trim,side*5.55,7.58,.29);
+    box(windowWall,.12,1.32,.10,trim,0,7.58,.29);
   }
   obstacles.push({x:shedX,z:shedZ,w:32,d:27,top:strip.elevation+10.3});
   const sockX=strip.x-41,sockZ=strip.z-125;
@@ -1736,7 +1762,7 @@ export function buildWorld(scene){
       if(Math.abs(x-village.x)<225&&Math.abs(z-village.z)<265)continue;
       if(nearBridgeRoad(x,z)||nearSouthdellWaterBank(x,z)||Math.hypot(x-lakeDock.cabinX,z-lakeDock.cabinZ)<40)continue;
       if(clustered&&nextRandom()>.025+.94*groveCover(x,z,y)**1.25)continue;
-      plantTree(x,clustered?groundMeshHeight(x,z):y,z,nextRandom,clustered);
+      plantTree(x,groundMeshHeight(x,z),z,nextRandom,clustered);
     }
   }
   plantTrees(2400,-7500,6000,random);
@@ -1826,7 +1852,6 @@ export function buildWorld(scene){
     for(const index of detailIndices){
       const offset=index*16;
       pines.instanceMatrix.array.set(crownMatrices.subarray(offset,offset+16),offset);
-      pines.instanceMatrix.addUpdateRange(offset,16);
     }
     for(const [slot,index] of next.entries()){
       const offset=index*16;
@@ -1836,11 +1861,11 @@ export function buildWorld(scene){
       closeCanopies.setColorAt(slot,closeTreeColor);
       // Both crown meshes overlap the same trunk, anchored at ground level.
       pines.instanceMatrix.array.fill(0,offset,offset+12);
-      pines.instanceMatrix.addUpdateRange(offset,16);
     }
     closeCanopies.count=next.length;
     closeCanopies.instanceMatrix.needsUpdate=true;
     if(closeCanopies.instanceColor)closeCanopies.instanceColor.needsUpdate=true;
+    // A scenery switch may have replaced the entire crown buffer before this detail pass.
     pines.instanceMatrix.needsUpdate=true;
     detailIndices=next;
   }

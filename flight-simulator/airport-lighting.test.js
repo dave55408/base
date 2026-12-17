@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from './vendor/three.module.js';
-import {AIRPORT,AIRPORTS,SOUTH_STRIP,CLOUDREST_FIELD_Z,CLOUDREST_CROSS_RUNWAY,CLOUDREST_TAXIWAYS,withinRunway} from './flight.js';
-import {createAirportLighting,papiWhiteCount} from './airport-lighting.js';
+import {AIRPORT,AIRPORTS,SOUTH_STRIP,CLOUDREST_FIELD_Z,CLOUDREST_CROSS_RUNWAY,CLOUDREST_TAXIWAYS,cloudrestTaxiwayAt,withinRunway} from './flight.js';
+import {createAirportLighting,PAPI_THRESHOLD_INSET,papiWhiteCount} from './airport-lighting.js';
 
 test('both airports have paired white edges, blue taxiways, four-light PAPIs and civil beacons',()=>{
   const lights=createAirportLighting(new THREE.Scene(),[...AIRPORTS,SOUTH_STRIP]);
@@ -58,6 +58,25 @@ test('edge, taxiway and beacon lighting is enabled only for Sunrise, Sunset and 
   for(const mode of ['original','valley','spring','rose-dawn']){lights.setMode(mode);assert.equal(lights.enabled,false);}
   for(const mode of ['sunrise','sunset','night']){lights.setMode(mode);assert.equal(lights.enabled,true);}
   lights.setMode('original');assert.equal(lights.enabled,false);
+});
+test('Cloudrest PAPI rows clear the crossing pavement and the taxiways',()=>{
+  const scene=new THREE.Scene(),lights=createAirportLighting(scene,[...AIRPORTS,CLOUDREST_CROSS_RUNWAY]);
+  const housings=scene.getObjectByName('Airport light fixtures'),matrix=new THREE.Matrix4();
+  const fixtures=[];
+  for(let i=0;i<housings.count;i++){
+    housings.getMatrixAt(i,matrix);
+    fixtures.push(new THREE.Vector3().setFromMatrixPosition(matrix));
+  }
+  for(const row of lights.papis.filter(papi=>papi.airport===AIRPORT)){
+    assert.equal(row.boxes.length,4);
+    assert.equal(row.z,row.threshold-row.end*PAPI_THRESHOLD_INSET);
+    for(const {position} of row.boxes){
+      assert.equal(position.z,row.z);
+      assert(!withinRunway(CLOUDREST_CROSS_RUNWAY,position.x,position.z,-2));
+      assert(!cloudrestTaxiwayAt(position.x,position.z,1));
+      assert(fixtures.some(fixture=>Math.hypot(fixture.x-position.x,fixture.y-position.y+.12,fixture.z-position.z)<.001));
+    }
+  }
 });
 test('the south end of the main taxiway has two inset white lights and no east corner fixture',()=>{
   const scene=new THREE.Scene(),lights=createAirportLighting(scene,[...AIRPORTS,CLOUDREST_CROSS_RUNWAY]);

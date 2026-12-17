@@ -157,14 +157,15 @@ export function updateFloatWheels(aircraft, position, speed=0, dt=0) {
 }
 
 export function setFloatGear(aircraft, enabled, lakeColor = new THREE.Color(0x3bafb2)) {
-  const jet=aircraft.group.userData.livery==='jet';
+  const livery=aircraft.group.userData.livery,jet=livery==='jet',dc3=livery==='dc3';
   const wheels=jet?aircraft.gearLegs.map(leg=>leg.pivot):aircraft.wheelGear;
   if (enabled && !aircraft.floatGear) {
     const group = new THREE.Group();
     group.name = 'Twin floatplane pontoons';
-    const profile=jet?FLOAT_PROFILES.jet:FLOAT_PROFILES.cessna;
+    const profile=FLOAT_PROFILES[livery]??FLOAT_PROFILES.cessna;
     group.scale.set(profile.halfSpan/FLOAT_HALF_SPAN,profile.heightScale,profile.lengthScale);
-    group.position.z=profile.offsetZ;
+    const offsetY=profile.offsetY??0;
+    group.position.set(0,offsetY,profile.offsetZ);
     const finish = aircraft.floatFinish;
     const hull = finish.skin.clone(), hardware = finish.hardware.clone();
     const detailPaint = finish.redTrim?.clone() ?? hardware;
@@ -178,19 +179,25 @@ export function setFloatGear(aircraft, enabled, lakeColor = new THREE.Color(0x3b
     const rudders = [], floatWheels = [];
     for (const side of [-1, 1]) {
       const x = side * FLOAT_HALF_SPAN;
-      const mountX = side * (jet ? .32 : .43);
-      const mountY = jet ? -.63 : -.54;
+      const mountX = side * (dc3?1.12:jet?.32:.43);
+      const mountY = (dc3?-.59:jet?-.63:-.54)-offsetY/profile.heightScale;
       part(group, side < 0 ? 'Port pontoon' : 'Starboard pontoon', geometry, hull, x);
       for (const wheel of FLOAT_WHEELS) {
         const hubcap = wheel.name === 'nose' ? noseHubcap : detailPaint;
         floatWheels.push(addFloatWheel(group, hardware, rubber, hubcap, side, wheel));
       }
-      for (const z of [-1.34, .84]) {
-        brace(group, hardware, [mountX, mountY, z + .19], [x, -1.88, z], .046);
+      for(const [z,wingZ] of dc3?[[-1.48,-1.65],[1.02,.22]]:[[-1.34,-1.15],[.84,1.03]]){
+        brace(group, hardware, [mountX, mountY, wingZ], [x, -1.88, z], dc3?.056:.046);
         box(group, 'Float mounting plate', hardware, [.27, .034, .22], x, -1.86, z);
       }
-      brace(group, hardware, [mountX, mountY + .01, -.86], [x, -1.88, .84]);
-      brace(group, hardware, [mountX, mountY - .01, .65], [x, -1.88, -1.34], .023);
+      if(dc3){
+        brace(group,hardware,[mountX,mountY,-1.16],[x,-1.88,1.02],.049);
+        brace(group,hardware,[side*.30,mountY-.01,-1.42],[x,-1.88,-1.48],.046);
+        brace(group,hardware,[side*.30,mountY-.05,.23],[x,-1.88,1.02],.046);
+      }else{
+        brace(group, hardware, [mountX, mountY + .01, -.86], [x, -1.88, .84]);
+        brace(group, hardware, [mountX, mountY - .01, .65], [x, -1.88, -1.34], .023);
+      }
       const rudder = new THREE.Group();
       rudder.position.set(x, -FLOAT_CLEARANCE - .03, 2.94);
       const blade = new THREE.Group();
@@ -200,7 +207,9 @@ export function setFloatGear(aircraft, enabled, lakeColor = new THREE.Color(0x3b
       group.add(rudder);
       rudders.push(rudder);
     }
-    for (const z of [-1.34, .84]) brace(group, hardware, [-FLOAT_HALF_SPAN, -1.82, z], [FLOAT_HALF_SPAN, -1.82, z], .053);
+    for(const z of dc3?[-1.48,1.02]:[-1.34,.84]){
+      brace(group,hardware,[-FLOAT_HALF_SPAN,-1.82,z],[FLOAT_HALF_SPAN,-1.82,z],dc3?.060:.053);
+    }
     aircraft.group.add(group);
     aircraft.floatGear = { group, rudders, waterLevel, wheels:floatWheels };
   }

@@ -1,6 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 import { AIRPORT, AIRPORT_APRONS, CLOUDREST_FIELD_Z, CLOUDREST_CROSS_RUNWAY, FIR_HOLLOW_AVENUE, withinRunway, cloudrestTaxiwayAt } from './flight.js';
 import { makeHomePickup } from './delivery-trucks.js';
+import { glowTexture } from './aircraft-lights.js';
 
 export const cloudrestStreets = {
   northSouth: [FIR_HOLLOW_AVENUE.x, -895, -730, -565],
@@ -855,6 +856,20 @@ function addMunicipalBlock(group, road, glass) {
   sceneryPiece(tower, new THREE.CylinderGeometry(5.7, 2.9, 2.3, 20), tank, 0, 19.1, 0, true);
   sceneryPiece(tower, new THREE.CylinderGeometry(5.7, 5.7, 5.5, 20), tank, 0, 23, 0, true);
   sceneryPiece(tower, new THREE.CylinderGeometry(.8, 5.9, 1.5, 20), steel, 0, 26.5, 0, true);
+  sceneryPiece(tower, new THREE.CylinderGeometry(.21, .32, .28, 12), steel, 0, 27.39, 0);
+  const beacon = new THREE.Group();
+  beacon.name = 'Cloudrest water tower obstruction light';
+  beacon.position.y = 27.7;
+  beacon.visible = false;
+  tower.add(beacon);
+  sceneryPiece(beacon, new THREE.SphereGeometry(.23, 12, 8),
+    new THREE.MeshBasicMaterial({ color: 0xff3830, toneMapped: false }), 0, 0, 0);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTexture(), color: 0xff281f, transparent: true, blending: THREE.AdditiveBlending,
+    depthWrite: false, toneMapped: false
+  }));
+  halo.scale.setScalar(5);
+  beacon.add(halo);
   return [{ x, z, w: width + 1, d: depth + 1, top: base + height + 1.1 },
     { x: tower.position.x, z: tower.position.z, w: 12, d: 12, top: base + 27.25 },
     { x: tower.position.x + pumpHouse.position.x, z: tower.position.z, w: 4.84, d: 4.45, top: base + 4.38 }];
@@ -948,6 +963,11 @@ function addCloudlineMarket(group, road, glass) {
   const awning = new THREE.MeshStandardMaterial({ color: 0x315e50, roughness: .88 });
   const trim = new THREE.MeshStandardMaterial({ color: 0xdcd0ae, roughness: .83 });
   const roof = new THREE.MeshStandardMaterial({ color: 0x555851, roughness: .95 });
+  const lights = new THREE.Group();
+  lights.name = 'Cloudline Market lights';
+  lights.visible = false;
+  market.add(lights);
+  const litGlass = new THREE.MeshBasicMaterial({ color: 0xffd99b, toneMapped: false });
   sceneryPiece(market, new THREE.BoxGeometry(width, height, depth), brick, 0, height / 2, 0, true);
   sceneryPiece(market, new THREE.BoxGeometry(width + .6, roofHeight, depth + .6), roof, 0, height + roofHeight / 2, 0, true)
     .name = 'Cloudline Market roof';
@@ -955,7 +975,18 @@ function addCloudlineMarket(group, road, glass) {
     sceneryPiece(market, new THREE.BoxGeometry(paneWidth + .22, paneHeight + .24, .18), trim, offset, paneY, 10.04);
     sceneryPiece(market, new THREE.BoxGeometry(paneWidth, paneHeight, .15), glass, offset, paneY, 10.16);
     sceneryPiece(market, new THREE.BoxGeometry(.12, paneHeight, .08), trim, offset, paneY, 10.27);
+    sceneryPiece(lights, new THREE.PlaneGeometry(paneWidth, paneHeight), litGlass, offset, paneY, 10.24)
+      .name = offset === 0 ? 'Cloudline Market lit entry doors' : 'Cloudline Market lit window';
   }
+  const flood = new THREE.SpotLight(0xffe2b9, 270, 20, THREE.MathUtils.degToRad(48), .86, 2);
+  flood.name = 'Cloudline Market entrance floodlight';
+  flood.position.set(0, 4.7, 11.15);
+  flood.target.position.set(0, .23, 14.4);
+  lights.add(flood, flood.target);
+  const bracket = new THREE.MeshStandardMaterial({ color: 0x39434a, roughness: .72 });
+  sceneryPiece(market, new THREE.BoxGeometry(.24, .18, 1.14), bracket, 0, 4.8, 10.57);
+  sceneryPiece(market, new THREE.BoxGeometry(.75, .24, .42), bracket, 0, 4.8, 11.15);
+  sceneryPiece(lights, new THREE.PlaneGeometry(.62, .33), litGlass, 0, 4.67, 11.15).rotation.x = Math.PI / 2;
   for (const [side, offset] of [['west', -7], ['east', 7]]) {
     const windowAwning = new THREE.Group();
     windowAwning.name = 'Cloudline Market ' + side + ' window awning';

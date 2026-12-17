@@ -14,7 +14,7 @@ export function glowTexture(strength=170){
   const texture=new THREE.DataTexture(data,size,size);texture.needsUpdate=true;return texture;
 }
 
-export function addAircraftLights(aircraft,{tailLights=true,rearStrobeZ}={}){
+export function addAircraftLights(aircraft,{tailLights=true,rearStrobeZ,wingStrobeMounts}={}){
   const texture=glowTexture(),steady=[],navigation=[];
   function illuminate(lens,color,size){
     lens.material=new THREE.MeshBasicMaterial({color,toneMapped:false});lens.castShadow=false;lens.receiveShadow=false;
@@ -114,5 +114,5 @@ export function addAircraftLights(aircraft,{tailLights=true,rearStrobeZ}={}){
     material.emissive.copy(beacon.light.color);
     material.emissiveIntensity=.4*brightness;
   };
-  aircraft.updateLights(0);return addStrobeLights(aircraft,rearStrobeZ);
+  aircraft.updateLights(0);return addStrobeLights(aircraft,rearStrobeZ,wingStrobeMounts);
 }

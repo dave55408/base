@@ -20,8 +20,10 @@ export function addLandingLights(aircraft,rigName,mounts){
     const direction=new THREE.Vector3(Math.sin(yaw)*Math.cos(angle),forward.y,forward.z*Math.cos(yaw));
     const lensMaterial=new THREE.MeshStandardMaterial({color:0xe4e6df,emissive:color,emissiveIntensity:0,metalness:.15,roughness:.18});
     const fixture=new THREE.Group();fixture.name=mount.name+' housing';fixture.position.fromArray(mount.point);fixture.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),mount.facing??forward);aircraft.group.add(fixture);
-    const bezel=new THREE.Mesh(new THREE.TorusGeometry(mount.radius+.008,.008,8,24),new THREE.MeshStandardMaterial({color:0x69767a,metalness:.75,roughness:.28}));fixture.add(bezel);
-    const lens=new THREE.Mesh(new THREE.SphereGeometry(mount.radius,20,12),lensMaterial);lens.name=mount.name+' lens';lens.scale.z=.35;fixture.add(lens);
+    const bezel=new THREE.Mesh(new THREE.TorusGeometry(mount.radius+.008,.008,8,24),
+      new THREE.MeshStandardMaterial({color:0x69767a,metalness:.75,roughness:.28}));fixture.add(bezel);
+    const lens=new THREE.Mesh(new THREE.SphereGeometry(mount.radius,20,12),lensMaterial);
+    lens.name=mount.name+' lens';lens.scale.z=.35;fixture.add(lens);
     const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,color,transparent:true,opacity:.2,blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false}));glow.scale.setScalar(mount.radius*6);glow.position.z=.025;fixture.add(glow);
     const light=new THREE.SpotLight(color,mount.power,200,THREE.MathUtils.degToRad(8),.65,2);light.name=mount.name;light.position.fromArray(mount.point).addScaledVector(forward,.035);light.castShadow=false;
     // Advance the beam one foot in aircraft coordinates while keeping its aim.

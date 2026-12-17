@@ -25,29 +25,44 @@ export const FLOAT_LAKE_DATUM = southdellLakeLevel + FLOAT_CLEARANCE;
 export const FLOAT_TAXI_SPEED = 8;
 
 export const FLOAT_STEP_SPEED = 12;
+export const DC3_FLOAT_STEP_SPEED = 19;
+const dc3FloatHeightOffset = .42;
 
-export function cessnaWaterTakeoff(phase, speed, pull) {
-  const onStep = phase === 'water-step' && speed >= FLOAT_STEP_SPEED - 2;
-  const overHump = phase === 'water-hump' && speed >= FLOAT_STEP_SPEED && pull <= .2;
+function pistonWaterTakeoff(phase,speed,pull,{stepSpeed=FLOAT_STEP_SPEED,rotationSpeed=23,
+  pitchTravel=.15,clearanceScale=1,clearanceOffset=0}={}){
+  const scaledSpeed=speed*FLOAT_STEP_SPEED/stepSpeed;
+  const clearance=height=>height*clearanceScale+clearanceOffset;
+  const onStep = phase === 'water-step' && scaledSpeed >= FLOAT_STEP_SPEED - 2;
+  const overHump = phase === 'water-hump' && speed >= stepSpeed && pull <= .2;
   if (onStep || overHump) {
-    const rotating = speed >= 23 && pull > .15;
-    const pitch = rotating ? .04 + .15 * pull : .006 + .012 * pull;
+    const rotating = speed >= rotationSpeed && pull > .15;
+    const pitch = rotating ? .04 + pitchTravel * pull : .006 + .012 * pull;
     return {
       phase: 'water-step', pitch, rotating,
-      clearance: rotating ? 2.70 + .8 * (pitch - .04) : 2.65,
-      resistance: .20 + .00065 * speed ** 2,
+      clearance: clearance(rotating ? 2.70 + .8 * (pitch - .04) : 2.65),
+      resistance: .20 + .00065 * scaledSpeed ** 2,
     };
   }
-  if (phase === 'water-hump' || (speed >= 4 && pull >= .25)) {
-    const loading = Math.min(speed / FLOAT_STEP_SPEED, 1);
+  if (phase === 'water-hump' || (scaledSpeed >= 4 && pull >= .25)) {
+    const loading = Math.min(speed / stepSpeed, 1);
     const backPressure = Math.max(0, pull);
     return {
       phase: 'water-hump', pitch: .08 + .06 * backPressure,
-      clearance: 2.14 + .09 * backPressure,
-      resistance: .62 + .45 * loading + .0015 * speed ** 2,
+      clearance: clearance(2.14 + .09 * backPressure),
+      resistance: .62 + .45 * loading + .0015 * scaledSpeed ** 2,
     };
   }
-  return { phase: 'water-taxi', pitch: .035, clearance: FLOAT_REST_CLEARANCE, resistance: .4 + .008 * speed ** 2 };
+  return {phase:'water-taxi',pitch:.035,clearance:clearance(FLOAT_REST_CLEARANCE),
+    resistance:.4+.008*scaledSpeed**2};
+}
+
+export function cessnaWaterTakeoff(phase,speed,pull){
+  return pistonWaterTakeoff(phase,speed,pull);
+}
+
+export function dc3WaterTakeoff(phase,speed,pull,rotationSpeed){
+  return pistonWaterTakeoff(phase,speed,pull,{stepSpeed:DC3_FLOAT_STEP_SPEED,
+    rotationSpeed,pitchTravel:.19,clearanceScale:1.68,clearanceOffset:.15-dc3FloatHeightOffset});
 }
 
 export function floatRestBlend(speed) {
@@ -58,6 +73,8 @@ export function floatRestBlend(speed) {
 export const FLOAT_PROFILES = Object.freeze({
   cessna:Object.freeze({halfSpan:FLOAT_HALF_SPAN,clearance:FLOAT_CLEARANCE,restOffset:FLOAT_REST_CLEARANCE-FLOAT_CLEARANCE,restPitch:FLOAT_REST_PITCH,heightScale:1,lengthScale:1,offsetZ:0,dragCoefficient:.023,wheelDragCoefficient:.012}),
   jet:Object.freeze({halfSpan:2.42,clearance:3.03,restOffset:0,heightScale:1.34,lengthScale:1.60,offsetZ:.20,dragCoefficient:.035,wheelDragCoefficient:.017}),
+  dc3:Object.freeze({halfSpan:2.85,clearance:4.02-dc3FloatHeightOffset,restOffset:-.10,restPitch:.025,
+    heightScale:1.65,lengthScale:2.04,offsetY:dc3FloatHeightOffset,offsetZ:-.30,dragCoefficient:.029,wheelDragCoefficient:.010}),
 });
 export const lakeWindHeading = Math.PI / 4;
 const lakeWindSpeed = 3.087;

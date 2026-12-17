@@ -1,8 +1,9 @@
 import {C150,engineRPMTarget,trimForSpeed} from './aerodynamics.js';
 import {southdellLakeShore,southdellStreams,southdellLakeLevel} from './southdell-water.js';
-import {FLOAT_REST_CLEARANCE,FLOAT_REST_PITCH,FLOAT_STEP_SPEED,floatWaterAt,lakeDock,lakeScout,lakeTarget,lakeWind,lakeWindHud} from './water-landing.js';
+import {FLOAT_HALF_SPAN,FLOAT_STEP_SPEED,DC3_FLOAT_STEP_SPEED,floatWaterAt,lakeDock,lakeScout,lakeTarget,lakeWind,lakeWindHud} from './water-landing.js';
 import {setFloatGear,updateFloatWheels} from './floatplane.js';
 import {JET,JET_CESSNA_SPEED_FACTOR,KNOTS} from './jet-flight.js';
+import {DC3,dc3EngineRPM} from './dc3-flight.js';
 import {SIDE_WINDOW_SHADER,WINDSHIELD_SHADER,WINDSHIELD_SILL_GLSL} from './rear-window-shape.js';
 import {createAircraftPicker} from './aircraft-picker.js';
 import {layoutMapPanel,createMapViewport} from './draggable-map.js';
@@ -109,6 +110,20 @@ let renderer,scene,camera,world,aircraft,dashboard,scenery,cameraMode='chase',gu
 let destinationIndex=1,observedLandings=0;
 const DELIVERY_RECEIPT_DELAY=2500;
 let deliveryRun=null,deliveryReceiptTimer,desktopScenery='original',mobileScenery='sunrise',freeFloatplane=false;
+const performanceSelect=$('performance');
+const performancePresets={
+  low:{scenery:'original',resolution:'extraLow'},
+  medium:{scenery:'valley',resolution:'low'},
+  high:{scenery:'valley-plus',resolution:'high'},
+};
+const performancePreferenceKey='alpine-flight-performance-preference';
+try{
+  const savedPreference=localStorage.getItem(performancePreferenceKey);
+  if(Object.prototype.hasOwnProperty.call(performancePresets,savedPreference))performanceSelect.value=savedPreference;
+}catch{}
+performanceSelect.addEventListener('change',()=>{
+  try{localStorage.setItem(performancePreferenceKey,performanceSelect.value);}catch{}
+});
 const deliveryMenu=createDeliveryMenu({onStart:startDelivery,onHome:openStartScreen});
 const deliverySuccess=$('delivery-success');
 const flightHelp=$('flight-help'),flightTipText=$('flight-tip-text'),flightTipEnding=$('flight-tip-ending');
@@ -204,7 +219,9 @@ function jetLevelFlightTip(){
   return 'For level flight with flaps and gear up, try about '+kias+' KIAS for minimal trim.';
 }
 function landingCrashTips(state){
-  const speedTip=state.airframe==='jet'
+  const speedTip=state.airframe==='dc3'
+    ?'Fly final near '+DC3.approachKias+' KIAS and settle onto the main wheels around 80–85 KIAS.'
+    :state.airframe==='jet'
     ?'Aim for '+jetApproachSpeedRange()+' on final.'+(model.jetHandling===1?' Look for the green angle-of-attack circle.':'')
     :'Aim for 55–60 knots indicated on final with 30° of flaps.';
   const goAround='Go around and try again if the approach is still unstable near the runway.';
@@ -243,12 +260,22 @@ function startFlight(){
   if(model.state.mode==='ready'){setCameraMode('chase');resetCameraView();}
   centerControls();model.start();applyLightSettings();if(!soundChosen&&(navigator.userActivation?.isActive??true))setSoundEnabled(true);$('welcome').hidden=true;document.body.classList.remove('ready');clearFlightKeys();snapCamera();$('start').blur();
 }
+function startFreeFlight(){
+  if(model.state.mode==='ready'){
+    const preset=performancePresets[performanceSelect.value];
+    if(compactViewport.matches)mobileScenery=preset.scenery;
+    else desktopScenery=preset.scenery;
+    syncScenery();
+    flightResolution.setPreset(preset.resolution);
+  }
+  startFlight();
+}
 function syncFloatplaneGear(){
   const addFloats=model.floatplane&&!aircraft.floatGear;
   setFloatGear(aircraft,model.floatplane,world.water.material.color);
   if(addFloats&&aircraft.group.parent===scene)scenery.refreshMaterials();
   world.floatWaterEffects.setProfile(model.floatProfile);
-  if(isJetSelected())model.setJetGearPosition(model.floatplane?1:aircraft.gearPosition);
+  if(aircraft.updateGear)model.setGearPosition(model.floatplane?1:aircraft.gearPosition);
 }
 function toggleFloatplane(enabled){
   if(deliveryRun)return;
@@ -282,10 +309,11 @@ function resetFlight(mission, playing=true){
   $('flight-mode').textContent=mission?mission.title.toUpperCase():'CLOUDREST VALLEY · FREE FLIGHT';
   $('destination').disabled=Boolean(mission);
   document.querySelector('[data-aircraft="jet"]').disabled=Boolean(mission);
+  document.querySelector('[data-aircraft="dc3"]').disabled=Boolean(mission);
   $('aircraft-floats').disabled=Boolean(mission);
   if(mission){
     if(!guide)toggleGuide();
-    if(isJetSelected()){
+    if(model.airframe!=='cessna'){
       selectAircraft('silver-red');
       for(const button of $('aircraft-picker').querySelectorAll('[data-aircraft]'))button.setAttribute('aria-pressed',String(button.dataset.aircraft==='silver-red'));
     }
@@ -341,16 +369,18 @@ function jumpToRunway(index){
 }
 function jumpToLakeDock(){
   resetFlight(null,false);
-  if(isJetSelected()){
+  if(model.airframe==='jet'){
     selectAircraft('silver-red');
     for(const button of $('aircraft-picker').querySelectorAll('[data-aircraft]')){
       button.setAttribute('aria-pressed',String(button.dataset.aircraft==='silver-red'));
     }
   }
   toggleFloatplane(true);
+  const {clearance,restOffset,restPitch,halfSpan}=model.floatProfile;
   model.setState({
-    x:lakeDock.x-lakeDock.radius+.5, y:southdellLakeLevel+FLOAT_REST_CLEARANCE, z:lakeDock.z,
-    pitch:FLOAT_REST_PITCH, phase:'water-taxi', landingAirport:'southdell-lake',
+    x:lakeDock.x-lakeDock.radius+.5+Math.max(0,halfSpan-FLOAT_HALF_SPAN),
+    y:southdellLakeLevel+clearance+restOffset,z:lakeDock.z,
+    pitch:restPitch,phase:'water-taxi',landingAirport:'southdell-lake',
     waterLevel:southdellLakeLevel, floatGearPosition:1, floatGearTarget:1,
   });
   startFlight();
@@ -358,6 +388,7 @@ function jumpToLakeDock(){
   updateHUD();
 }
 function startDelivery(mission){
+  flightResolution.setPreset(performancePresets[performanceSelect.value].resolution);
   resetFlight(mission);
   if(!soundChosen&&(navigator.userActivation?.isActive??true))setSoundEnabled(true);
 }
@@ -411,7 +442,7 @@ function toggleCleanView(){
 document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)restoreCleanView();});
 function toggleDestination(){if(deliveryRun)return;destinationIndex=(destinationIndex+1)%LANDING_SITES.length;updateHUD();}
 function toggleGuide(){guide=!guide;$('guide').setAttribute('aria-pressed',guide);}
-$('start').onclick=startFlight;$('games').onclick=deliveryMenu.showMenu;$('games-from-flight').onclick=()=>{if(deliveryReceiptTimer===undefined)deliveryMenu.showMenu();};$('restart').onclick=restart;$('pause').onclick=pause;$('camera').onclick=toggleCamera;$('guide').onclick=toggleGuide;$('destination').onclick=toggleDestination;
+$('start').onclick=startFreeFlight;$('games').onclick=deliveryMenu.showMenu;$('games-from-flight').onclick=()=>{if(deliveryReceiptTimer===undefined)deliveryMenu.showMenu();};$('restart').onclick=restart;$('pause').onclick=pause;$('camera').onclick=toggleCamera;$('guide').onclick=toggleGuide;$('destination').onclick=toggleDestination;
 $('flaps').onclick=()=>{const s=model.state;if(s.airframe==='jet'&&s.indicatedAirspeed*KNOTS>JET.flapLimit)model.adjustFlaps(-1);else if(s.flapSetting<=-40){for(let step=0;step<3;step++)model.adjustFlaps(-1);}else model.adjustFlaps(1);$('flaps').blur();};
 function heightAboveGround(s){
   const ground=terrainHeight(s.x,s.z);
@@ -431,12 +462,17 @@ function updateGearControl(s){
   const gear=model.floatplane?{direction:s.floatGearTarget===1?'down':'up',enabled:!s.onGround}:aircraft.gearControl?.(...gearConditions(s));
   if(gear)gear.enabled=gear.enabled&&s.mode==='playing'&&!s.paused;
   const button=$('float-wheels');
-  button.hidden=!model.floatplane;
+  button.hidden=!model.floatplane&&s.airframe!=='dc3';
   if(model.floatplane){
     button.disabled=!gear.enabled;
     const status=s.floatGearPosition===0?'DOWN':s.floatGearPosition===1?'UP':s.floatGearTarget===1?'RAISING':'LOWERING';
     button.textContent='WHEELS '+status;
     button.setAttribute('aria-label','Float wheels '+status.toLowerCase()+'. Press L to '+(gear.direction==='up'?'raise':'lower')+'.');
+  }else if(s.airframe==='dc3'){
+    const status=aircraft.gearPosition===0?'DOWN':aircraft.gearPosition===1?'UP':gear.direction==='up'?'LOWERING':'RAISING';
+    button.disabled=!gear.enabled;
+    button.textContent='GEAR '+status;
+    button.setAttribute('aria-label','Landing gear '+status.toLowerCase()+'. Press L to '+(gear.direction==='up'?'raise':'lower')+'.');
   }
   mobileGearToggle.disabled=!gear?.enabled;
   mobileGearToggle.setAttribute('aria-label',gear?(gear.direction==='up'?'Gear: retract wheels':'Gear: extend wheels'):'Gear: fixed landing gear');
@@ -474,7 +510,7 @@ for(const button of handlingPresets)button.addEventListener('click',event=>{
 });
 
 $('dialog-primary').onclick=()=>dialogKind==='paused'?pause():restart();
-$('power').addEventListener('input',event=>{if(model.state.mode==='ready')startFlight();model.state.throttle=+event.target.value/100;});$('power').addEventListener('pointerup',event=>event.target.blur());
+$('power').addEventListener('input',event=>{if(model.state.mode==='ready')startFreeFlight();model.state.throttle=+event.target.value/100;});$('power').addEventListener('pointerup',event=>event.target.blur());
 function stepPower(direction){model.state.throttle=clamp(model.state.throttle+direction*.05,0,1);}
 function stepTrim(direction){model.state.elevatorTrim=clamp(model.state.elevatorTrim+direction*trimIncrement,-trimLimit,trimLimit);}
 const controlKeys=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','w','s',' ','e','r','t','g','b','c','h','n','l','x',trimDownKey,trimUpKey];
@@ -547,9 +583,9 @@ window.addEventListener('keydown',event=>{
       }
       trimDelay=trimHoldDelay;
     }
-    if(k==='w'&&model.state.mode==='ready')startFlight();
+    if(k==='w'&&model.state.mode==='ready')startFreeFlight();
     if((k==='w'||k==='s')&&model.state.mode==='playing'&&!model.state.paused)stepPower(k==='w'?1:-1);
-    if(k==='Escape'&&cleanViewFraming===null)pause();if(k==='t')model.adjustFlaps(-1);if(k==='g')model.adjustFlaps(1);if(k==='c')toggleCamera();if(k==='h')toggleGuide();if(k==='n')toggleDestination();if(k==='Enter'&&model.state.mode==='ready')startFlight();
+    if(k==='Escape'&&cleanViewFraming===null)pause();if(k==='t')model.adjustFlaps(-1);if(k==='g')model.adjustFlaps(1);if(k==='c')toggleCamera();if(k==='h')toggleGuide();if(k==='n')toggleDestination();if(k==='Enter'&&model.state.mode==='ready')startFreeFlight();
   }
   setFlightKey(k,true);
 });
@@ -708,9 +744,9 @@ function updateSound(dt){
   stallHorn.gain.setTargetAtTime(active&&s.stallWarning?.055:0,audioContext.currentTime,.025);
   if(!isJetSelected()){
     const speed=s.speed/(s.onGround?1:model.speedMultiplier);
-    const referenceRPM=engineRPMTarget(.9,speed);
+    const referenceRPM=s.airframe==='dc3'?dc3EngineRPM(.9):engineRPMTarget(.9,speed);
     const rpmProgress=Math.max(0,s.engineRPM-800)/(referenceRPM-800);
-    const targetRate=CESSNA_IDLE_PLAYBACK_RATE+(1-CESSNA_IDLE_PLAYBACK_RATE)*rpmProgress;
+    const targetRate=(CESSNA_IDLE_PLAYBACK_RATE+(1-CESSNA_IDLE_PLAYBACK_RATE)*rpmProgress)*(s.airframe==='dc3'?.78:1);
     engine.playbackRate=THREE.MathUtils.damp(engine.playbackRate,targetRate,3.5,dt);
   }
   if(active){engine.volume=THREE.MathUtils.damp(engine.volume,(.18+s.throttle*.42)*masterVolume,6,dt);startEngineSound();}
@@ -814,7 +850,10 @@ function selectAircraft(livery){
     aircraft.group.userData.cockpitGlass=[...glazing];prepareCockpitShell();
   }
   aircraft.propeller.rotation.z=previous.propeller.rotation.z;
-  model.setAirframe(livery==='jet'?'jet':'cessna');
+  const airframe=livery==='jet'||livery==='dc3'?livery:'cessna';
+  model.setAirframe(airframe);
+  $('aircraft-floats').disabled=Boolean(deliveryRun);
+  $('aircraft-floats').setAttribute('aria-pressed',String(model.floatplane));
   syncFloatplaneGear();
   syncEngineSource();
   const panelPose=aircraft.dashboardPose||dashboard.group.userData.cessnaPose;dashboard.group.position.fromArray(panelPose.position);dashboard.group.scale.fromArray(panelPose.scale);
@@ -1000,9 +1039,12 @@ function updateScene(dt){
   aircraft.updateEngine?.(visualThrottle,s.speed,dt,s.onGround&&onTakeoffSurface(s.x,s.z,s.airframe));
   if(aircraft.updateGear&&!model.floatplane){
     aircraft.updateGear(dt,...gearConditions(s));
-    model.setJetGearPosition(aircraft.gearPosition);
+    model.setGearPosition(aircraft.gearPosition);
   }
-  aircraft.propeller.rotation.z+=dt*s.engineRPM*Math.PI/30;cameraPositions();
+  for(const propeller of aircraft.propellers??[aircraft.propeller]){
+    propeller.rotation.z=(propeller.rotation.z+dt*s.engineRPM*Math.PI/30)%(Math.PI*2);
+  }
+  cameraPositions();
   // Follow translation immediately; smooth only changes in the relative camera pose.
   // Otherwise dragging snaps away the accumulated follow lag and the plane appears to leap.
   cameraFollowDelta.set(s.x,s.y,s.z).sub(cameraAnchor);
@@ -1232,7 +1274,7 @@ function updateHUD(){
   if(mobileFlapsIndicator.value!==flapReadout)mobileFlapsIndicator.value=flapReadout;
   updateGearControl(s);
   updateJetReadout(s);
-  $('power').value=Math.round(s.throttle*100);$('power-label').textContent=Math.round(s.throttle*100)+'%';$('speed-bar').style.width=clamp(knots/(s.airframe==='jet'?800:140)*100,0,100)+'%';$('altitude-bar').style.width=clamp(agl/1000*100,0,100)+'%';
+  $('power').value=Math.round(s.throttle*100);$('power-label').textContent=Math.round(s.throttle*100)+'%';$('speed-bar').style.width=clamp(knots/(s.airframe==='jet'?800:s.airframe==='dc3'?225:140)*100,0,100)+'%';$('altitude-bar').style.width=clamp(agl/1000*100,0,100)+'%';
   const readout=$('aeroReadout');if(readout)readout.textContent='AOA '+(s.alpha*180/Math.PI).toFixed(1)+' / SLIP '+(s.beta*180/Math.PI).toFixed(1);
   const engineReadout=s.airframe==='jet'?Math.round(s.engineRPM/27.5)+'% SPOOL':Math.round(s.engineRPM)+' RPM';
   document.querySelector('.power-note').textContent=engineReadout+' / TRIM '+(s.elevatorTrim*180/Math.PI).toFixed(1);
@@ -1245,6 +1287,7 @@ function updateHUD(){
   const groundTakeoff=groundSurface===FIR_HOLLOW_AVENUE?'FIR HOLLOW AVE. / TAKEOFF':'RUNWAY 36 / CLEARED';
   $('phase').textContent=s.mode==='ready'?'CLEAR FOR TAKEOFF':s.onGround?s.phase==='rollout'?(compact?'TOUCHDOWN / BRAKE':'TOUCHDOWN / B TO BRAKE'):s.phase==='taxi'?(!groundSurface?'GRASS TAXI / '+GRASS_TAXI_MAX_KNOTS+' KT MAX':(s.speed<.1?'PARKED AT ':'TAXI / ')+groundName):groundTakeoff:s.explored?'EXPLORE / LAND / FLY AGAIN':'THE VALLEY IS YOURS';
   const jet=isJetSelected();
+  const dc3=s.airframe==='dc3';
   const jetApproach=jet&&!s.onGround&&agl<150&&(s.verticalSpeed<0||(s.explored&&s.airborneTime>=12))
     ?LANDING_SITES.find(airport=>Math.hypot(s.x-airport.x,s.z-airport.z)<1800):undefined;
   const jetTakeoff=(compact?'Jet takeoff: add throttle.':'Jet takeoff: add power with W.')+' Rotate near '+Math.round(s.rotationKias)+' KIAS.';
@@ -1252,12 +1295,14 @@ function updateHUD(){
   if(s.mode==='playing'){
     if(s.onGround){
       if(s.phase==='rollout')tip='Touchdown at '+groundAirport.name+'. '+brakePrompt+', then use low power to taxi.';
-      else if(s.phase==='taxi'&&groundSurface===FIR_HOLLOW_AVENUE&&!jet)tip='Line up along Fir Hollow Ave. before adding takeoff power.';
+      else if(s.phase==='taxi'&&groundSurface===FIR_HOLLOW_AVENUE&&!jet&&!dc3)tip='Line up along Fir Hollow Ave. before adding takeoff power.';
       else if(s.phase==='taxi'&&compact)tip='Use low throttle, steer with the joystick, and hold Brake to slow down.';
       else if(s.phase==='taxi'&&!groundSurface)tip='Grass taxi: walking pace, '+GRASS_TAXI_MAX_KNOTS+' knots maximum. W/S: power. Left/Right: steer. B or Space: brakes. Return to the runway for takeoff.';
       else if(s.phase==='taxi'&&groundAirport.surface==='dirt')tip='Southdell dirt strip: use low power with W/S, steer with Left/Right, and brake with B or Space.';
       else if(s.phase==='taxi')tip='W/S: low taxi power. Left/Right: steer. B or Space: brakes. Follow the yellow lines to parking or back to the runway for takeoff.';
       else if(jet)tip=knots<s.rotationKias?jetTakeoff:(compact?'Pull the joystick down smoothly to rotate.':'Jet rotation: pull back smoothly with Down.');
+      else if(dc3)tip=knots<s.rotationKias?'Add power smoothly, keep straight with rudder, and rotate near '+s.rotationKias+' KIAS.'
+        :(compact?'Pull the joystick down smoothly to lift off.':'Pull back gently with Down to lift off.');
       else if(compact)tip=knots<50?'Add throttle. Near 50 knots, pull the joystick down gently.':'Pull the joystick down gently to take off.';
       else tip=knots<50?'Add power with W. Rotate gently near 50 knots, then trim the climb with '+trimKeyHint+'.':'Pull back with Down to take off.';
     }
@@ -1272,6 +1317,9 @@ function updateHUD(){
     else if(jet&&model.jetHandling<1)tip=jetLevelFlightTip()+(compact?' Use the trim buttons.':' Use '+trimKeyHint+' for trim.');
     else if(jet&&s.airborneTime<12)tip='Jet climb: raise flaps and trim for 300\u2013350 KIAS. Gear retracts after '+JET.gearRetractDelay+' seconds.';
     else if(jet)tip=jetLevelFlightTip()+' Jet cruise: Mach 0.80. The final 12% of throttle engages afterburner.';
+    else if(dc3&&agl<120&&s.verticalSpeed<0)tip='DC-3 final: lower the gear, aim for '+DC3.approachKias+' KIAS, and settle onto the mains near 80–85 KIAS.';
+    else if(dc3&&s.airborneTime<12)tip='DC-3 climb: raise the gear with '+(compact?'the Gear button.':'L once you have a steady climb.');
+    else if(dc3)tip='DC-3 cruise: trim near '+DC3.cruiseKias+' knots. Plan your descent early to bleed off speed.';
     else if(agl<25&&s.airTime<12)tip=compact?'Climb gently. Use the trim and rudder buttons to steady the climb.':'Climb gently. Use '+trimKeyHint+' to trim, and E / R to coordinate the rudder.';
     else if(!jet&&s.explored&&range<1800)tip='Approaching '+destination.name+': line up, reduce power, and descend gently. Aim for 45–65 knots.';
     else tip=s.explored?'Follow the selected airport marker whenever you’re ready. Your runway is waiting.':compact?'Follow the river north to Ridgeview. Use the map to select a destination.':'Follow the river north to Ridgeview, or press N to switch airport guidance.';
@@ -1283,7 +1331,7 @@ function updateHUD(){
       if(!isJetSelected()&&s.throttle>.80){
         if(s.phase==='water-hump'){
           $('phase').textContent='WATER TAKEOFF / HUMP';
-          tip=s.waterSpeed<FLOAT_STEP_SPEED?'Hold back pressure as the nose rises.':'Ease off back pressure to get on the step.';
+          tip=s.waterSpeed<(dc3?DC3_FLOAT_STEP_SPEED:FLOAT_STEP_SPEED)?'Hold back pressure as the nose rises.':'Ease off back pressure to get on the step.';
         }else if(s.phase==='water-step'){
           $('phase').textContent='WATER TAKEOFF / ON THE STEP';
           tip='Keep the nose nearly level to accelerate, then pull back gently to lift off.';
@@ -1394,7 +1442,7 @@ try{
     requestAnimationFrame(animate);
   }
   requestAnimationFrame(animate);
-  window.AlpineFlight={model,scenery,parameters:C150,trim:trimForSpeed,get state(){return model.state;},world,renderer,scene,camera,get aircraft(){return aircraft;},dashboard,instruments,restart,start:startFlight,pause,toggleCamera,snapCamera,get ready(){return frames>2;}};
+  window.AlpineFlight={model,scenery,parameters:C150,trim:trimForSpeed,get state(){return model.state;},world,renderer,scene,camera,get aircraft(){return aircraft;},dashboard,instruments,restart,start:startFreeFlight,pause,toggleCamera,snapCamera,get ready(){return frames>2;}};
 }catch(error){
   console.error(error);
   const message=renderer?'The flight engine could not start. Reload the game to try again.':'The browser could not start WebGL 2 graphics. Reload the game or try another browser.';

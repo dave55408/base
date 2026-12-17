@@ -1,6 +1,8 @@
 import * as THREE from './vendor/three.module.js';
 import {glowTexture} from './aircraft-lights.js';
 
+export const isLowLightScenery=mode=>['rose-dawn','sunrise','sunset','night'].includes(mode);
+
 export function createHouseLights(scene,random=Math.random){
   const group=new THREE.Group();group.name='Cloudrest glowing house windows';group.visible=false;scene.add(group);
   const texture=glowTexture(),windowMaterial=new THREE.MeshBasicMaterial({color:0xffcf82,toneMapped:false});
@@ -23,5 +25,5 @@ export function createHouseLights(scene,random=Math.random){
       group.add(pane);const glow=new THREE.Sprite(haloMaterial);glow.name='House window soft glow';glow.position.copy(pane.position);glow.position.addScaledVector(new THREE.Vector3(0,0,1).applyQuaternion(pane.quaternion),.035);glow.scale.setScalar(5);group.add(glow);
     }
   }
-  return {group,addHouse,setMode(mode){group.visible=['rose-dawn','sunrise','sunset','night'].includes(mode);}};
+  return {group,addHouse,setMode(mode){group.visible=isLowLightScenery(mode);}};
 }

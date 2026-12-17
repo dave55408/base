@@ -24,6 +24,10 @@ export function createFlightResolution(renderer, controls, compactViewport) {
   function savePreset(mode) {
     try { localStorage.setItem(preferenceKeys[mode], presets[mode]); } catch {}
   }
+  function setPreset(preset) {
+    presets[viewport()] = preset;
+    updateSelection();
+  }
   function beginMobilePreview() { mobilePreview = presets.mobile; }
   function finishMobilePreview(commit) {
     if (mobilePreview === undefined) return;
@@ -36,9 +40,8 @@ export function createFlightResolution(renderer, controls, compactViewport) {
   compactViewport.addEventListener('change', updateSelection);
   for (const button of buttons) {
     button.addEventListener('click', () => {
-      const mode = viewport(), preset = button.dataset.resolution;
-      presets[mode] = preset;
-      updateSelection();
+      const mode = viewport();
+      setPreset(button.dataset.resolution);
       if (mode !== 'mobile' || mobilePreview === undefined) savePreset(mode);
     });
   }
@@ -152,5 +155,5 @@ export function createFlightResolution(renderer, controls, compactViewport) {
       renderer.setScissor(0, 0, width, height);
     }
   }
-  return {renderFlight, beginMobilePreview, finishMobilePreview};
+  return {renderFlight, setPreset, beginMobilePreview, finishMobilePreview};
 }

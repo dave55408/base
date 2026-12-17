@@ -143,9 +143,12 @@ export function createAirportLighting(scene,airports,taxiwayExclusions=[]){
       }
       ends.push({airport,threshold,thresholdAlong,end,greenRow,redRow});
       const papiAlong=thresholdAlong-end*PAPI_THRESHOLD_INSET,[,pz]=runwayPoint(airport,0,papiAlong),boxes=[];
+      // Move the south Cloudrest row west of the crossing pavement. Keep its
+      // runway station so that the glidepath and aiming marks stay aligned.
+      const crossingClearance=home&&!airport.airport&&end===1?24:0;
       // Read the row from outboard to inboard, with the runway-side light turning white last.
       for(let i=3;i>=0;i--){
-        const [px,boxZ]=runwayPoint(airport,-end*(width/2+16+i*7),papiAlong);fixture(px,y,boxZ);
+        const [px,boxZ]=runwayPoint(airport,-end*(width/2+16+crossingClearance+i*7),papiAlong);fixture(px,y,boxZ);
         const light=lamp(papiLights,'PAPI approach light',px,y,boxZ,red,6);
         // Keep the colored core visible over brightly lit pavement.
         light.material.map=papiTexture;

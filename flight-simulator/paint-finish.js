@@ -4,6 +4,57 @@ import {controlRibLayout} from './rounded-wing.js';
 
 export const AIRCRAFT_PAINT_OPACITY=.8;
 
+export function createBareMetalFinish(){
+  let roughnessMap=null,bumpMap=null;
+  if(typeof document!=='undefined'){
+    const grain=document.createElement('canvas');
+    grain.width=grain.height=256;
+    const context=grain.getContext('2d'),pixels=context.createImageData(256,256);
+    let seed=8721;
+    for(let y=0;y<256;y++)for(let x=0;x<256;x++){
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      const i=(y*256+x)*4,value=220+Math.round((seed/4294967296-.5)*18+Math.sin(y*.24)*5);
+      pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=value;
+      pixels.data[i+3]=255;
+    }
+    context.putImageData(pixels,0,0);
+    roughnessMap=new THREE.CanvasTexture(grain);
+    roughnessMap.wrapS=roughnessMap.wrapT=THREE.RepeatWrapping;
+    roughnessMap.repeat.set(5,2);
+    roughnessMap.anisotropy=4;
+    bumpMap=roughnessMap.clone();
+    bumpMap.needsUpdate=true;
+  }
+  return {metalness:.82,roughness:.19,roughnessMap,bumpMap,bumpScale:.00055,envMapIntensity:2.05,
+    userData:{cessnaEnvironment:true}};
+}
+
+export function createRivetedMetalTexture(){
+  const texture=new THREE.Texture();
+  texture.name='Supplied repeating riveted hull image';
+  texture.colorSpace=THREE.SRGBColorSpace;
+  texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+  texture.repeat.set(8,5);
+  texture.anisotropy=8;
+  // Use the embedded swatch in the standalone file build as well as on HTTP.
+  if(typeof Image!=='undefined'){
+    const image=new Image();
+    image.onload=()=>{
+      const canvas=document.createElement('canvas');
+      canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
+      const context=canvas.getContext('2d');
+      context.fillStyle='#bfc2c1';
+      context.fillRect(0,0,canvas.width,canvas.height);
+      context.globalAlpha=.7;
+      context.drawImage(image,0,0);
+      texture.image=canvas;
+      texture.needsUpdate=true;
+    };
+    image.src=HULL_PATTERN;
+  }
+  return texture;
+}
+
 export function addCessnaSceneryLighting(material,tint){
   const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
   const coat=material.userData.cessnaCoat;

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cloudrest Street Map</title>
+  <style>
+    body { margin: 0; background: #123331; }
+    .map { position: relative; max-width: 2320px; margin: auto; container-type: inline-size; }
+    .map:not(:target) { min-width: 1160px; }
+    .map img { display: block; width: 100%; height: auto; }
+    .road-label {
+      position: absolute;
+      left: var(--x);
+      top: var(--y);
+      translate: -50% -50%;
+      padding: .13cqw .34cqw;
+      border-radius: .25cqw;
+      background: #1b362e;
+      color: #fff5df;
+      font: 700 1.03cqw/1.2 Arial, sans-serif;
+      white-space: nowrap;
+    }
+    .avenue { rotate: -90deg; }
+  </style>
+</head>
+<body>
+  <main class="map" id="fit" aria-label="Cloudrest in Valley Plus">
+    <img src="assets/cloudrest-valley-plus-map.png" width="2320" height="1800" alt="North-up map of Cloudrest in Valley Plus. The water tower and pump house sit west of the municipal building. The municipal vehicle shed and its truck entrance sit east of the municipal building on Alpenglow Street. The solar array sits north of these buildings. Cloudline Market is at the northwest corner of Cloudline Street and Iris Creek Avenue. The park is near the center and the church is at the south end of town. To the east, 50-foot-wide concrete taxiways connect the expanded apron with Runway 18/36 (1,100 meters long and 150 feet wide) and Runway 05/23 (830 meters long and 100 feet wide).">
+    <span class="road-label" style="--x: 44.35%; --y: 23.61%">Alpenglow St.</span>
+    <span class="road-label" style="--x: 44.35%; --y: 39.06%">Bluebell St.</span>
+    <span class="road-label" style="--x: 44.35%; --y: 54.47%">Cloudline St.</span>
+    <span class="road-label" style="--x: 44.35%; --y: 69.90%">Driftwood St.</span>
+    <span class="road-label" style="--x: 44.35%; --y: 85.30%">Edelweiss St.</span>
+    <span class="road-label avenue" style="--x: 21.98%; --y: 30%">Fir Hollow Ave.</span>
+    <span class="road-label avenue" style="--x: 30.95%; --y: 30%">Glacier View Ave.</span>
+    <span class="road-label avenue" style="--x: 39.92%; --y: 31%">High Meadow Ave.</span>
+    <span class="road-label avenue" style="--x: 48.90%; --y: 30%">Iris Creek Ave.</span>
+  </main>
+</body>
+</html>

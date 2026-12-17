@@ -35,38 +35,38 @@ export function liftCurve(alpha,flapDegrees=0,profile=C150){
   return {cl:sign*cl,separation:ease((a-left)/(right-left)),clMax:maximum,stallMargin:peak-a,criticalAlpha:peak+profile.alphaZero-(profile.flapShift??.11)*flap,flap};
 }
 export const engineRPMTarget=(throttle,speed)=>800+1750*Math.sqrt(Math.max(0,throttle))+200*Math.min(1,Math.max(0,speed)/55)*throttle;
-export function propeller(throttle,airspeed,rho=C150.rho0,rpm=2750){
-  const t=clamp(throttle,0,1),sigma=rho/C150.rho0,v=Math.max(0,airspeed),n=Math.max(1,rpm/60),diameter=C150.propDiameter;
-  const advanceRatio=v/(n*diameter),power=C150.power*t*sigma;
+export function propeller(throttle,airspeed,rho=C150.rho0,rpm=2750,profile=C150){
+  const t=clamp(throttle,0,1),sigma=rho/C150.rho0,v=Math.max(0,airspeed),n=Math.max(1,rpm/60),diameter=profile.propDiameter;
+  const advanceRatio=v/(n*diameter),power=profile.power*t*sigma;
   const eta=.78*(1-Math.exp(-advanceRatio/.15))*Math.exp(-.4*Math.pow(Math.max(0,advanceRatio-.8),2));
-  const staticLimit=C150.staticThrust*Math.pow(t,.75)*sigma/(1+.6*advanceRatio*advanceRatio);
+  const staticLimit=profile.staticThrust*Math.pow(t,.75)*sigma/(1+.6*advanceRatio*advanceRatio);
   const powerLimit=v>.01?eta*power/v:power*.78/(.15*n*diameter);
   const thrust=t===0?0:Math.max(0,.5*(staticLimit+powerLimit-Math.sqrt(Math.pow(staticLimit-powerLimit,2)+400)));
   return {thrust,power,efficiency:eta,advanceRatio};
 }
-export function evaluateAerodynamics({u=0,v=0,w=0,p=0,q=0,r=0,elevator=0,aileron=0,rudder=0,flaps=0,throttle=0,rpm=2750,altitude=0,height=100,mass=C150.mass,thrustMultiplier=1,parasiteDrag=0}={}){
+export function evaluateAerodynamics({u=0,v=0,w=0,p=0,q=0,r=0,elevator=0,aileron=0,rudder=0,flaps=0,throttle=0,rpm=2750,altitude=0,height=100,mass=C150.mass,thrustMultiplier=1,parasiteDrag=0,profile=C150,torqueScale=1}={}){
   const {rho,sigma}=atmosphere(altitude),speed=Math.hypot(u,v,w),alpha=speed>.001?Math.atan2(w,u):0,beta=speed>.001?Math.asin(clamp(v/speed,-1,1)):0;
-  const curve=liftCurve(alpha,flaps),f=curve.flap,sep=curve.separation,attached=1-sep;
-  const qbar=.5*rho*speed*speed,aspectRatio=C150.span*C150.span/C150.area,phi=groundEffect(height);
-  const induced=curve.cl*curve.cl/(Math.PI*aspectRatio*C150.efficiency)*phi;
-  const cd=C150.cd0+parasiteDrag+.085*Math.pow(f,1.5)+induced+.5*beta*beta+sep*(.15+1.7*Math.pow(Math.sin(alpha),2))+1.2*Math.pow(Math.max(0,-Math.cos(alpha)),2);
-  const lift=qbar*C150.area*curve.cl,drag=qbar*C150.area*cd;
-  const phat=p*C150.span/(2*Math.max(5,speed)),qhat=q*C150.chord/(2*Math.max(5,speed)),rhat=r*C150.span/(2*Math.max(5,speed));
+  const curve=liftCurve(alpha,flaps,profile),f=curve.flap,sep=curve.separation,attached=1-sep;
+  const qbar=.5*rho*speed*speed,aspectRatio=profile.span*profile.span/profile.area,phi=groundEffect(height,profile.span);
+  const induced=curve.cl*curve.cl/(Math.PI*aspectRatio*profile.efficiency)*phi;
+  const cd=profile.cd0+parasiteDrag+.085*Math.pow(f,1.5)+induced+.5*beta*beta+sep*(.15+1.7*Math.pow(Math.sin(alpha),2))+1.2*Math.pow(Math.max(0,-Math.cos(alpha)),2);
+  const lift=qbar*profile.area*curve.cl,drag=qbar*profile.area*cd;
+  const phat=p*profile.span/(2*Math.max(5,speed)),qhat=q*profile.chord/(2*Math.max(5,speed)),rhat=r*profile.span/(2*Math.max(5,speed));
   const rollAuthority=1-.85*sep,tailAuthority=1-.6*sep;
-  const cy=C150.cyBeta*beta+C150.cyRudder*rudder*tailAuthority;
-  const cl=C150.clBeta*beta*attached+C150.clP*phat*(1-.35*sep)+C150.clR*rhat+C150.clAileron*aileron*rollAuthority+C150.clRudder*rudder+.1*sep*(2*beta+3*rhat);
-  const cm=C150.cm0+C150.cmAlpha*Math.sin(alpha)+C150.cmQ*qhat+.045*f-.1*sep*Math.sign(alpha);
-  const cn=C150.cnBeta*beta*(1-.7*sep)+C150.cnR*rhat*(1-.6*sep)+C150.cnP*phat+C150.cnAileron*aileron*rollAuthority+C150.cnRudder*rudder*tailAuthority;
-  const prop=propeller(throttle,Math.max(0,u),rho,rpm),thrust=prop.thrust*thrustMultiplier,scale=qbar*C150.area;
+  const cy=profile.cyBeta*beta+profile.cyRudder*rudder*tailAuthority;
+  const cl=profile.clBeta*beta*attached+profile.clP*phat*(1-.35*sep)+profile.clR*rhat+profile.clAileron*aileron*rollAuthority+profile.clRudder*rudder+.1*sep*(2*beta+3*rhat);
+  const cm=profile.cm0+profile.cmAlpha*Math.sin(alpha)+profile.cmQ*qhat+.045*f-.1*sep*Math.sign(alpha);
+  const cn=profile.cnBeta*beta*(1-.7*sep)+profile.cnR*rhat*(1-.6*sep)+profile.cnP*phat+profile.cnAileron*aileron*rollAuthority+profile.cnRudder*rudder*tailAuthority;
+  const prop=propeller(throttle,Math.max(0,u),rho,rpm,profile),thrust=prop.thrust*thrustMultiplier,scale=qbar*profile.area;
   const tailQ=qbar+.5*rho*Math.pow(8*Math.sqrt(Math.max(0,throttle)),2);
-  const engineRoll=-.35*prop.power/Math.max(40,rpm*Math.PI/30);
-  const engineYaw=-prop.thrust*C150.propDiameter*(.025+.16*Math.max(0,Math.sin(alpha)))/(1+speed/25);
+  const engineRoll=-.35*prop.power*torqueScale/Math.max(40,rpm*Math.PI/30);
+  const engineYaw=-prop.thrust*profile.propDiameter*torqueScale*(.025+.16*Math.max(0,Math.sin(alpha)))/(1+speed/25);
   // Aerospace body axes: forward X, right Y, down Z. All forces are Newtons and moments N m.
   return {fx:(speed>0?-drag*u/speed:0)+lift*Math.sin(alpha)+thrust,
     fy:(speed>0?-drag*v/speed:0)+scale*cy,fz:(speed>0?-drag*w/speed:0)-lift*Math.cos(alpha),
-    l:scale*C150.span*cl+engineRoll,m:scale*C150.chord*cm+tailQ*C150.area*C150.chord*C150.cmElevator*elevator*(.35+.65*attached),n:scale*C150.span*cn+engineYaw,
+    l:scale*profile.span*cl+engineRoll,m:scale*profile.chord*cm+tailQ*profile.area*profile.chord*profile.cmElevator*elevator*(.35+.65*attached),n:scale*profile.span*cn+engineYaw,
     alpha,beta,speed,rho,sigma,qbar,lift,drag,CL:curve.cl,CD:cd,Cm:cm,separation:sep,rollAuthority,groundEffect:phi,inducedDragCoefficient:induced,
-    stallMargin:curve.stallMargin,criticalAlpha:curve.criticalAlpha,stallSpeed:Math.sqrt(2*mass*C150.gravity/(rho*C150.area*curve.clMax)),prop:thrustMultiplier===1?prop:{...prop,thrust}};
+    stallMargin:curve.stallMargin,criticalAlpha:curve.criticalAlpha,stallSpeed:Math.sqrt(2*mass*profile.gravity/(rho*profile.area*curve.clMax)),prop:thrustMultiplier===1?prop:{...prop,thrust}};
 }
 export function trimForSpeed(speed,{flaps=0,altitude=500,mass=C150.mass,height=100}={}){
   const {rho}=atmosphere(altitude),f=clamp(Math.abs(flaps)/40,0,1),qbar=.5*rho*speed*speed;
