@@ -207,6 +207,8 @@ let masterVolume=+$('sound-volume').defaultValue/100,masterAudioGain=null;
 let stallHorn=null,audioContext=null,engine=null,wind=null,soundOn=false,soundChosen=false,crashSound=null,enginePlayPending=false;
 let perimeterWarning=null,perimeterWarned=false;
 let splashSound=null,lastWaterImpact=null;
+let flapSound=null,flapSoundActive=false;
+const FLAP_SOUND_GAIN=.55;
 const cameraTarget=new THREE.Vector3(),desiredCamera=new THREE.Vector3(),lookAt=new THREE.Vector3(),cameraAnchor=new THREE.Vector3(),cameraFollowDelta=new THREE.Vector3();
 const pilotEyePosition=new THREE.Vector3();
 const cameraWaterRay=new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(0,1,0));
@@ -730,6 +732,7 @@ function initSound(){
   crashSound=new Audio('assets/sounds/explosion.mp3');crashSound.preload='auto';crashSound.volume=.65*masterVolume;
   splashSound=new Audio('assets/sounds/splash.mp3');splashSound.preload='auto';splashSound.volume=masterVolume;
   perimeterWarning=new Audio('assets/sounds/perimeter-warning.wav');perimeterWarning.preload='auto';perimeterWarning.volume=masterVolume;
+  flapSound=new Audio('assets/sounds/elevator.mp3');flapSound.preload='auto';flapSound.loop=true;flapSound.volume=FLAP_SOUND_GAIN*masterVolume;
   const horn=audioContext.createOscillator();horn.type='sawtooth';horn.frequency.value=800;
   stallHorn=audioContext.createGain();stallHorn.gain.value=0;horn.connect(stallHorn).connect(masterAudioGain);horn.start();
   const mix=audioContext.createGain();mix.gain.value=.4;mix.connect(masterAudioGain);
@@ -744,11 +747,17 @@ function startEngineSound(){
     if(error.name!=='AbortError'&&engine.src===source&&soundOn&&model.state.mode==='playing'&&!model.state.paused){soundOn=false;$('sound').textContent='AUDIO UNAVAILABLE';$('sound').setAttribute('aria-pressed','false');}
   }).finally(()=>{enginePlayPending=false;});
 }
+function syncFlapSound(active){
+  if(active===flapSoundActive)return;
+  flapSoundActive=active;
+  if(active)flapSound.play().catch(()=>{});
+  else{flapSound.pause();flapSound.currentTime=0;}
+}
 async function setSoundEnabled(enabled){
   try{
     initSound();soundOn=enabled;$('sound').textContent=soundOn?'SOUND ON':'SOUND OFF';$('sound').setAttribute('aria-pressed',soundOn);
     if(soundOn){await audioContext.resume();if(model.state.mode==='playing'&&!model.state.paused)startEngineSound();}
-    else{stallHorn.gain.cancelScheduledValues(audioContext.currentTime);stallHorn.gain.setValueAtTime(0,audioContext.currentTime);engine.pause();engine.volume=0;crashSound.pause();splashSound.pause();perimeterWarning.pause();wind.gain.setTargetAtTime(0,audioContext.currentTime,.05);}
+    else{stallHorn.gain.cancelScheduledValues(audioContext.currentTime);stallHorn.gain.setValueAtTime(0,audioContext.currentTime);engine.pause();engine.volume=0;crashSound.pause();splashSound.pause();perimeterWarning.pause();syncFlapSound(false);wind.gain.setTargetAtTime(0,audioContext.currentTime,.05);}
   }catch{soundOn=false;$('sound').textContent='AUDIO UNAVAILABLE';$('sound').setAttribute('aria-pressed','false');}
 }
 $('sound').onclick=()=>{soundChosen=true;setSoundEnabled(!soundOn);$('sound').blur();};
@@ -759,6 +768,7 @@ function setSoundVolume(value){
   if(crashSound)crashSound.volume=.65*masterVolume;
   if(splashSound)splashSound.volume=masterVolume;
   if(perimeterWarning)perimeterWarning.volume=masterVolume;
+  if(flapSound)flapSound.volume=FLAP_SOUND_GAIN*masterVolume;
 }
 $('sound-volume').addEventListener('input',event=>setSoundVolume(+event.target.value/100));
 $('sound-volume').addEventListener('pointerup',event=>event.currentTarget.blur());
@@ -775,6 +785,7 @@ function updateSound(dt){
   }
   if(!audioContext)return;
   const s=model.state,active=soundOn&&s.mode==='playing'&&!s.paused;
+  syncFlapSound(active&&s.airframe==='max8'&&model.flapSystem.inTransit);
   stallHorn.gain.setTargetAtTime(active&&s.stallWarning?.055:0,audioContext.currentTime,.025);
   let targetRate=1;
   if(s.airframe!=='jet'){

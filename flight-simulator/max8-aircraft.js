@@ -27,7 +27,7 @@ const windshield=[
   {fromSide:true,outline:[[-17.63,.752],[-16.73,.80],[-16.86,1.092],[-17.16,1.10]]},
 ];
 // Span, height, leading and trailing edges, half-thickness.
-const wing=[
+const wingPlanform=[
   [1.42,-1.04,-6.7,4.13,.54],[3.10,-.98,-5.8,4.2,.48],[5.32,-.78,-4.18,4.42,.36],
   [7.6,-.56,-2.52,5.06,.27],[10.9,-.18,-.39,6.32,.19],
   [14.9,.27,2.36,7.99,.115],[16.86,.57,3.85,8.75,.074]
@@ -48,9 +48,25 @@ function foilStation(outline,x){
 function foilSection(outline,start,end){
   return [foilStation(outline,start),...outline.filter(([x])=>x>start&&x<end),foilStation(outline,end)];
 }
+const enginePylonX=4.90;
+const [rootX,,rootLeading]=wingPlanform[0];
+const [innerX,,innerLeading]=wingPlanform[1];
+const [outerX,,outerLeading]=wingPlanform[2];
+const pylonStation=foilStation(wingPlanform,enginePylonX);
+const pylonSweep=(outerLeading-innerLeading)/(outerX-innerX);
+const rootSpan=enginePylonX-rootX;
+const rootOffset=rootLeading-1.65-(pylonStation[2]-pylonSweep*rootSpan);
+const rootSpans=[...Array.from({length:32},(_,i)=>rootX+rootSpan*i/32),innerX].sort((a,b)=>a-b);
+// The cubic offset reaches zero with no change in slope or curvature at the pylon.
+const wing=[...rootSpans.map(x=>{
+  const station=foilStation(wingPlanform,x).slice();
+  const toPylon=enginePylonX-x;
+  station[2]=pylonStation[2]-pylonSweep*toPylon+rootOffset*(toPylon/rootSpan)**3;
+  return station;
+}),pylonStation,...wingPlanform.slice(2)];
 const flapRoot=1.87,inboardFlapEnd=4.96,outboardFlapStart=5.71,flapTip=11.88;
 const hingeAt=([,,leading,trailing],chord)=>THREE.MathUtils.lerp(trailing,leading,chord);
-const rootStation=foilStation(wing,flapRoot),tipStation=foilStation(wing,flapTip);
+const rootStation=foilStation(wingPlanform,flapRoot),tipStation=foilStation(wing,flapTip);
 const rootHinge=hingeAt(rootStation,.29),tipHinge=hingeAt(tipStation,.28);
 const flapSpanFraction=x=>(x-flapRoot)/(flapTip-flapRoot);
 const flapHinge=x=>THREE.MathUtils.lerp(rootHinge,tipHinge,flapSpanFraction(x));
@@ -383,7 +399,7 @@ function mapFinPaint(geometry){
   return geometry;
 }
 
-function foilPaint(material,outline,{panelOutlines=[],sectionSeams=[]}={}){
+function foilPaint(material,outline,{panelOutlines=[],sectionSeams=[],spanSeams=outline.slice(1,-1)}={}){
   if(typeof document==='undefined')return material;
   const canvas=document.createElement('canvas');
   const minX=outline[0][0]-.1,lastX=outline.at(-1)[0]+.1;
@@ -400,7 +416,7 @@ function foilPaint(material,outline,{panelOutlines=[],sectionSeams=[]}={}){
   const panelPoint=([x,,leading,trailing],chord)=>[x,THREE.MathUtils.lerp(leading,trailing,chord)];
   strokePanelLines(ctx,[
     ...[.17,.39,.64].map(chord=>outline.map(station=>panelPoint(station,chord))),
-    ...outline.slice(1,-1).map(station=>[panelPoint(station,.17),panelPoint(station,.64)]),
+    ...spanSeams.map(station=>[panelPoint(station,.17),panelPoint(station,.64)]),
     ...panelOutlines,
   ]);
   ctx.strokeStyle='rgba(47,61,70,.52)';
@@ -623,7 +639,8 @@ export function makeMax8Aircraft(){
   // Spanwise seams distinguish the fore, mid, and aft sections on the same moving flap.
   const flapSeams=trailingPanels.filter(({name})=>name!=='aileron').flatMap(({stations,hinge})=>
     flapSections.slice(1).map(({start})=>stations.map(([x,,,trailing])=>[x,THREE.MathUtils.lerp(hinge(x)+controlGap,trailing,start)])));
-  const wingPaint=foilPaint(silver,wing,{panelOutlines:spoilerOutlines,sectionSeams:flapSeams}),tailPaint=foilPaint(silver,tail);
+  const spanSeams=wingPlanform.slice(1,-1).map(([x])=>foilStation(wing,x));
+  const wingPaint=foilPaint(silver,wing,{panelOutlines:spoilerOutlines,sectionSeams:flapSeams,spanSeams}),tailPaint=foilPaint(silver,tail);
   const finFinish=finish(0xffffff,.18,.38),steel=finish(0x8c9aa3,.68,.3);
   const wingletFinish=finish(underbellyBlue,.14,.38);
   const spoilerHardware={dark,steel,
@@ -641,7 +658,7 @@ export function makeMax8Aircraft(){
     `);
   };
   const rubber=finish(0x1b2025,.02,.85);
-  const shell=finish(0xffffff,.14,.38),cabinView={value:0};
+  const shell=finish(0xffffff,.14,.32),cabinView={value:0};
   const windowCutoff=.65;
   shell.alphaTest=windowCutoff;
   shell.userData.cabinView=cabinView;
@@ -714,6 +731,15 @@ export function makeMax8Aircraft(){
   const sleeveAxis=new THREE.Vector3(0,0,1),sleeveDirection=new THREE.Vector3();
   const actuatorAxis=new THREE.Vector3(0,1,0),actuatorDirection=new THREE.Vector3();
   const flapLink=new THREE.CylinderGeometry(.027,.027,1,10);
+  const exhaustPoint=([z,radius],angle)=>[radius*Math.cos(angle),radius*Math.sin(angle),z];
+  const exhaustNozzle=loft([[.91,.86],[1.64,.735]],exhaustPoint,72);
+  const exhaustCollar=loft([
+    [1.64,.735],[1.67,.746],[1.95,.674],[2.01,.646],[2.01,.595],[1.92,.57]
+  ],exhaustPoint,72);
+  const exhaustCone=loft([
+    [1.90,.581],[1.97,.565],[3.10,.067],[3.15,.061],[3.17,.044],[3.17,0]
+  ],exhaustPoint,72);
+  const exhaustConeFinish=finish(0x71645b,.66,.47);
   for(const side of [-1,1]){
     const name=side<0?'Left':'Right',mirror=new THREE.Group();
     const wingSide=side<0?'left':'right';
@@ -802,7 +828,7 @@ export function makeMax8Aircraft(){
     elevators.push(control(tailSide,name+' elevator',elevatorStations,tailPaint,elevatorHinge,trailingEdgeBevel.elevator));
     wingMounts.push(mesh(group,'Wingtip light',new THREE.SphereGeometry(.097,12,8),white,[side*16.88,.59,4.80]));
 
-    const engine=new THREE.Group();engine.position.set(side*4.90,-1.90,-5.56);group.add(engine);
+    const engine=new THREE.Group();engine.position.set(side*enginePylonX,-1.90,-5.56);group.add(engine);
     wingMounts.push(engine);
     const nacelle=[
       [-1.59,1.20,1.17],[-1.49,1.40,1.35],[-1.17,1.52,1.46],[-.47,1.56,1.48],
@@ -825,9 +851,9 @@ export function makeMax8Aircraft(){
       mesh(fan,name+' turbofan blade',blade,steel,[Math.sin(angle)*.70,Math.cos(angle)*.70,0]).rotation.z=-angle+.31;
     }
     mesh(fan,name+' fan spinner',new THREE.SphereGeometry(.235,20,14),dark,[0,0,-.06]).scale.z=1.38;
-    const exhaust=new THREE.CylinderGeometry(.63,.86,1.02,36);exhaust.rotateX(Math.PI/2);
-    mesh(engine,name+' exhaust nozzle',exhaust,steel,[0,0,1.42]);
-    mesh(engine,name+' exhaust plug',new THREE.SphereGeometry(.46,22,12),dark,[0,0,1.91]).scale.z=1.45;
+    mesh(engine,name+' exhaust nozzle',exhaustNozzle,steel);
+    mesh(engine,name+' exhaust collar',exhaustCollar,silver);
+    mesh(engine,name+' exhaust plug',exhaustCone,exhaustConeFinish);
     // Close the bypass annulus behind the chevrons without flattening the exit silhouette.
     const [exitZ,exitWidth,exitHeight]=nacelle.at(-2);
     const bypassExit=new THREE.RingGeometry(.77,exitWidth,72);
@@ -836,7 +862,7 @@ export function makeMax8Aircraft(){
     const exitLiner=nacelle.slice(-2).reverse().map(([z,rx,ry])=>[z,rx-.025,ry-.025]);
     mesh(engine,name+' inner exhaust liner',loft(exitLiner,nacellePoint,72),dark);
     mesh(engine,name+' exhaust rim',loft([nacelle.at(-1),exitLiner[0]],nacellePoint,72),dark);
-    const pylon=mesh(group,name+' engine pylon',new THREE.SphereGeometry(1,22,16),silver,[side*4.90,-.95,-4.35]);
+    const pylon=mesh(group,name+' engine pylon',new THREE.SphereGeometry(1,22,16),silver,[side*enginePylonX,-.95,-4.35]);
     pylon.scale.set(.45,.67,2.16);
     wingMounts.push(pylon);
   }
@@ -901,8 +927,10 @@ export function makeMax8Aircraft(){
     wingStrobeMounts:[[-16.79,.60,4.61],[16.79,.60,4.61]]});
   const wingStrobes=aircraft.strobes.slice(0,2).map(({lens})=>lens);
   addMax8WingFlex(aircraft,wingGroups,[...wingMounts,...wingStrobes],halfSpan);
+  const landingLightX=2.46;
+  const landingLightZ=foilStation(wing,landingLightX)[2]+.043;
   addLandingLights(aircraft,'MAX 8 landing light beams',[-1,1].map(side=>({
-    name:(side<0?'Left':'Right')+' wing-root landing light',point:[side*2.46,-1.10,-6.10],
+    name:(side<0?'Left':'Right')+' wing-root landing light',point:[side*landingLightX,-1.10,landingLightZ],
     facing:new THREE.Vector3(0,-.15,-1).normalize(),radius:.16,down:13,yaw:side*4,power:11700
   })));
   let gearTarget=0;

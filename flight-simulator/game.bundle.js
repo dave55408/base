@@ -32148,6 +32148,7 @@ void main() {
   ];
   var clampAngle = (angle) => Math.max(0, Math.min(40, angle));
   var moveToward = (value, target, step) => value + Math.sign(target - value) * Math.min(step, Math.abs(target - value));
+  var kruegerTarget = (detent) => detent === 0 ? 0 : 1;
   var slatTarget = (detent) => detent === 0 ? 0 : detent < 10 ? INTERMEDIATE_SLAT : 1;
   var settledSlat = (angle) => angle <= 1 ? angle * INTERMEDIATE_SLAT : INTERMEDIATE_SLAT + (1 - INTERMEDIATE_SLAT) * Math.max(0, Math.min(1, (angle - 5) / 5));
   function max8FlapDeltas(trailingEdge, kruegerExtension, slatDeployment) {
@@ -32216,7 +32217,7 @@ void main() {
       for (const side of SIDES) {
         const surface2 = __privateGet(this, _surfaces)[side];
         surface2.trailingEdge = moveToward(surface2.trailingEdge, __privateGet(this, _targetDetent), deltaTime * 40 / MAX8_FLAP_TRANSIT_SECONDS);
-        surface2.kruegerExtension = moveToward(surface2.kruegerExtension, __privateGet(this, _leverPosition) === 0 ? 0 : 1, deltaTime / MAX8_KRUEGER_TUNING.extensionSeconds);
+        surface2.kruegerExtension = moveToward(surface2.kruegerExtension, kruegerTarget(__privateGet(this, _leverPosition)), deltaTime / MAX8_KRUEGER_TUNING.extensionSeconds);
         surface2.slatDeployment = moveToward(surface2.slatDeployment, slatTarget(__privateGet(this, _leverPosition)), deltaTime / MAX8_SLAT_TUNING.extensionSeconds);
       }
       __privateSet(this, _aerodynamics, void 0);
@@ -32235,6 +32236,14 @@ void main() {
     }
     get trailingEdgeAngle() {
       return (__privateGet(this, _surfaces).left.trailingEdge + __privateGet(this, _surfaces).right.trailingEdge) / 2;
+    }
+    get inTransit() {
+      if (__privateGet(this, _asymmetryLocked)) return false;
+      const krueger = kruegerTarget(__privateGet(this, _leverPosition)), slats = slatTarget(__privateGet(this, _leverPosition));
+      return SIDES.some((side) => {
+        const surface2 = __privateGet(this, _surfaces)[side];
+        return surface2.trailingEdge !== __privateGet(this, _targetDetent) || surface2.kruegerExtension !== krueger || surface2.slatDeployment !== slats;
+      });
     }
     GetSurfaceAngles() {
       const angles = ({ trailingEdge, kruegerExtension, slatDeployment }) => ({
@@ -34053,8 +34062,8 @@ if(cessnaAtmosphere>0.0 && gl_FrontFacing){
       const x = position.getX(i), z = position.getZ(i);
       let front2, back2;
       if (planform) {
-        const [[rootX, rootFront], [tipX, tipFront], [, tipBack], [, rootBack]] = planform;
-        const span = MathUtils.clamp((x - rootX) / (tipX - rootX), 0, 1);
+        const [[rootX2, rootFront], [tipX, tipFront], [, tipBack], [, rootBack]] = planform;
+        const span = MathUtils.clamp((x - rootX2) / (tipX - rootX2), 0, 1);
         front2 = MathUtils.lerp(rootFront, tipFront, span);
         back2 = MathUtils.lerp(rootBack, tipBack, span);
       } else [front2, back2] = chordAtSpan.get(x);
@@ -36853,7 +36862,7 @@ dc3SkinAngle=uv.y*${tau};`
     { outline: [[0.715, 0.81], [1.1, 0.745], [1.068, 1.095], [0.715, 1.11]] },
     { fromSide: true, outline: [[-17.63, 0.752], [-16.73, 0.8], [-16.86, 1.092], [-17.16, 1.1]] }
   ];
-  var wing2 = [
+  var wingPlanform = [
     [1.42, -1.04, -6.7, 4.13, 0.54],
     [3.1, -0.98, -5.8, 4.2, 0.48],
     [5.32, -0.78, -4.18, 4.42, 0.36],
@@ -36878,12 +36887,27 @@ dc3SkinAngle=uv.y*${tau};`
   function foilSection(outline, start, end) {
     return [foilStation(outline, start), ...outline.filter(([x]) => x > start && x < end), foilStation(outline, end)];
   }
+  var enginePylonX = 4.9;
+  var [rootX, , rootLeading] = wingPlanform[0];
+  var [innerX, , innerLeading] = wingPlanform[1];
+  var [outerX, , outerLeading] = wingPlanform[2];
+  var pylonStation = foilStation(wingPlanform, enginePylonX);
+  var pylonSweep = (outerLeading - innerLeading) / (outerX - innerX);
+  var rootSpan = enginePylonX - rootX;
+  var rootOffset = rootLeading - 1.65 - (pylonStation[2] - pylonSweep * rootSpan);
+  var rootSpans = [...Array.from({ length: 32 }, (_, i) => rootX + rootSpan * i / 32), innerX].sort((a, b) => a - b);
+  var wing2 = [...rootSpans.map((x) => {
+    const station = foilStation(wingPlanform, x).slice();
+    const toPylon = enginePylonX - x;
+    station[2] = pylonStation[2] - pylonSweep * toPylon + rootOffset * (toPylon / rootSpan) ** 3;
+    return station;
+  }), pylonStation, ...wingPlanform.slice(2)];
   var flapRoot = 1.87;
   var inboardFlapEnd = 4.96;
   var outboardFlapStart = 5.71;
   var flapTip = 11.88;
   var hingeAt = ([, , leading, trailing], chord) => MathUtils.lerp(trailing, leading, chord);
-  var rootStation = foilStation(wing2, flapRoot);
+  var rootStation = foilStation(wingPlanform, flapRoot);
   var tipStation = foilStation(wing2, flapTip);
   var rootHinge = hingeAt(rootStation, 0.29);
   var tipHinge = hingeAt(tipStation, 0.28);
@@ -37273,7 +37297,7 @@ dc3SkinAngle=uv.y*${tau};`
     geometry.setAttribute("finSide", new BufferAttribute(sides, 1));
     return geometry;
   }
-  function foilPaint(material2, outline, { panelOutlines = [], sectionSeams = [] } = {}) {
+  function foilPaint(material2, outline, { panelOutlines = [], sectionSeams = [], spanSeams = outline.slice(1, -1) } = {}) {
     if (typeof document === "undefined") return material2;
     const canvas = document.createElement("canvas");
     const minX = outline[0][0] - 0.1, lastX = outline.at(-1)[0] + 0.1;
@@ -37292,7 +37316,7 @@ dc3SkinAngle=uv.y*${tau};`
     const panelPoint = ([x, , leading, trailing], chord) => [x, MathUtils.lerp(leading, trailing, chord)];
     strokePanelLines(ctx, [
       ...[0.17, 0.39, 0.64].map((chord) => outline.map((station) => panelPoint(station, chord))),
-      ...outline.slice(1, -1).map((station) => [panelPoint(station, 0.17), panelPoint(station, 0.64)]),
+      ...spanSeams.map((station) => [panelPoint(station, 0.17), panelPoint(station, 0.64)]),
       ...panelOutlines
     ]);
     ctx.strokeStyle = "rgba(47,61,70,.52)";
@@ -37348,11 +37372,11 @@ dc3SkinAngle=uv.y*${tau};`
   }
   function hingedControl(parent, stations2, hinge, hingeHeight) {
     const group = new Group();
-    const [[rootX, rootY], [tipX, tipY]] = [stations2[0], stations2.at(-1)];
-    const pivot = [rootX, hingeHeight?.(rootX) ?? rootY, hinge(rootX)];
+    const [[rootX2, rootY], [tipX, tipY]] = [stations2[0], stations2.at(-1)];
+    const pivot = [rootX2, hingeHeight?.(rootX2) ?? rootY, hinge(rootX2)];
     group.position.fromArray(pivot);
     parent.add(group);
-    group.userData.hingeAxis = new Vector3(tipX - rootX, (hingeHeight?.(tipX) ?? tipY) - pivot[1], hinge(tipX) - pivot[2]).normalize();
+    group.userData.hingeAxis = new Vector3(tipX - rootX2, (hingeHeight?.(tipX) ?? tipY) - pivot[1], hinge(tipX) - pivot[2]).normalize();
     return { group, pivot };
   }
   function control(parent, name, stations2, material2, hinge, hingeBevel) {
@@ -37507,7 +37531,8 @@ dc3SkinAngle=uv.y*${tau};`
       [start, front2(start)]
     ]));
     const flapSeams = trailingPanels.filter(({ name }) => name !== "aileron").flatMap(({ stations: stations2, hinge }) => flapSections.slice(1).map(({ start }) => stations2.map(([x, , , trailing]) => [x, MathUtils.lerp(hinge(x) + controlGap, trailing, start)])));
-    const wingPaint = foilPaint(silver, wing2, { panelOutlines: spoilerOutlines, sectionSeams: flapSeams }), tailPaint = foilPaint(silver, tail);
+    const spanSeams = wingPlanform.slice(1, -1).map(([x]) => foilStation(wing2, x));
+    const wingPaint = foilPaint(silver, wing2, { panelOutlines: spoilerOutlines, sectionSeams: flapSeams, spanSeams }), tailPaint = foilPaint(silver, tail);
     const finFinish = finish(16777215, 0.18, 0.38), steel = finish(9214627, 0.68, 0.3);
     const wingletFinish = finish(underbellyBlue, 0.14, 0.38);
     const spoilerHardware = {
@@ -37530,7 +37555,7 @@ dc3SkinAngle=uv.y*${tau};`
     `);
     };
     const rubber = finish(1777701, 0.02, 0.85);
-    const shell = finish(16777215, 0.14, 0.38), cabinView = { value: 0 };
+    const shell = finish(16777215, 0.14, 0.32), cabinView = { value: 0 };
     const windowCutoff = 0.65;
     shell.alphaTest = windowCutoff;
     shell.userData.cabinView = cabinView;
@@ -37610,6 +37635,25 @@ dc3SkinAngle=uv.y*${tau};`
     const sleeveAxis = new Vector3(0, 0, 1), sleeveDirection = new Vector3();
     const actuatorAxis = new Vector3(0, 1, 0), actuatorDirection = new Vector3();
     const flapLink = new CylinderGeometry(0.027, 0.027, 1, 10);
+    const exhaustPoint = ([z, radius], angle) => [radius * Math.cos(angle), radius * Math.sin(angle), z];
+    const exhaustNozzle = loft2([[0.91, 0.86], [1.64, 0.735]], exhaustPoint, 72);
+    const exhaustCollar = loft2([
+      [1.64, 0.735],
+      [1.67, 0.746],
+      [1.95, 0.674],
+      [2.01, 0.646],
+      [2.01, 0.595],
+      [1.92, 0.57]
+    ], exhaustPoint, 72);
+    const exhaustCone = loft2([
+      [1.9, 0.581],
+      [1.97, 0.565],
+      [3.1, 0.067],
+      [3.15, 0.061],
+      [3.17, 0.044],
+      [3.17, 0]
+    ], exhaustPoint, 72);
+    const exhaustConeFinish = finish(7431259, 0.66, 0.47);
     for (const side of [-1, 1]) {
       const name = side < 0 ? "Left" : "Right", mirror = new Group();
       const wingSide = side < 0 ? "left" : "right";
@@ -37701,7 +37745,7 @@ dc3SkinAngle=uv.y*${tau};`
       elevators.push(control(tailSide, name + " elevator", elevatorStations, tailPaint, elevatorHinge2, trailingEdgeBevel.elevator));
       wingMounts.push(mesh2(group, "Wingtip light", new SphereGeometry(0.097, 12, 8), white, [side * 16.88, 0.59, 4.8]));
       const engine2 = new Group();
-      engine2.position.set(side * 4.9, -1.9, -5.56);
+      engine2.position.set(side * enginePylonX, -1.9, -5.56);
       group.add(engine2);
       wingMounts.push(engine2);
       const nacelle = [
@@ -37738,10 +37782,9 @@ dc3SkinAngle=uv.y*${tau};`
         mesh2(fan, name + " turbofan blade", blade, steel, [Math.sin(angle) * 0.7, Math.cos(angle) * 0.7, 0]).rotation.z = -angle + 0.31;
       }
       mesh2(fan, name + " fan spinner", new SphereGeometry(0.235, 20, 14), dark, [0, 0, -0.06]).scale.z = 1.38;
-      const exhaust = new CylinderGeometry(0.63, 0.86, 1.02, 36);
-      exhaust.rotateX(Math.PI / 2);
-      mesh2(engine2, name + " exhaust nozzle", exhaust, steel, [0, 0, 1.42]);
-      mesh2(engine2, name + " exhaust plug", new SphereGeometry(0.46, 22, 12), dark, [0, 0, 1.91]).scale.z = 1.45;
+      mesh2(engine2, name + " exhaust nozzle", exhaustNozzle, steel);
+      mesh2(engine2, name + " exhaust collar", exhaustCollar, silver);
+      mesh2(engine2, name + " exhaust plug", exhaustCone, exhaustConeFinish);
       const [exitZ, exitWidth, exitHeight] = nacelle.at(-2);
       const bypassExit = new RingGeometry(0.77, exitWidth, 72);
       bypassExit.scale(1, exitHeight / exitWidth, 1);
@@ -37749,7 +37792,7 @@ dc3SkinAngle=uv.y*${tau};`
       const exitLiner = nacelle.slice(-2).reverse().map(([z, rx, ry]) => [z, rx - 0.025, ry - 0.025]);
       mesh2(engine2, name + " inner exhaust liner", loft2(exitLiner, nacellePoint, 72), dark);
       mesh2(engine2, name + " exhaust rim", loft2([nacelle.at(-1), exitLiner[0]], nacellePoint, 72), dark);
-      const pylon = mesh2(group, name + " engine pylon", new SphereGeometry(1, 22, 16), silver, [side * 4.9, -0.95, -4.35]);
+      const pylon = mesh2(group, name + " engine pylon", new SphereGeometry(1, 22, 16), silver, [side * enginePylonX, -0.95, -4.35]);
       pylon.scale.set(0.45, 0.67, 2.16);
       wingMounts.push(pylon);
     }
@@ -37837,9 +37880,11 @@ dc3SkinAngle=uv.y*${tau};`
     });
     const wingStrobes = aircraft2.strobes.slice(0, 2).map(({ lens }) => lens);
     addMax8WingFlex(aircraft2, wingGroups, [...wingMounts, ...wingStrobes], halfSpan);
+    const landingLightX = 2.46;
+    const landingLightZ = foilStation(wing2, landingLightX)[2] + 0.043;
     addLandingLights(aircraft2, "MAX 8 landing light beams", [-1, 1].map((side) => ({
       name: (side < 0 ? "Left" : "Right") + " wing-root landing light",
-      point: [side * 2.46, -1.1, -6.1],
+      point: [side * landingLightX, -1.1, landingLightZ],
       facing: new Vector3(0, -0.15, -1).normalize(),
       radius: 0.16,
       down: 13,
@@ -42667,13 +42712,13 @@ ${windshieldOpeningShader(-8e-3)}
       hinge.name = side < 0 ? "Left flap" : "Right flap";
       hinge.position.set(0, hingeY, flapHingeZ);
       group.add(hinge);
-      const rootLeading = 0.588, rootTrailing = 0.625;
-      const flapPlanform = [[side * rootLeading, 0], [side * flapBreak, 0], [side * flapBreak, flapChord], [side * rootLeading, flapChord]];
+      const rootLeading2 = 0.588, rootTrailing = 0.625;
+      const flapPlanform = [[side * rootLeading2, 0], [side * flapBreak, 0], [side * flapBreak, flapChord], [side * rootLeading2, flapChord]];
       const flapGeometry = cessnaControlGeometry(flapPlanform, (x) => wingLeadingAt(x) - flapHingeZ);
       const { position, uv } = flapGeometry.attributes;
       for (let i = 0; i < position.count; i++) {
         if (Math.abs(position.getX(i)) >= flapBreak - 1e-3) continue;
-        const x = side * MathUtils.lerp(rootLeading, rootTrailing, position.getZ(i) / flapChord);
+        const x = side * MathUtils.lerp(rootLeading2, rootTrailing, position.getZ(i) / flapChord);
         position.setX(i, x);
         uv.setX(i, x / 8);
       }
@@ -45853,6 +45898,9 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   var perimeterWarned = false;
   var splashSound = null;
   var lastWaterImpact = null;
+  var flapSound = null;
+  var flapSoundActive = false;
+  var FLAP_SOUND_GAIN = 0.55;
   var cameraTarget = new Vector3();
   var desiredCamera = new Vector3();
   var lookAt = new Vector3();
@@ -46557,6 +46605,10 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     perimeterWarning = new Audio("assets/sounds/perimeter-warning.wav");
     perimeterWarning.preload = "auto";
     perimeterWarning.volume = masterVolume;
+    flapSound = new Audio("assets/sounds/elevator.mp3");
+    flapSound.preload = "auto";
+    flapSound.loop = true;
+    flapSound.volume = FLAP_SOUND_GAIN * masterVolume;
     const horn = audioContext.createOscillator();
     horn.type = "sawtooth";
     horn.frequency.value = 800;
@@ -46594,6 +46646,16 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       enginePlayPending = false;
     });
   }
+  function syncFlapSound(active) {
+    if (active === flapSoundActive) return;
+    flapSoundActive = active;
+    if (active) flapSound.play().catch(() => {
+    });
+    else {
+      flapSound.pause();
+      flapSound.currentTime = 0;
+    }
+  }
   async function setSoundEnabled(enabled) {
     try {
       initSound();
@@ -46611,6 +46673,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
         crashSound.pause();
         splashSound.pause();
         perimeterWarning.pause();
+        syncFlapSound(false);
         wind.gain.setTargetAtTime(0, audioContext.currentTime, 0.05);
       }
     } catch {
@@ -46635,6 +46698,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     if (crashSound) crashSound.volume = 0.65 * masterVolume;
     if (splashSound) splashSound.volume = masterVolume;
     if (perimeterWarning) perimeterWarning.volume = masterVolume;
+    if (flapSound) flapSound.volume = FLAP_SOUND_GAIN * masterVolume;
   }
   $("sound-volume").addEventListener("input", (event) => setSoundVolume(+event.target.value / 100));
   $("sound-volume").addEventListener("pointerup", (event) => event.currentTarget.blur());
@@ -46653,6 +46717,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     }
     if (!audioContext) return;
     const s = model.state, active = soundOn && s.mode === "playing" && !s.paused;
+    syncFlapSound(active && s.airframe === "max8" && model.flapSystem.inTransit);
     stallHorn.gain.setTargetAtTime(active && s.stallWarning ? 0.055 : 0, audioContext.currentTime, 0.025);
     let targetRate = 1;
     if (s.airframe !== "jet") {

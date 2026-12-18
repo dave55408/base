@@ -34,6 +34,7 @@ const TE_COEFFICIENTS=[
 ];
 const clampAngle=angle=>Math.max(0,Math.min(40,angle));
 const moveToward=(value,target,step)=>value+Math.sign(target-value)*Math.min(step,Math.abs(target-value));
+const kruegerTarget=detent=>detent===0?0:1;
 const slatTarget=detent=>detent===0?0:detent<10?INTERMEDIATE_SLAT:1;
 const settledSlat=angle=>angle<=1?angle*INTERMEDIATE_SLAT:
   INTERMEDIATE_SLAT+(1-INTERMEDIATE_SLAT)*Math.max(0,Math.min(1,(angle-5)/5));
@@ -111,7 +112,7 @@ export class FlapSystem {
     for(const side of SIDES){
       const surface=this.#surfaces[side];
       surface.trailingEdge=moveToward(surface.trailingEdge,this.#targetDetent,deltaTime*40/MAX8_FLAP_TRANSIT_SECONDS);
-      surface.kruegerExtension=moveToward(surface.kruegerExtension,this.#leverPosition===0?0:1,deltaTime/MAX8_KRUEGER_TUNING.extensionSeconds);
+      surface.kruegerExtension=moveToward(surface.kruegerExtension,kruegerTarget(this.#leverPosition),deltaTime/MAX8_KRUEGER_TUNING.extensionSeconds);
       surface.slatDeployment=moveToward(surface.slatDeployment,slatTarget(this.#leverPosition),deltaTime/MAX8_SLAT_TUNING.extensionSeconds);
     }
     this.#aerodynamics=undefined;
@@ -122,6 +123,14 @@ export class FlapSystem {
   get loadRelief(){return this.#loadRelief;}
   get asymmetryLocked(){return this.#asymmetryLocked;}
   get trailingEdgeAngle(){return (this.#surfaces.left.trailingEdge+this.#surfaces.right.trailingEdge)/2;}
+  get inTransit(){
+    if(this.#asymmetryLocked)return false;
+    const krueger=kruegerTarget(this.#leverPosition),slats=slatTarget(this.#leverPosition);
+    return SIDES.some(side=>{
+      const surface=this.#surfaces[side];
+      return surface.trailingEdge!==this.#targetDetent||surface.kruegerExtension!==krueger||surface.slatDeployment!==slats;
+    });
+  }
 
   GetSurfaceAngles(){
     const angles=({trailingEdge,kruegerExtension,slatDeployment})=>({
