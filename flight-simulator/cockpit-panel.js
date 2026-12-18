@@ -107,6 +107,7 @@ export function makeCockpitPanel(){
     c.drawImage(base,0,0);const speed=(state.indicatedAirspeed??state.speed)*1.943844,alt=(state.y-(state.altitudeDatum??0))*3.28084,heading=(state.heading*180/Math.PI+360)%360;
     const jet=state.airframe==='jet';
     const dc3=state.airframe==='dc3';
+    const max8=state.airframe==='max8';
     if(jet){
       const readings=jetInstrumentReadings(state);
       const labels=[[readings.speed],[readings.mach],[readings.indexer,readings.onSpeed?'#90eaa8':'#f4c477'],[readings.aoa],
@@ -126,6 +127,12 @@ export function makeCockpitPanel(){
       dial(c,1130,235,70,'SPOOL %',['0','25','50','75','100']);
     }
     if(dc3)dial(c,130,205,69,'AIRSPEED',['0','60','120','180','240']);
+    if(max8){
+      dial(c,130,205,69,'AIRSPEED',['0','100','200','300','400']);
+      dial(c,1130,235,70,'SPOOL %',['0','25','50','75','100']);
+      rect(c,219,89,182,32,'#101719',4);
+      text(c,'M '+state.mach.toFixed(2)+'    FLAPS '+Math.abs(state.flapSetting),310,105,15,'#a9dfdb');
+    }
     if(lakeAltitude){
       rect(c,674,543,305,42,'#1e2729',2);
       text(c,'LAKE ALT   '+Math.round(alt)+' FT',830,557,22,'#c4d78a');
@@ -136,7 +143,7 @@ export function makeCockpitPanel(){
     c.fillStyle='#507e94';c.fillRect(-150,-220+pitch,300,220);c.fillStyle='#8a633e';c.fillRect(-150,pitch,300,220);c.strokeStyle='#eee7cf';c.lineWidth=2;c.beginPath();c.moveTo(-150,pitch);c.lineTo(150,pitch);c.stroke();
     for(const d of [-20,-10,10,20]){const y=pitch-d*2;c.beginPath();c.moveTo(-12,y);c.lineTo(12,y);c.stroke();text(c,Math.abs(d),25,y,10);}c.restore();
     c.strokeStyle='#e6b95a';c.lineWidth=4;c.beginPath();c.moveTo(271,205);c.lineTo(300,205);c.lineTo(310,212);c.lineTo(320,205);c.lineTo(349,205);c.stroke();
-    needle(130,205,69,speed,jet?800:dc3?240:160);needle(490,205,69,(alt%1000+1000)%1000,1000);needle(490,205,40,(alt%10000+10000)%10000,10000,0,'#aeb5aa');
+    needle(130,205,69,speed,jet?800:max8?400:dc3?240:160);needle(490,205,69,(alt%1000+1000)%1000,1000);needle(490,205,40,(alt%10000+10000)%10000,10000,0,'#aeb5aa');
     needle(130,390,69,state.r*180/Math.PI,6,-6);needle(310,390,69,heading,360);needle(490,390,69,state.verticalSpeed*196.8504,jet?20000:2000,jet?-20000:-2000);
     needle(1130,235,70,state.engineRPM,2800);needle(1380,235,65,state.engineRPM>900?55:0,80);needle(1130,425,63,state.throttle*100,100);needle(1380,425,63,Math.abs(state.flaps),40);
     rect(c,455,220,71,20,'#080e10',2);text(c,Math.round(alt).toString().padStart(5,'0'),490,230,14,'#e1e5d2');

@@ -4,18 +4,9 @@
 <body class="ready">
   <div id="world" tabindex="-1" aria-label="3D flight simulator"></div>
   <div class="vignette" aria-hidden="true"></div>
-  <header><div class="flight-heading"><div class="brand"><span class="brand-icon" aria-hidden="true">&#10022;</span><div class="flight-brand-text">ALPINE <b>FLIGHT</b><small id="flight-mode">CLOUDREST VALLEY · FREE FLIGHT</small></div>
-        <div id="flight-resolution" class="flight-resolution" role="group" aria-labelledby="flight-resolution-title" aria-describedby="flight-resolution-tooltip">
-          <span id="flight-resolution-title">Resolution</span>
-          <div class="flight-resolution-options">
-            <button type="button" data-resolution="extraLow" aria-pressed="false">Extra Low (0.8 px)</button>
-            <button type="button" data-resolution="low" aria-pressed="false">Low (1.0 px)</button>
-            <button type="button" data-resolution="high" aria-pressed="true">High (1.75 px)</button>
-          </div>
-          <span id="flight-resolution-tooltip" role="tooltip">Lower settings draw fewer 3D pixels for smoother flight. The HUD and cockpit gauges stay sharp.</span>
-        </div>
-      </div><div class="flight-tip-group"><span id="flight-tip" role="status"><span id="flight-tip-text">A little power. A little courage. A whole valley to </span><span class="flight-tip-ending"><span id="flight-tip-ending">discover.</span> <button id="flight-help-link" type="button" aria-haspopup="dialog" aria-controls="flight-help">More Help</button></span></span></div></div><div class="header-controls"><div class="top-buttons"><div class="sound-control"><button id="sound" aria-pressed="false">SOUND OFF</button><label class="volume-control" title="Sound volume"><input id="sound-volume" type="range" min="0" max="100" value="15" aria-label="Sound volume"><output id="sound-volume-value" for="sound-volume">15%</output></label></div><button id="camera">CHASE CAM</button><button id="flaps" title="T: flaps up / G: flaps down" disabled>FLAPS 0°</button><button id="float-wheels" type="button" aria-keyshortcuts="L" title="L: toggle float wheels" hidden>WHEELS UP</button><button id="mobile-settings-button" type="button" aria-label="Settings" aria-haspopup="dialog" aria-controls="mobile-settings"><span class="settings-glyph" aria-hidden="true">&#9881;</span><span class="settings-label" aria-hidden="true">SETTINGS</span></button><button id="pause" aria-keyshortcuts="Escape"><span>PAUSE /<br>MENU</span><kbd>Esc</kbd></button></div><nav id="scenery-picker" class="scenery-picker" aria-label="Scenery"></nav><nav id="aircraft-picker" class="aircraft-picker" aria-label="Aircraft"></nav>
-  </div><div class="navigation"><span class="nav-dot"></span><span id="phase">CLEAR FOR TAKEOFF</span><span class="nav-separator">/</span><span id="home-distance">CLOUDREST AIRFIELD</span></div></header>
+  <header><div class="flight-heading"><div class="brand"><span class="brand-icon" aria-hidden="true">&#10022;</span><div class="flight-brand-text">ALPINE <b>FLIGHT</b><small id="flight-mode">CLOUDREST VALLEY · FREE FLIGHT</small><div class="navigation"><span class="nav-dot"></span><span id="phase">CLEAR FOR TAKEOFF</span><span class="nav-separator">/</span><span id="home-distance">CLOUDREST AIRFIELD</span></div></div>
+      </div><div class="flight-tip-group"><span id="flight-tip" role="status"><span id="flight-tip-text">A little power. A little courage. A whole valley to </span><span class="flight-tip-ending"><span id="flight-tip-ending">discover.</span> <button id="flight-help-link" type="button" aria-haspopup="dialog" aria-controls="flight-help">More Help</button></span></span></div></div><div class="header-controls"><div class="top-buttons"><div class="sound-control"><button id="sound" aria-pressed="false">SOUND OFF</button><label class="volume-control" title="Sound volume"><input id="sound-volume" type="range" min="0" max="100" value="15" aria-label="Sound volume"><output id="sound-volume-value" for="sound-volume">15%</output></label></div><button id="flaps" title="T: flaps up / G: flaps down" disabled>FLAPS 0°</button><button id="float-wheels" type="button" aria-keyshortcuts="L" title="L: toggle float wheels" hidden>WHEELS UP</button><button id="mobile-settings-button" type="button" aria-label="Settings" aria-haspopup="dialog" aria-controls="mobile-settings"><span class="settings-glyph" aria-hidden="true">&#9881;</span><span class="settings-label" aria-hidden="true">SETTINGS</span></button><button id="pause" aria-keyshortcuts="Escape"><span>PAUSE /<br>MENU</span><kbd>Esc</kbd></button></div>
+  </div></header>
   <div class="flight-reticle" aria-hidden="true"><i></i><span>⌄</span><i></i></div>
   <section id="welcome" class="welcome">
     <div class="welcome-brand screen-brand">
@@ -29,7 +20,7 @@
       <button class="primary" id="start" type="button">Free Flight</button>
       <button class="delivery-action" id="games" type="button">Challenges</button>
       <div class="welcome-performance">
-        <label for="performance">Performance Preference</label>
+        <label for="performance"><b>Performance Preference</b></label>
         <select id="performance" aria-describedby="performance-help">
           <option value="low">Low</option>
           <option value="medium">Medium</option>
@@ -124,6 +115,7 @@
       <kbd data-flight-key="w" style="grid-area:w">W</kbd><kbd data-flight-key="e" style="grid-area:e">E</kbd><kbd data-flight-key="r" style="grid-area:r">R</kbd><kbd data-flight-key="t" style="grid-area:t">T</kbd>
       <kbd data-flight-key="0" style="grid-area:trim-down">0</kbd><kbd data-flight-key="p" style="grid-area:trim-up">P</kbd>
       <kbd data-flight-key="s" style="grid-area:s">S</kbd><kbd data-flight-key="g" style="grid-area:g">G</kbd>
+      <kbd data-flight-key="j" style="grid-area:j">J</kbd><kbd data-flight-key="l" style="grid-area:l">L</kbd>
       <kbd data-flight-key="x" style="grid-area:x">X</kbd><kbd data-flight-key="b" style="grid-area:b">B</kbd>
       <kbd data-flight-key=" " style="grid-area:space">Space</kbd>
       <kbd data-flight-key="ArrowUp" style="grid-area:up">&uarr;</kbd><kbd data-flight-key="ArrowLeft" style="grid-area:left">&larr;</kbd><kbd data-flight-key="ArrowDown" style="grid-area:down">&darr;</kbd><kbd data-flight-key="ArrowRight" style="grid-area:right">&rarr;</kbd>
@@ -135,8 +127,9 @@
       <li><span><kbd data-flight-key="e">E</kbd><kbd data-flight-key="r">R</kbd></span>Rudder left / right</li>
       <li><span><kbd data-flight-key="0">0</kbd><kbd data-flight-key="p">P</kbd></span>Trim nose down / up</li>
       <li><span><kbd data-flight-key="t">T</kbd><kbd data-flight-key="g">G</kbd></span>Flaps up / down</li>
-      <li><span><kbd data-flight-key="l">L</kbd></span>Landing gear</li>
       <li><span><kbd data-flight-key="b">B</kbd><kbd data-flight-key=" ">Space</kbd></span>Wheel brakes</li>
+      <li><span><kbd data-flight-key="j">J</kbd></span>Speedbrake (737 MAX 8)</li>
+      <li><span><kbd data-flight-key="l">L</kbd></span>Landing gear (select models)</li>
       <li><span><kbd data-flight-key="x">X</kbd></span>Center controls</li>
     </ul>
   </aside>
@@ -149,20 +142,11 @@
     <section aria-labelledby="flight-help-desktop-title">
       <h3 id="flight-help-desktop-title">Desktop</h3>
       <div class="flight-help-schematic" aria-hidden="true">
-        <div class="schematic-panel schematic-resolution">
-          <span>Resolution</span>
-          <div class="schematic-buttons"><span>0.8</span><span>1.0</span><span>1.75</span></div>
-        </div>
         <div class="schematic-panel schematic-tips">
           <span>Real-time tips</span>
           <div class="schematic-tip-lines"><span></span><span></span></div>
         </div>
-        <div class="schematic-panel schematic-selection">
-          <span>Scenery</span>
-          <div class="schematic-scenery"><span></span><span></span><span></span></div>
-          <span>Aircraft</span>
-          <div class="schematic-buttons"><span>Cessna</span><span>Jet</span></div>
-        </div>
+        <div class="schematic-panel schematic-settings"><span>&#9881; Settings</span></div>
         <div class="schematic-panel schematic-map">
           <span>Valley map</span>
           <div class="schematic-chart"></div>
@@ -180,7 +164,7 @@
       <ul>
         <li>Use W and S for throttle and the arrow keys to bank and pitch. See Flight Keys at the lower right for more controls.</li>
         <li>Scroll over the valley map or use + and − to zoom. Drag the chart to pan.</li>
-        <li>Set resolution in the upper left. Choose scenery and aircraft in the upper right.</li>
+        <li>Open the Settings gear in the upper right to change scenery, aircraft, or resolution.</li>
         <li>The instrument dials, camera shortcuts, and flight hints are along the bottom.</li>
       </ul>
     </section>
@@ -217,11 +201,30 @@
     <section id="mobile-scene-settings" aria-labelledby="mobile-scene-settings-title">
       <h3 id="mobile-scene-settings-title">Scenery</h3>
       <p id="mobile-scene-lock" hidden>This mission sets the scene.</p>
+      <nav id="scenery-picker" class="scenery-picker" aria-label="Scenery"></nav>
     </section>
     <section id="mobile-aircraft-settings" aria-labelledby="mobile-aircraft-settings-title">
       <h3 id="mobile-aircraft-settings-title">Aircraft</h3>
+      <div id="aircraft-picker" class="aircraft-picker">
+        <div id="aircraft-primary" class="aircraft-options" role="group" aria-labelledby="aircraft-primary-title">
+          <h4 id="aircraft-primary-title">Primary</h4>
+        </div>
+        <div id="aircraft-other" class="aircraft-options" role="group" aria-labelledby="aircraft-other-title">
+          <h4 id="aircraft-other-title">Other</h4>
+        </div>
+      </div>
     </section>
-    <section id="mobile-resolution-settings" aria-labelledby="flight-resolution-title"></section>
+    <section id="mobile-resolution-settings" aria-labelledby="flight-resolution-title">
+      <div id="flight-resolution" class="flight-resolution" role="group" aria-labelledby="flight-resolution-title" aria-describedby="flight-resolution-tooltip">
+        <span id="flight-resolution-title">Resolution</span>
+        <div class="flight-resolution-options">
+          <button type="button" data-resolution="extraLow" aria-pressed="false">Extra Low (0.8 px)</button>
+          <button type="button" data-resolution="low" aria-pressed="false">Low (1.0 px)</button>
+          <button type="button" data-resolution="high" aria-pressed="true">High (1.75 px)</button>
+        </div>
+        <span id="flight-resolution-tooltip" role="tooltip">Lower settings draw fewer 3D pixels for smoother flight. The HUD and cockpit gauges stay sharp.</span>
+      </div>
+    </section>
     <form method="dialog">
       <button type="submit" value="cancel">Cancel</button>
       <button type="submit" value="done">Done</button>

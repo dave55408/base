@@ -334,21 +334,49 @@ function hingeControl(parent,name,material,stations,hinge){
   return control;
 }
 
-function panelLines(parent,name,material,stations,paths,{origin=[0,0,0],underside=false}={}){
-  const points=[];
-  const normal=underside?-1:1;
-  const point=(x,z)=>{
-    const station=sectionAt(stations,x);
-    return [x-origin[0],station[1]+normal*(sectionHeight(station,z)+.008)-origin[1],z-origin[2]];
-  };
+function panelMaterial(base,paths,{origin=[0,0],topOnly=false,vertical=false}={}){
+  const points=paths.flat();
+  const u=points.map(point=>point[0]),v=points.map(point=>point[1]);
+  const minU=Math.min(...u)-.05,minV=Math.min(...v)-.05;
+  const width=Math.max(...u)-minU+.05,height=Math.max(...v)-minV+.05;
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.ceil(width*128);
+  canvas.height=Math.ceil(height*128);
+  const ctx=canvas.getContext('2d');
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.scale(canvas.width/width,canvas.height/height);
+  ctx.translate(-minU,-minV);
+  ctx.strokeStyle='white';
+  ctx.lineWidth=.028;
   for(const path of paths){
-    for(let i=1;i<path.length;i++)points.push(...point(...path[i-1]),...point(...path[i]));
+    ctx.beginPath();
+    ctx.moveTo(...path[0]);
+    for(const point of path.slice(1))ctx.lineTo(...point);
+    ctx.stroke();
   }
-  const geometry=new THREE.BufferGeometry();
-  geometry.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
-  const seams=new THREE.LineSegments(geometry,material);
-  seams.name=name;
-  parent.add(seams);
+  const mask=new THREE.CanvasTexture(canvas);
+  mask.flipY=false;
+  mask.anisotropy=4;
+
+  const material=base.clone();
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.dc3PanelMask={value:mask};
+    shader.uniforms.dc3PanelBounds={value:new THREE.Vector4(minU-origin[0],minV-origin[1],width,height)};
+    shader.vertexShader='varying vec3 dc3PanelPosition;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      dc3PanelPosition=vec3(position.${vertical?'yz':'xz'},uv.y);`);
+    shader.fragmentShader=`uniform sampler2D dc3PanelMask;
+      uniform vec4 dc3PanelBounds;
+      varying vec3 dc3PanelPosition;\n`+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      vec2 panelUV=(dc3PanelPosition.xy-dc3PanelBounds.xy)/dc3PanelBounds.zw;
+      float panelSeam=texture2D(dc3PanelMask,panelUV).r${topOnly?'*step(dc3PanelPosition.z,.5)':''};
+      outgoingLight*=1.0-.36*panelSeam;
+      #include <opaque_fragment>
+    `);
+  };
+  material.customProgramCacheKey=()=>`dc3-panel-${vertical}-${topOnly}`;
+  return material;
 }
 
 export function makeDC3Aircraft(){
@@ -362,15 +390,15 @@ export function makeDC3Aircraft(){
   });
   aluminum.name='Smooth satin aluminum';
   const controlMetal=aluminum.clone();
+  controlMetal.metalness=.60;
   controlMetal.roughness=.47;
-  controlMetal.envMapIntensity=1.18;
-  controlMetal.userData.neutralCessnaControlReflections=true;
+  controlMetal.envMapIntensity=1.0;
+  controlMetal.userData.cessnaCoat=.10;
   const bright=paint(0xe6e8e7,.65,.27);
   const blueCowling=paint(liveryNavy,.12,.34);
   const rubber=paint(0x181b20,.05,.77);
   const steel=paint(0x68727c,.65,.35),dark=paint(0x252c33,.20,.65);
   const glass=dark.clone(),windowFrame=paint(0xa9b4bd,.48,.33);
-  const wingSeams=new THREE.LineBasicMaterial({color:0x667580,transparent:true,opacity:.46,depthWrite:false});
   const panelBase=mesh(group,'Flight deck lower panel',new THREE.BoxGeometry(1.72,.46,.17),dark,[0,-.31,-8.46]);
   panelBase.castShadow=false;
   glass.side=THREE.DoubleSide;
@@ -406,14 +434,17 @@ export function makeDC3Aircraft(){
     `+shader.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
       diffuseColor.rgb=mix(diffuseColor.rgb,dc3CheatlineColor,dc3Stripe);
-      diffuseColor.rgb*=1.0-.19*dc3PanelSeam;
       if (dc3CabinView > .5 && !gl_FrontFacing) diffuseColor.rgb = vec3(.22,.25,.26);
     `).replace('#include <roughnessmap_fragment>',`
       #include <roughnessmap_fragment>
-      roughnessFactor=mix(roughnessFactor,.34,dc3Stripe)+.055*dc3PanelSeam;
+      roughnessFactor=mix(roughnessFactor,.34,dc3Stripe);
     `).replace('#include <metalnessmap_fragment>',`
       #include <metalnessmap_fragment>
       metalnessFactor=mix(metalnessFactor,.12,dc3Stripe);
+    `).replace('#include <opaque_fragment>',`
+      // Darken the complete metal finish, including the reflected sky.
+      outgoingLight*=1.0-.36*dc3PanelSeam;
+      #include <opaque_fragment>
     `).replace(
       '#include <clipping_planes_fragment>',
       `#include <clipping_planes_fragment>
@@ -523,59 +554,52 @@ export function makeDC3Aircraft(){
   rod(group,'Dorsal antenna mast',steel,[0,1.69,-6.14],[0,1.96,-6.14],.034);
   mesh(group,'Dorsal loop antenna',new THREE.TorusGeometry(.14,.026,8,24),steel,[0,2.04,-6.14]).rotation.y=Math.PI/2;
   const flaps=[],ailerons=[],elevators=[],propellers=[],mainGear=[],wheelGear=[],wheels=[],centerWings=[];
+  const outerWing=mainWing.slice(4,-2),elevatorStations=tailplane.slice(1,-2);
+  const wingSkin=panelMaterial(aluminum,[
+    ...[.22,.47,.67].map(fraction=>mainWing.slice(1,-2).map(([x,,le,te])=>
+      [x,THREE.MathUtils.lerp(le,te,fraction)])),
+    ...[3.71,5.62,8.61,11.62,13.59].map(x=>{
+      const [,,le,te]=sectionAt(mainWing,x);
+      const aft=x<7.05?te:aileronHinge(x)-.045;
+      return [[x,le+.036],[x,aft-.056]];
+    }),
+  ]);
+  const aileronSkin=panelMaterial(controlMetal,Array.from({length:15},(_,i)=>{
+    const x=7.26+i*.48,te=sectionAt(mainWing,x)[3];
+    return [[x,aileronHinge(x)+.07],[x,te-.07]];
+  }),{origin:[outerWing[0][0],aileronHinge(outerWing[0][0])]});
+  const tailSkin=panelMaterial(aluminum,[.23,.48,.72].map(fraction=>elevatorStations.map(([x,,le])=>
+    [x,THREE.MathUtils.lerp(le,elevatorHinge(x),fraction)])),{topOnly:true});
+  const elevatorSkin=panelMaterial(controlMetal,Array.from({length:9},(_,i)=>{
+    const x=.62+i*.36,te=sectionAt(tailplane,x)[3];
+    return [[x,9.23],[x,te-.07]];
+  }),{origin:[elevatorStations[0][0],elevatorHinge(elevatorStations[0][0])],topOnly:true});
   const gearHingeY=-.82;
   for(const side of [-1,1]){
     const sideName=side<0?'Left':'Right',mirror=new THREE.Group();
     mirror.name=sideName+' airframe';
     mirror.scale.x=side;
     group.add(mirror);
-    const centerWing=wing(mirror,sideName+' center wing',aluminum,mainWing.slice(0,5));
+    const centerWing=wing(mirror,sideName+' center wing',wingSkin,mainWing.slice(0,5));
     centerWings.push({side,centerWing});
-    const outerWing=mainWing.slice(4,-2);
-    wing(mirror,sideName+' outer wing',aluminum,outerWing,{hinge:aileronHinge,part:'fixed'});
+    wing(mirror,sideName+' outer wing',wingSkin,outerWing,{hinge:aileronHinge,part:'fixed'});
     wing(mirror,sideName+' rounded wingtip',aluminum,mainWing.slice(-3));
     wing(mirror,sideName+' wing root fillet',aluminum,[
       [.72,-.65,-4.48,1.13,.19],[1.17,-.69,-4.55,1.06,.22],[1.45,-.76,-4.54,.81,.19],
       [1.78,-.80,-4.52,.53,.14],
     ]);
-    const wingSkin=[
-      ...[.22,.47,.67].map(fraction=>mainWing.slice(1,-2).map(([x,,le,te])=>
-        [x,THREE.MathUtils.lerp(le,te,fraction)])),
-      ...[3.71,5.62,8.61,11.62,13.59].map(x=>{
-        const [,,le,te]=sectionAt(mainWing,x);
-        const aft=x<7.05?te:aileronHinge(x)-.045;
-        return Array.from({length:10},(_,i)=>[x,THREE.MathUtils.lerp(le+.036,aft-.056,i/9)]);
-      }),
-    ];
-    panelLines(mirror,sideName+' wing skin seams',wingSeams,mainWing,wingSkin);
-    panelLines(mirror,sideName+' lower wing panel seams',wingSeams,mainWing,wingSkin,{underside:true});
     const flap=new THREE.Group();
     flap.position.set(0,-.59,.08);
     mirror.add(flap);
     flaps.push(flap);
     wing(flap,sideName+' split flap',controlMetal,[[2.07,-.42,-.33,.44,.024],[3.7,-.39,-.22,.45,.027],[5.6,-.09,-.17,.46,.027],[7.02,.21,-.11,.46,.021]]);
-    const aileron=hingeControl(mirror,sideName+' aileron',controlMetal,outerWing,aileronHinge);
+    const aileron=hingeControl(mirror,sideName+' aileron',aileronSkin,outerWing,aileronHinge);
     aileron.userData.side=side;
     ailerons.push(aileron);
-    const aileronTapes=Array.from({length:15},(_,i)=>{
-      const x=7.26+i*.48,te=sectionAt(mainWing,x)[3];
-      return [[x,aileronHinge(x)+.07],[x,(aileronHinge(x)+te)/2],[x,te-.07]];
-    });
-    const aileronOrigin=aileron.position.toArray();
-    panelLines(aileron,sideName+' aileron ribs',wingSeams,mainWing,aileronTapes,{origin:aileronOrigin});
-    panelLines(aileron,sideName+' lower aileron ribs',wingSeams,mainWing,aileronTapes,{origin:aileronOrigin,underside:true});
-    wing(mirror,sideName+' horizontal stabilizer',aluminum,tailplane.slice(0,-2),{hinge:elevatorHinge,part:'fixed'});
+    wing(mirror,sideName+' horizontal stabilizer',tailSkin,tailplane.slice(0,-2),{hinge:elevatorHinge,part:'fixed'});
     wing(mirror,sideName+' stabilizer tip',aluminum,tailplane.slice(-3));
-    const elevator=hingeControl(mirror,sideName+' elevator',controlMetal,tailplane.slice(1,-2),elevatorHinge);
+    const elevator=hingeControl(mirror,sideName+' elevator',elevatorSkin,elevatorStations,elevatorHinge);
     elevators.push(elevator);
-    const tailSkin=[.23,.48,.72].map(fraction=>tailplane.slice(1,-2).map(([x,,le])=>
-      [x,THREE.MathUtils.lerp(le,elevatorHinge(x),fraction)]));
-    panelLines(mirror,sideName+' tailplane skin seams',wingSeams,tailplane,tailSkin);
-    const elevatorTapes=Array.from({length:9},(_,i)=>{
-      const x=.62+i*.36,te=sectionAt(tailplane,x)[3];
-      return [[x,9.23],[x,(9.14+te)/2],[x,te-.07]];
-    });
-    panelLines(elevator,sideName+' elevator ribs',wingSeams,tailplane,elevatorTapes,{origin:elevator.position.toArray()});
 
     const wingtip=mesh(group,'Wingtip light',new THREE.SphereGeometry(.055,16,8),bright,[side*14.565,1.02,-.23]);
     wingtip.scale.z=1.30;
@@ -689,28 +713,15 @@ export function makeDC3Aircraft(){
   const rudder=new THREE.Group();
   rudder.position.set(0,rudderBaseY,rudderBaseZ);
   group.add(rudder);
-  mesh(rudder,'Rudder',loft(rudderStations,(station,angle)=>finPoint(station,angle,true)),controlMetal);
-  const rudderSeamPoints=[];
-  for(const y of [1.61,1.92,2.23,2.54,2.85,3.16,3.47,3.78,4.09,4.34]){
+  const rudderRibs=[1.61,1.92,2.23,2.54,2.85,3.16,3.47,3.78,4.09,4.34].map(y=>{
     const [a,b,t]=finSlice(y);
-    for(const side of [-1,1]){
-      let previous;
-      for(let i=0;i<=16;i++){
-        const chord=THREE.MathUtils.lerp(.045,.965,i/16);
-        const angle=Math.acos(1-2*chord);
-        const lower=finPoint(a,angle,true),upper=finPoint(b,angle,true);
-        const [x,,z]=lower.map((value,j)=>THREE.MathUtils.lerp(value,upper[j],t));
-        const point=[side*(Math.abs(x)+.007),y-rudderBaseY,z];
-        if(previous)rudderSeamPoints.push(...previous,...point);
-        previous=point;
-      }
-    }
-  }
-  const rudderSeamGeometry=new THREE.BufferGeometry();
-  rudderSeamGeometry.setAttribute('position',new THREE.Float32BufferAttribute(rudderSeamPoints,3));
-  const rudderRibs=new THREE.LineSegments(rudderSeamGeometry,wingSeams);
-  rudderRibs.name='Horizontal rudder ribs';
-  rudder.add(rudderRibs);
+    return [.045,.965].map(chord=>{
+      const angle=Math.acos(1-2*chord);
+      return [y-rudderBaseY,THREE.MathUtils.lerp(finPoint(a,angle,true)[2],finPoint(b,angle,true)[2],t)];
+    });
+  });
+  const rudderSkin=panelMaterial(controlMetal,rudderRibs,{vertical:true});
+  mesh(rudder,'Rudder',loft(rudderStations,(station,angle)=>finPoint(station,angle,true)),rudderSkin);
   const tail=[...DC3_TAIL_WHEEL],tailGear=new THREE.Group();
   tailGear.name='DC-3 tailwheel assembly';
   group.add(tailGear);

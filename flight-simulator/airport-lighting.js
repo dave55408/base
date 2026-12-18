@@ -1,6 +1,6 @@
 import * as THREE from './vendor/three.module.js';
 import {glowTexture} from './aircraft-lights.js';
-import {AIRPORT_APRONS,CLOUDREST_FIELD_Z,CLOUDREST_TAXIWAYS,cloudrestTaxiwayAt,runwayLocal,runwayPoint,withinRunway} from './flight.js';
+import {AIRPORT_APRONS,CLOUDREST_FIELD_Z,CLOUDREST_TAXIWAYS,MAX8_CLOUDREST_RUNWAY,cloudrestRunwayRise,cloudrestTaxiwayAt,runwayLocal,runwayPoint,withinRunway} from './flight.js';
 
 const D=Math.PI/180;
 export const AIRPORT_LIGHTING_MODES=['sunrise','sunset','night'];
@@ -86,10 +86,11 @@ export function createAirportLighting(scene,airports,taxiwayExclusions=[]){
   for(const airport of airports){
     if(airport.surface==='dirt'||airport.lighting===false)continue;
     const {x,z,elevation,length,width}=airport,y=elevation+.55,edges=[],taxi=[];
+    const runwayY=lz=>airport===MAX8_CLOUDREST_RUNWAY?y+cloudrestRunwayRise(lz):y;
     for(let along=-length/2+15;along<length/2;along+=50)for(const side of [-1,1]){
       const [lx,lz]=runwayPoint(airport,side*(width/2+1.2),along);
       if(airports.some(other=>other!==airport&&withinRunway(other,lx,lz,-1)))continue;
-      edges.push(lx,y,lz);fixture(lx,y,lz);
+      edges.push(lx,runwayY(lz),lz);fixture(lx,runwayY(lz),lz);
     }
     batch(airport.name+' white runway edges',edges,white);
     const home=airport.id==='cloudrest';
@@ -138,8 +139,8 @@ export function createAirportLighting(scene,airports,taxiwayExclusions=[]){
       const greenRow=new THREE.Group(),redRow=new THREE.Group();active.add(greenRow,redRow);
       greenRow.name=airport.name+' green threshold '+end;redRow.name=airport.name+' red runway end '+end;
       for(let i=0;i<8;i++){
-        const [lx,lz]=runwayPoint(airport,(i/7-.5)*(width-4),thresholdAlong);fixture(lx,y,lz);
-        lamp(greenRow,'Green threshold light',lx,y,lz,green);lamp(redRow,'Red runway end light',lx,y,lz,red);
+        const [lx,lz]=runwayPoint(airport,(i/7-.5)*(width-4),thresholdAlong),ly=runwayY(lz);fixture(lx,ly,lz);
+        lamp(greenRow,'Green threshold light',lx,ly,lz,green);lamp(redRow,'Red runway end light',lx,ly,lz,red);
       }
       ends.push({airport,threshold,thresholdAlong,end,greenRow,redRow});
       const papiAlong=thresholdAlong-end*PAPI_THRESHOLD_INSET,[,pz]=runwayPoint(airport,0,papiAlong),boxes=[];
@@ -148,14 +149,14 @@ export function createAirportLighting(scene,airports,taxiwayExclusions=[]){
       const crossingClearance=home&&!airport.airport&&end===1?24:0;
       // Read the row from outboard to inboard, with the runway-side light turning white last.
       for(let i=3;i>=0;i--){
-        const [px,boxZ]=runwayPoint(airport,-end*(width/2+16+crossingClearance+i*7),papiAlong);fixture(px,y,boxZ);
-        const light=lamp(papiLights,'PAPI approach light',px,y,boxZ,red,6);
+        const [px,boxZ]=runwayPoint(airport,-end*(width/2+16+crossingClearance+i*7),papiAlong),ly=runwayY(boxZ);fixture(px,ly,boxZ);
+        const light=lamp(papiLights,'PAPI approach light',px,ly,boxZ,red,6);
         // Keep the colored core visible over brightly lit pavement.
         light.material.map=papiTexture;
         light.material.blending=THREE.NormalBlending;
         light.visible=false;boxes.push(light);
       }
-      papis.push({airport,end,threshold,thresholdAlong,papiAlong,z:pz,y,boxes,whiteCount:0});
+      papis.push({airport,end,threshold,thresholdAlong,papiAlong,z:pz,y:runwayY(pz),boxes,whiteCount:0});
     }
     if(airport.airport)continue; // One civil beacon per airfield.
     const bx=home?-458:x+190,bz=home?CLOUDREST_FIELD_Z+50:z-15,by=elevation+(home?33.1:30.1);

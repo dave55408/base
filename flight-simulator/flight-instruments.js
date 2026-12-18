@@ -59,8 +59,8 @@ export function createFlightInstruments(canvas){
   function arc(x,y,r,start,end,color,width=8){c.beginPath();c.arc(x,y,r,(start-90)*D,(end-90)*D);c.strokeStyle=color;c.lineWidth=width;c.stroke();}
   function digital(value,x,y,unit){c.fillStyle='#070d10';c.fillRect(x-67,y-15,134,31);text(value,x,y,23);if(unit)text(unit,x,y+25,12,muted);}
   function airspeed(x,y,r,airframe){
-    const jet=airframe==='jet',dc3=airframe==='dc3',cessna=!jet&&!dc3;
-    const max=jet?800:dc3?240:160,major=jet?100:20;
+    const jet=airframe==='jet',dc3=airframe==='dc3',max8=airframe==='max8',cessna=!jet&&!dc3&&!max8;
+    const max=jet?800:max8?400:dc3?240:160,major=jet||max8?100:20;
     bezel(x,y,'AIRSPEED');const angle=v=>-140+v/max*280;
     if(cessna)for(const [color,range,radius] of [['#42b67c',AIRSPEED_MARKS.green,116],['#efc35b',AIRSPEED_MARKS.yellow,116],['#f3f2df',AIRSPEED_MARKS.white,106]])arc(x,y,radius,angle(range[0]),angle(range[1]),color,7);
     for(let v=0;v<=max;v+=major/4){const a=angle(v);radial(x,y,100,a,v%major?7:16,white,v%major?1.5:2);if(v%major===0)text(v,x+Math.sin(a*D)*78,y-Math.cos(a*D)*78,18);}

@@ -5,7 +5,7 @@ const preferenceKeys = {desktop: 'alpine-flight-graphics-resolution', mobile: 'a
 
 export function createFlightResolution(renderer, controls, compactViewport) {
   const presets = {desktop: 'high', mobile: 'low'};
-  let mobilePreview;
+  let preview;
   const viewport = () => compactViewport.matches ? 'mobile' : 'desktop';
   for (const [mode, key] of Object.entries(preferenceKeys)) {
     try {
@@ -28,12 +28,16 @@ export function createFlightResolution(renderer, controls, compactViewport) {
     presets[viewport()] = preset;
     updateSelection();
   }
-  function beginMobilePreview() { mobilePreview = presets.mobile; }
-  function finishMobilePreview(commit) {
-    if (mobilePreview === undefined) return;
-    if (!commit) presets.mobile = mobilePreview;
-    else if (presets.mobile !== mobilePreview) savePreset('mobile');
-    mobilePreview = undefined;
+  function beginPreview() {
+    const mode = viewport();
+    preview = {mode, preset: presets[mode]};
+  }
+  function finishPreview(commit) {
+    if (!preview) return;
+    const {mode, preset} = preview;
+    if (!commit) presets[mode] = preset;
+    else if (presets[mode] !== preset) savePreset(mode);
+    preview = undefined;
     updateSelection();
   }
   updateSelection();
@@ -42,7 +46,7 @@ export function createFlightResolution(renderer, controls, compactViewport) {
     button.addEventListener('click', () => {
       const mode = viewport();
       setPreset(button.dataset.resolution);
-      if (mode !== 'mobile' || mobilePreview === undefined) savePreset(mode);
+      if (preview?.mode !== mode) savePreset(mode);
     });
   }
 
@@ -155,5 +159,5 @@ export function createFlightResolution(renderer, controls, compactViewport) {
       renderer.setScissor(0, 0, width, height);
     }
   }
-  return {renderFlight, setPreset, beginMobilePreview, finishMobilePreview};
+  return {renderFlight, setPreset, beginPreview, finishPreview};
 }

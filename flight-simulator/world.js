@@ -2,6 +2,7 @@ import * as THREE from './vendor/three.module.js';
 import {FRONT_SIDE_WINDOW_PROFILE,REAR_WINDOW_PROFILE,WINDSHIELD_SILL,WINDSHIELD_COLUMNS,windshieldHeader,windshieldSillZ,windshieldSillHeight} from './rear-window-shape.js';
 import {makeJetAircraft} from './jet-aircraft.js';
 import {makeDC3Aircraft} from './dc3-aircraft.js';
+import {makeMax8Aircraft} from './max8-aircraft.js';
 import {cessnaWingGeometry,cessnaControlGeometry,horizontalTailGeometry,verticalTailGeometry,CESSNA_CONTROL_SECTION} from './rounded-wing.js';
 import {createAirportLighting,PAPI_THRESHOLD_INSET} from './airport-lighting.js';
 import {createHouseLights,isLowLightScenery} from './house-lights.js';
@@ -16,7 +17,7 @@ import {addControlSurfaceRibs,applyPaintFinish,createBareMetalFinish,createRivet
 import {addRecessedIntakes,roundCowling,SPINNER_RING_COLOR} from './nose-intakes.js';
 import {addRedCowling} from './side-stripe.js';
 import {applyReferenceProportions,bodyPoint,bodySourceYAt,bodySourceZAt,CABIN_KEEL_BREAK,CESSNA_PROPELLER_SCALE,CESSNA_PROPELLER_Z,FIN_HEIGHT_SCALE,wingPoint} from './aircraft-proportions.js';
-import {AIRPORT,SECOND_AIRPORT,AIRPORTS,LANDING_SITES,RUNWAYS,AIRPORT_APRONS,CLOUDREST_FIELD_Z,CLOUDREST_CROSS_RUNWAY,CLOUDREST_TAXIWAYS,CLOUDREST_HANGAR_02,CLOUDREST_TAXIWAY_LIGHT,FIR_HOLLOW_AVENUE,SOUTH_STRIP,SOUTH_SETTLEMENT,SOUTHDELL_HILL,GROUND_CLEARANCE,RIVER_LEVEL,RUNWAY_DECK,terrainHeight,riverX,riverWidth,withinRunway,cloudrestTaxiwayAt} from './flight.js';
+import {AIRPORT,SECOND_AIRPORT,AIRPORTS,LANDING_SITES,RUNWAYS,AIRPORT_APRONS,CLOUDREST_FIELD_Z,CLOUDREST_CROSS_RUNWAY,CLOUDREST_TAXIWAYS,CLOUDREST_HANGAR_02,CLOUDREST_TAXIWAY_LIGHT,MAX8_CLOUDREST_RUNWAY,VALLEY_WIDTH_SCALE,cloudrestRunwayRise,FIR_HOLLOW_AVENUE,SOUTH_STRIP,SOUTH_SETTLEMENT,SOUTHDELL_HILL,GROUND_CLEARANCE,RIVER_LEVEL,RUNWAY_DECK,terrainHeight,riverX,riverWidth,withinRunway,cloudrestTaxiwayAt} from './flight.js';
 import {courseHangar,obstacleGates} from './flight-challenges.js';
 import {addLakeDock} from './floatplane.js';
 import {createFloatWaterEffects} from './float-water-effects.js';
@@ -159,6 +160,7 @@ function addDirtRunwayMarkers(parent, strip, turnout) {
 export function makeAircraft({livery='classic'}={}){
   if(livery==='jet')return makeJetAircraft();
   if(livery==='dc3')return makeDC3Aircraft();
+  if(livery==='max8')return makeMax8Aircraft();
   const polished=livery==='silver-red';
   const metal=polished?createBareMetalFinish():null;
   const group=new THREE.Group(),cream=polished?standard(0xcbd0d4,metal):standard(0xf0dfb8),teal=standard(polished?0xbd1825:0x235d59,polished?{roughness:.3,metalness:.25}:{}),gold=standard(polished?0xcf1e29:0xdf8747),dark=standard(0x262b2a),glass=standard(0x123c2b,{metalness:.25,roughness:.1,envMapIntensity:.75,side:THREE.DoubleSide});
@@ -795,10 +797,11 @@ export function makeAircraft({livery='classic'}={}){
   return addCessnaLandingLights(addAircraftLights(addRudderDetails(aircraft)));
 }
 
-const terrainGrid = { x: -7000, z: -9500, width: 14000, length: 34000, cols: 112, rows: 280 };
-const southdellDetail = { left: 57, right: 94, north: 178, south: 239, factor: 4 };
+const terrainGrid = { x: -7000 * VALLEY_WIDTH_SCALE, z: -9500, width: 14000 * VALLEY_WIDTH_SCALE, length: 34000, cols: 112 * VALLEY_WIDTH_SCALE, rows: 280 };
 const terrainStepX = terrainGrid.width / terrainGrid.cols;
 const terrainStepZ = terrainGrid.length / terrainGrid.rows;
+const terrainColumn = x => (x - terrainGrid.x) / terrainStepX;
+const southdellDetail = { left: terrainColumn(125), right: terrainColumn(4750), north: 178, south: 239, factor: 4 };
 
 function gridTerrainHeight(col, row) {
   return terrainHeight(terrainGrid.x + col * terrainStepX, terrainGrid.z + row * terrainStepZ);
@@ -922,14 +925,17 @@ export function buildWorld(scene){
   geo.computeVertexNormals();
   const positions=geo.attributes.position,colors=new Float32Array(positions.count*3),color=new THREE.Color();
   const southernTerrainRandom=randomGenerator(9731);
-  const northernTerrainVertices=112*140*6;
+  const outerTerrainRandom=randomGenerator(24836);
+  const terrainColorBoundaryZ=terrainGrid.z+140*terrainStepZ;
   for(let i=0;i<positions.count;i+=3){
     const y=(positions.getY(i)+positions.getY(i+1)+positions.getY(i+2))/3,x=positions.getX(i),z=positions.getZ(i);
     if(y+Math.sin(x*.004+z*.003)*85>1580)color.set(0xe9e9db);
     else if(y>1050)color.set(0x829589).lerp(new THREE.Color(0xb9bcb1),Math.min(1,(y-1050)/500));
     else if(y>420)color.set(0x4f7964).lerp(new THREE.Color(0x798b6c),(y-420)/800);
     else color.set(0x83a66d).lerp(new THREE.Color(0xb4bd7f),Math.sin(x*.0009+z*.001)*.25+.25);
-    color.multiplyScalar(.91+(i<northernTerrainVertices?random():southernTerrainRandom())*.16);for(let j=0;j<3;j++)color.toArray(colors,(i+j)*3);
+    const rowZ=Math.min(z,positions.getZ(i+1),positions.getZ(i+2));
+    const tintRandom=x< -7000||x>=7000?outerTerrainRandom:rowZ<terrainColorBoundaryZ?random:southernTerrainRandom;
+    color.multiplyScalar(.91+tintRandom()*.16);for(let j=0;j<3;j++)color.toArray(colors,(i+j)*3);
   }
   geo.setAttribute('color',new THREE.BufferAttribute(colors,3));const terrain=mesh(scene,geo,standard(0xffffff,{vertexColors:true,flatShading:true}));terrain.receiveShadow=true;
   // A sinuous, reflective river is cut into the valley floor.
@@ -1076,7 +1082,7 @@ export function buildWorld(scene){
     return pavement;
   }
   function pavedRunway(parent,airport,x,y,z,taxiMarkings,overlap){
-    const {width,length}=airport,cross=airport===CLOUDREST_CROSS_RUNWAY,featured=airport===AIRPORT||cross;
+    const {width,length}=airport,cross=airport===CLOUDREST_CROSS_RUNWAY,featured=airport===AIRPORT||airport===MAX8_CLOUDREST_RUNWAY||cross;
     const canvas=document.createElement('canvas');
     canvas.width=featured?512:256;canvas.height=featured?8192:4096;
     const context=canvas.getContext('2d');
@@ -1166,7 +1172,14 @@ export function buildWorld(scene){
         `);
       }
     };
-    const runway=box(parent,width,RUNWAY_DECK.paved.thickness,length,[asphalt,asphalt,surface,asphalt,asphalt,asphalt],x,y,z);
+    const materials=[asphalt,asphalt,surface,asphalt,asphalt,asphalt];
+    const geometry=new THREE.BoxGeometry(width,RUNWAY_DECK.paved.thickness,length,1,1,airport===MAX8_CLOUDREST_RUNWAY?2:1);
+    if(airport===MAX8_CLOUDREST_RUNWAY){
+      const positions=geometry.attributes.position;
+      for(let i=0;i<positions.count;i++)positions.setY(i,positions.getY(i)+cloudrestRunwayRise(z+positions.getZ(i)));
+      geometry.computeVertexNormals();
+    }
+    const runway=mesh(parent,geometry,materials,x,y,z);
     runway.rotation.y=-(airport.heading??0);
     runway.name=airport.name+' paved runway';runway.receiveShadow=true;
     return runway;
@@ -1757,7 +1770,7 @@ export function buildWorld(scene){
   function plantTrees(target,minZ,maxZ,nextRandom,clustered=false){
     let attempts=0;
     while(count<target&&attempts++<30000){
-      const x=(nextRandom()-.5)*10500,z=minZ+nextRandom()*(maxZ-minZ),y=terrainHeight(x,z),riverDistance=Math.abs(x-riverX(z));
+      const x=(nextRandom()-.5)*10500*VALLEY_WIDTH_SCALE,z=minZ+nextRandom()*(maxZ-minZ),y=terrainHeight(x,z),riverDistance=Math.abs(x-riverX(z));
       if(RUNWAYS.some(a=>withinRunway(a,x,z,-140))||cloudrestTaxiwayAt(x,z,20)||y>1450||riverDistance<riverWidth(z)+45||x> -1160&&x< -210&&z>cloudrestZ-580&&z<cloudrestZ+770)continue;
       if(Math.abs(x-village.x)<225&&Math.abs(z-village.z)<265)continue;
       if(nearBridgeRoad(x,z)||nearSouthdellWaterBank(x,z)||Math.hypot(x-lakeDock.cabinX,z-lakeDock.cabinZ)<40)continue;
@@ -1788,11 +1801,35 @@ export function buildWorld(scene){
   }
   const originalTrunk=trunks.geometry, originalCrown=pines.geometry;
   let originalForest, valleyGroves, valleyTrunk, valleyCrown, grovesActive=false;
+  let max8RunwayActive=false,runwayTrees=[];
+  const inNorthRunwayClearance=(x,z)=>z<AIRPORT.z-AIRPORT.length/2&&withinRunway(MAX8_CLOUDREST_RUNWAY,x,z,-12);
+  function restoreRunwayTrees(){
+    for(const {mesh,offset,matrix} of runwayTrees){
+      mesh.instanceMatrix.array.set(matrix,offset);
+      mesh.instanceMatrix.needsUpdate=true;
+    }
+    runwayTrees=[];
+  }
+  function clearRunwayTrees(){
+    if(!max8RunwayActive)return;
+    const coordinates=trunks.instanceMatrix.array;
+    for(let i=0;i<count;i++){
+      const offset=i*16;
+      if(!inNorthRunwayClearance(coordinates[offset+12],coordinates[offset+14]))continue;
+      for(const mesh of forestMeshes){
+        const transforms=mesh.instanceMatrix.array;
+        runwayTrees.push({mesh,offset,matrix:transforms.slice(offset,offset+16)});
+        transforms[offset+13]=-1000;
+        mesh.instanceMatrix.needsUpdate=true;
+      }
+    }
+  }
   const closeTreeCapacity=48;
   const closeTreeTransform=new THREE.Matrix4(), closeTreeColor=new THREE.Color();
   let closeCanopies,detailPosition,detailIndices=[];
   function setValleyGroves(enabled){
     if(enabled===grovesActive)return;
+    restoreRunwayTrees();
     if(enabled&&!valleyGroves){
       originalForest=snapshotForest();
       count=0;
@@ -1833,6 +1870,7 @@ export function buildWorld(scene){
     detailPosition=null;
     detailIndices=[];
     grovesActive=enabled;
+    clearRunwayTrees();
   }
   function updateValleyConifers({x,y,z}){
     if(!grovesActive)return;
@@ -1843,14 +1881,16 @@ export function buildWorld(scene){
     const candidates=[];
     for(let index=0;index<valleyGroves.count;index++){
       const offset=index*16;
+      if(max8RunwayActive&&inNorthRunwayClearance(crownMatrices[offset+12],crownMatrices[offset+14]))continue;
       const dx=crownMatrices[offset+12]-x,dy=crownMatrices[offset+13]-y,dz=crownMatrices[offset+14]-z;
       const distance=dx*dx+dy*dy+dz*dz;
       if(Math.abs(dy)<195&&distance<420**2)candidates.push({index,distance});
     }
     const next=candidates.sort((a,b)=>a.distance-b.distance).slice(0,closeTreeCapacity).map(tree=>tree.index);
-    if(next.length===detailIndices.length&&next.every((index,i)=>index===detailIndices[i]))return;
+    if(next.length===closeCanopies.count&&next.length===detailIndices.length&&next.every((index,i)=>index===detailIndices[i]))return;
     for(const index of detailIndices){
       const offset=index*16;
+      if(max8RunwayActive&&inNorthRunwayClearance(crownMatrices[offset+12],crownMatrices[offset+14]))continue;
       pines.instanceMatrix.array.set(crownMatrices.subarray(offset,offset+16),offset);
     }
     for(const [slot,index] of next.entries()){
@@ -1936,9 +1976,51 @@ export function buildWorld(scene){
   homePickup.add(pickupFill);
   homePickup.visible=false;
   hangars[1].add(homePickup);
-  const homeMarker=airportMarkers[0],airportLighting=createAirportLighting(scene,[...AIRPORTS,cross],hangarFootprints),hangarLighting=createHangarLighting(scene,hangars);
+  const homeMarker=airportMarkers[0],standardLighting=createAirportLighting(scene,[...AIRPORTS,cross],hangarFootprints),hangarLighting=createHangarLighting(scene,hangars);
+  let extendedRunway,extendedLighting,airportLightMode='original';
+  const activeAirportLighting=()=>extendedRunway?.visible?extendedLighting:standardLighting;
+  const airportLighting={
+    get root(){return activeAirportLighting().root;},
+    get active(){return activeAirportLighting().active;},
+    get ends(){return activeAirportLighting().ends;},
+    get papis(){return activeAirportLighting().papis;},
+    get beacons(){return activeAirportLighting().beacons;},
+    get batches(){return activeAirportLighting().batches;},
+    get enabled(){return activeAirportLighting().enabled;},
+    setMode(mode){airportLightMode=mode;standardLighting.setMode(mode);extendedLighting?.setMode(mode);},
+    update(...args){activeAirportLighting().update(...args);}
+  };
+  function setMax8Runway(enabled){
+    if(enabled!==max8RunwayActive){
+      max8RunwayActive=enabled;
+      if(enabled)clearRunwayTrees();
+      else restoreRunwayTrees();
+      detailPosition=null;
+      if(closeCanopies)closeCanopies.count=0;
+    }
+    if(enabled&&!extendedRunway){
+      const airport=MAX8_CLOUDREST_RUNWAY;
+      extendedRunway=new THREE.Group();extendedRunway.name='Cloudrest MAX 8 runway layout';scene.add(extendedRunway);
+      const pavement=pavedRunway(extendedRunway,airport,airport.x,runwayY,airport.z,[]);
+      pavement.name='Cloudrest MAX 8 2200 m paved runway';
+      const {width,length}=airport,north=airport.z-length/2;
+      const foundation=new THREE.BoxGeometry(width+.20,2.2,length/2,1,1,2);
+      const positions=foundation.attributes.position,center=north+length/4;
+      for(let i=0;i<positions.count;i++)positions.setY(i,positions.getY(i)+cloudrestRunwayRise(center+positions.getZ(i)));
+      foundation.computeVertexNormals();
+      mesh(extendedRunway,foundation,asphalt,airport.x,AIRPORT.elevation-1.05,center).receiveShadow=true;
+      extendedLighting=createAirportLighting(scene,[airport,SECOND_AIRPORT,cross],hangarFootprints);
+      extendedLighting.setMode(airportLightMode);
+    }
+    if(extendedRunway){
+      extendedRunway.visible=enabled;
+      extendedLighting.root.visible=enabled;
+    }
+    cloudrestRunway.visible=!enabled;
+    standardLighting.root.visible=!enabled;
+  }
   obstacles.push({...CLOUDREST_TAXIWAY_LIGHT,w:.5,d:.5,top:45.5},{x:SECOND_AIRPORT.x+148,z:SECOND_AIRPORT.z+60,w:.5,d:.5,top:SECOND_AIRPORT.elevation+25.5});
-  return {sky,sun,water,lakeSurface,setValleyPlusRiverRipples,setValleyGroves,updateValleyConifers,setCloudrestValleyPlus,updateCloudrestPickup,bridge,southBridge,waterLanding,floatWaterEffects:createFloatWaterEffects(scene,water,lakeSurface.time),deliveryParking:addDeliveryParking(scene),homePickup,updateRunwayFocus,setRunwayDarkening,airportLighting,houseLights,hangarLighting,hangars,parkedAircraft,setParkedLivery,remoteAirport:remote,southSettlement:south,dirtRunway,airportMarkers,gates,courseHoops,setObstacleCourse,homeMarker,obstacles,terrain,trees:count};
+  return {sky,sun,water,lakeSurface,setValleyPlusRiverRipples,setValleyGroves,updateValleyConifers,setCloudrestValleyPlus,updateCloudrestPickup,bridge,southBridge,waterLanding,floatWaterEffects:createFloatWaterEffects(scene,water,lakeSurface.time),deliveryParking:addDeliveryParking(scene),homePickup,updateRunwayFocus,setRunwayDarkening,setMax8Runway,airportLighting,houseLights,hangarLighting,hangars,parkedAircraft,setParkedLivery,remoteAirport:remote,southSettlement:south,dirtRunway,airportMarkers,gates,courseHoops,setObstacleCourse,homeMarker,obstacles,terrain,trees:count};
 }
 
 

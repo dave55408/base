@@ -2,7 +2,7 @@ import * as THREE from './vendor/three.module.js';
 import {SCENERY_THUMBNAILS} from './scenery-thumbnails.js';
 import {createAlpineFlowers} from './alpine-flowers.js';
 import {addCessnaSceneryLighting} from './paint-finish.js';
-import {AIRPORT} from './flight.js';
+import {AIRPORT,VALLEY_WIDTH_SCALE} from './flight.js';
 import {createValleyHorizonTerrain} from './valley-horizon-terrain.js';
 import {addValleyGrassDetail,bakeValleyPlusTerrain,makeValleyGrassTexture} from './valley-plus.js';
 
@@ -88,7 +88,7 @@ function distantPeaks(){
     const ridgeOffset=300*Math.sin(a*7+1.4)+130*Math.sin(a*17);
     for(let ring=0;ring<radii.length;ring++){
       const radius=radii[ring]+(ring===1||ring===2?ridgeOffset:0);
-      positions.push(east*radius,heights[ring],south*radius+Math.max(0,south)*17000-1000);
+      positions.push(east*radius*VALLEY_WIDTH_SCALE,heights[ring],south*radius+Math.max(0,south)*17000-1000);
       colors.push(1,1,1);
       if(ring<radii.length-1){
         const j=i*radii.length+ring,k=((i+1)%segments)*radii.length+ring;
@@ -216,6 +216,7 @@ export function createSceneryController(scene,world,renderer,onChange=()=>{},ini
   const reflectionTint={horizon:new THREE.Color(),
     zenith:new THREE.Color(),sunGlow:new THREE.Color(),sunDirection:new THREE.Vector3(),
     atmosphere:{value:0},contrast:{value:0},reflectionGain:{value:1},controlReflectionNeutrality:{value:0}};
+  const silverRedTint={...reflectionTint,reflectionGain:{value:1}};
   const getSceneryEnvironment=createSceneryEnvironment(renderer,scene,world,hemi,peaks);
   function refreshMaterials(){
     const twilight=['rose-dawn','sunrise','sunset'].includes(current.id);
@@ -223,6 +224,8 @@ export function createSceneryController(scene,world,renderer,onChange=()=>{},ini
     reflectionTint.atmosphere.value=twilight?1:0;
     reflectionTint.contrast.value=AIRFRAME_DAYLIGHT_CONTRAST.get(current.id)??0;
     reflectionTint.reflectionGain.value=AIRFRAME_DAYLIGHT_CONTRAST.has(current.id) ? .74 : 1;
+    // Let the polished Cessna pick up more of the broad cloud reflections in Overcast.
+    silverRedTint.reflectionGain.value=current.id==='original'?1.18:reflectionTint.reflectionGain.value;
     reflectionTint.controlReflectionNeutrality.value=twilight||night?.85:0;
     if(twilight){
       reflectionTint.horizon.copy(uniforms.skyHorizon.value).convertSRGBToLinear();
@@ -243,7 +246,9 @@ export function createSceneryController(scene,world,renderer,onChange=()=>{},ini
         material.envMapIntensity=environmentIntensities.get(material)*(night?.14:1);
       }
       if(material.userData.cessnaCoat&&!tintedCessnaMaterials.has(material)){
-        addCessnaSceneryLighting(material,reflectionTint);
+        let airframe=part;
+        while(airframe&&!airframe.userData.livery)airframe=airframe.parent;
+        addCessnaSceneryLighting(material,airframe?.userData.livery==='silver-red'?silverRedTint:reflectionTint);
         tintedCessnaMaterials.add(material);
       }
     }});
