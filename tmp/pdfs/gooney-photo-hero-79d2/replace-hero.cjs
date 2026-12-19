@@ -1,0 +1,27 @@
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+
+const original = fs.readFileSync('../../../output/pdf/Gooney Bird Aircraft Fact Sheet.pdf');
+const expectedHash = fs.readFileSync('prior-pdf.hash', 'utf8').trim().toLowerCase();
+assert.equal(crypto.createHash('sha256').update(original).digest('hex'), expectedHash);
+const originalText = original.toString('latin1');
+const trailer = originalText.match(/trailer\s*<<\/Size (\d+)\s*\/Root (\d+ 0 R)\s*\/Info (\d+ 0 R)>>\s*startxref\s*(\d+)\s*%%EOF\s*$/);
+assert.ok(trailer);
+const [, size, root, info, previousXref] = trailer;
+assert.equal(originalText.slice(Number(previousXref), Number(previousXref) + 4), 'xref');
+const hero = [...originalText.matchAll(/(\d+) 0 obj\s*<<\/Type \/XObject\s*\/Subtype \/Image\s*\/Width 1200\s*\/Height 666\s*\/ColorSpace (\[\/ICCBased \d+ 0 R\])/g)];
+assert.equal(hero.length, 1);
+const [, imageObject, colorSpace] = hero[0];
+const jpeg = fs.readFileSync('hero-photo.jpg');
+assert.equal(jpeg.readUInt16BE(0), 0xffd8);
+assert.equal(jpeg.readUInt16BE(jpeg.length - 2), 0xffd9);
+const imageHeader = Buffer.from(`\n${imageObject} 0 obj\n<</Type /XObject\n/Subtype /Image\n/Width 1800\n/Height 999\n/ColorSpace ${colorSpace}\n/BitsPerComponent 8\n/Filter /DCTDecode\n/Length ${jpeg.length}>>\nstream\n`);
+const imageFooter = Buffer.from('\nendstream\nendobj\n');
+const xrefOffset = original.length + imageHeader.length + jpeg.length + imageFooter.length;
+const objectOffset = String(original.length + 1).padStart(10, '0');
+const xref = Buffer.from(`xref\n${imageObject} 1\n${objectOffset} 00000 n \ntrailer\n<</Size ${size} /Root ${root} /Info ${info} /Prev ${previousXref}>>\nstartxref\n${xrefOffset}\n%%EOF\n`);
+const revised = Buffer.concat([original, imageHeader, jpeg, imageFooter, xref]);
+assert.equal(revised.indexOf(xref, xrefOffset), xrefOffset);
+assert.equal(revised.indexOf(imageHeader, original.length), original.length);
+fs.writeFileSync('revised-fact-sheet.pdf', revised);
