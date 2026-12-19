@@ -379,6 +379,33 @@ function panelMaterial(base,paths,{origin=[0,0],topOnly=false,vertical=false}={}
   return material;
 }
 
+export function addDC3Propeller(parent,name,position,finishes){
+  const {bright,dark,yellow}=finishes??{
+    bright:new THREE.MeshStandardMaterial({color:0xe6e8e7,metalness:.65,roughness:.27}),
+    dark:new THREE.MeshStandardMaterial({color:0x252c33,metalness:.20,roughness:.65}),
+    yellow:new THREE.MeshStandardMaterial({color:0xe2b632,metalness:.10,roughness:.38}),
+  };
+  const propeller=new THREE.Group();
+  propeller.name=name;
+  propeller.position.fromArray(position);
+  parent.add(propeller);
+  mesh(propeller,'Propeller hub',new THREE.SphereGeometry(.163,24,16),bright).scale.z=1.48;
+  const bladeShape=new THREE.Shape();
+  bladeShape.moveTo(-.07,.11);
+  bladeShape.bezierCurveTo(-.065,.60,-.185,1.31,-.085,1.71);
+  bladeShape.quadraticCurveTo(0,1.82,.095,1.67);
+  bladeShape.bezierCurveTo(.18,1.28,.11,.54,.065,.11);
+  bladeShape.closePath();
+  for(let i=0;i<3;i++){
+    const blade=new THREE.Group();
+    blade.rotation.z=i*tau/3;
+    propeller.add(blade);
+    mesh(blade,'Propeller blade',new THREE.ExtrudeGeometry(bladeShape,{depth:.025,bevelEnabled:false,curveSegments:10}),dark);
+    mesh(blade,'Yellow propeller tip',new THREE.SphereGeometry(1,16,10),yellow,[.003,1.682,.014]).scale.set(.085,.076,.025);
+  }
+  return propeller;
+}
+
 export function makeDC3Aircraft(){
   const group=new THREE.Group();
   group.name='Douglas DC-3';
@@ -622,25 +649,8 @@ export function makeDC3Aircraft(){
       const angle=i/14*tau,x=Math.cos(angle),y=Math.sin(angle);
       rod(engine,'Radial cylinder fins',steel,[x*.22,y*.22,-6.49],[x*.46,y*.46,-6.49],.050);
     }
-    const propeller=new THREE.Group();
-    propeller.name=sideName+' three-blade propeller';
-    propeller.position.z=-6.67;
-    engine.add(propeller);
-    propellers.push(propeller);
-    mesh(propeller,'Propeller hub',new THREE.SphereGeometry(.163,24,16),bright).scale.z=1.48;
-    const bladeShape=new THREE.Shape();
-    bladeShape.moveTo(-.07,.11);
-    bladeShape.bezierCurveTo(-.065,.60,-.185,1.31,-.085,1.71);
-    bladeShape.quadraticCurveTo(0,1.82,.095,1.67);
-    bladeShape.bezierCurveTo(.18,1.28,.11,.54,.065,.11);
-    bladeShape.closePath();
-    for(let i=0;i<3;i++){
-      const blade=new THREE.Group();
-      blade.rotation.z=i*tau/3;
-      propeller.add(blade);
-      mesh(blade,'Propeller blade',new THREE.ExtrudeGeometry(bladeShape,{depth:.025,bevelEnabled:false,curveSegments:10}),dark);
-      mesh(blade,'Yellow propeller tip',new THREE.SphereGeometry(1,16,10),yellow,[.003,1.682,.014]).scale.set(.085,.076,.025);
-    }
+    propellers.push(addDC3Propeller(engine,sideName+' three-blade propeller',[0,0,-6.67],{bright,dark,yellow}));
+
     const gear=new THREE.Group();
     gear.name=sideName+' retractable main gear';
     gear.position.set(Math.abs(engineX),gearHingeY,-3.94);
@@ -757,7 +767,7 @@ export function makeDC3Aircraft(){
     floatFinish:{skin:paint(0x929292,.36,.54),hardware:paint(0x808080,.32,.54)},
     pilotEye:[-.35,.95,-8.77],cockpitEye:[-.34,.865,-7.28],cockpitPitch:.075,cockpitFov:74,
     dashboardPose:{position:[0,-.32,-7.44],scale:[1.37,1.14,.77]},
-    cameraSpan:DC3.span,chaseTargetHeight:-.85,chaseTargetZ:.75,
+    cameraSpan:DC3.span,chaseTargetHeight:-.85,chaseTargetZ:.75,chaseFrameRadius:14,
   };
   addAircraftLights(aircraft,{tailLights:false,rearStrobeZ:9.24,
     wingStrobeMounts:[[-14.54,1.02,-.15],[14.54,1.02,-.15]]});

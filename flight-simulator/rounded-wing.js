@@ -34,7 +34,7 @@ const traceTangents=cessnaTrace.map(([t,...heights],i)=>{
   });
 });
 
-function cessnaSection(depth,chord){
+export function cessnaSection(depth,chord){
   const t=THREE.MathUtils.clamp(depth/chord,0,1);
   const next=cessnaTrace.findIndex(([position])=>position>=t&&position>0);
   const a=cessnaTrace[next-1],b=cessnaTrace[next],width=b[0]-a[0],u=(t-a[0])/width;

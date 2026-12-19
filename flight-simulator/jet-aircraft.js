@@ -38,6 +38,48 @@ function drawTailText(context,text,center,baseline,height){
   context.restore();
 }
 
+export const JET_NOZZLE_RADIUS=.56,JET_NOZZLE_HALF_LENGTH=.24;
+
+export function createJetNozzleGeometry(){
+  const r=JET_NOZZLE_RADIUS,z=JET_NOZZLE_HALF_LENGTH;
+  const profile=[[r,-z],[.54,z],[.40,z],[.42,-z],[r,-z]].map(point=>new THREE.Vector2(...point));
+  return new THREE.LatheGeometry(profile,64).rotateX(Math.PI/2);
+}
+
+export function createJetCoreMaterial(){
+  const coreMaterial=new THREE.MeshStandardMaterial({color:0x220936,emissive:0x8018ff,emissiveIntensity:1.4,side:THREE.DoubleSide});
+  coreMaterial.onBeforeCompile=shader=>{
+    shader.vertexShader='varying vec2 engineFacePoint;\n'+shader.vertexShader;
+    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nengineFacePoint=uv*2.-1.;');
+    shader.fragmentShader='varying vec2 engineFacePoint;\n'+shader.fragmentShader;
+    shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+      float radius=length(engineFacePoint);
+      totalEmissiveRadiance*=mix(1.15,.30,smoothstep(0.,1.,radius));
+    `);
+  };
+  return coreMaterial;
+}
+
+export function createJetCoreGlow(){
+  const coreGlowGeometry=new THREE.RingGeometry(.19,.40,64,12);
+  const glowPositions=coreGlowGeometry.attributes.position;
+  const glowColors=new Float32Array(glowPositions.count*4);
+  for(let i=0;i<glowPositions.count;i++){
+    const radius=Math.hypot(glowPositions.getX(i),glowPositions.getY(i));
+    const inner=THREE.MathUtils.smoothstep(radius,.19,.27);
+    const outer=1-THREE.MathUtils.smoothstep(radius,.27,.40);
+    glowColors.set([1,1,1,inner*outer],i*4);
+  }
+  coreGlowGeometry.setAttribute('color',new THREE.BufferAttribute(glowColors,4));
+  const coreGlow=new THREE.Mesh(coreGlowGeometry,new THREE.MeshBasicMaterial({
+    color:0xa764ff,vertexColors:true,transparent:true,opacity:.36,
+    blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false
+  }));
+  coreGlow.name='Purple jet engine ring glow';
+  return coreGlow;
+}
+
 export function makeJetAircraft(){
   const group=new THREE.Group();group.name='Swept-wing jet';group.userData.livery='jet';group.rotation.order='YXZ';
   const paint=new THREE.MeshStandardMaterial({color:0x929fa8,roughness:.48,metalness:.55});
@@ -210,39 +252,13 @@ export function makeJetAircraft(){
     add(group,housing,housingPaint,(side<0?'Left':'Right')+' side intake housing');
   }
   const engineCenterY=-.09;
-  const rimProfile=[[.56,-.24],[.54,.24],[.40,.24],[.42,-.24],[.56,-.24]].map(p=>new THREE.Vector2(...p));
-  const nozzleGeometry=new THREE.LatheGeometry(rimProfile,64);nozzleGeometry.rotateX(Math.PI/2);
-  add(group,nozzleGeometry,steel,'Jet exhaust nozzle',[0,engineCenterY,5.34]);
+  add(group,createJetNozzleGeometry(),steel,'Jet exhaust nozzle',[0,engineCenterY,5.34]);
   add(group,new THREE.CircleGeometry(.425,40),new THREE.MeshBasicMaterial({color:0x080c14,side:THREE.DoubleSide}),'Jet exhaust interior',[0,engineCenterY,5.315]);
-  const coreMaterial=new THREE.MeshStandardMaterial({color:0x220936,emissive:0x8018ff,emissiveIntensity:1.4,side:THREE.DoubleSide});
-  coreMaterial.onBeforeCompile=shader=>{
-    shader.vertexShader='varying vec2 engineFacePoint;\n'+shader.vertexShader;
-    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\nengineFacePoint=uv*2.-1.;');
-    shader.fragmentShader='varying vec2 engineFacePoint;\n'+shader.fragmentShader;
-    shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
-      float radius=length(engineFacePoint);
-      totalEmissiveRadiance*=mix(1.15,.30,smoothstep(0.,1.,radius));
-    `);
-  };
+  const coreMaterial=createJetCoreMaterial();
   const ripplePhase={value:0},rippleStrength={value:.10};
   const ringProgress={value:.5},ringSpacing={value:.08};
   add(group,new THREE.CircleGeometry(.27,40),coreMaterial,'Jet engine core',[0,engineCenterY,5.36]);
-  const coreGlowGeometry=new THREE.RingGeometry(.19,.40,64,12);
-  const glowPositions=coreGlowGeometry.attributes.position;
-  const glowColors=new Float32Array(glowPositions.count*4);
-  for(let i=0;i<glowPositions.count;i++){
-    const radius=Math.hypot(glowPositions.getX(i),glowPositions.getY(i));
-    const inner=THREE.MathUtils.smoothstep(radius,.19,.27);
-    const outer=1-THREE.MathUtils.smoothstep(radius,.27,.40);
-    glowColors.set([1,1,1,inner*outer],i*4);
-  }
-  coreGlowGeometry.setAttribute('color',new THREE.BufferAttribute(glowColors,4));
-  const coreGlow=new THREE.Mesh(coreGlowGeometry,new THREE.MeshBasicMaterial({
-    color:0xa764ff,vertexColors:true,transparent:true,opacity:.36,
-    blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false
-  }));
-  coreGlow.name='Purple jet engine ring glow';
+  const coreGlow=createJetCoreGlow();
   coreGlow.position.set(0,engineCenterY,5.37);
   group.add(coreGlow);
   const centerbodyProfile=[[.145,0],[.141,.012],[.014,.202],[.008,.209],[0,.211]];

@@ -157,7 +157,7 @@ body.night-ui button{background:#111923e8;border-color:#6b543d85;color:#c4a17a;b
 body.night-ui button:hover{background:#232932;border-color:#ac8054}
 body.night-ui button:focus-visible,body.night-ui input:focus-visible{outline-color:#c18a53}
 body.night-ui button[aria-pressed="true"]{background:#30271f;border-color:#ae7846;color:#dfad73}
-body.night-ui .scenery-picker img,body.night-ui .aircraft-picker svg{filter:brightness(.65) saturate(.65)}
+body.night-ui .scenery-picker img,body.night-ui .aircraft-picker :is(svg,img){filter:brightness(.65) saturate(.65)}
 body.night-ui .scenery-picker button[aria-pressed="true"] img{filter:brightness(.85) saturate(.7)}
 body.night-ui .primary{background:#483321;color:#e2b684;border-color:#9e7048}
 body.night-ui .primary:hover{background:#60432b}
@@ -231,6 +231,34 @@ body.clean-view > :is(header,.vignette,.flight-reticle,.welcome,.map-panel,.bott
 }
 
 body.clean-view > .flight-controls{visibility:hidden}
+
+#valley-wrap-transition{
+  position:fixed;
+  inset:-28% -15%;
+  background:
+    radial-gradient(ellipse at 25% 46%,#edf3f4 0%,#e5eef1b8 26%,transparent 57%),
+    radial-gradient(ellipse at 72% 62%,#dce9ede8 0%,#e9f0f3b8 23%,transparent 59%),
+    linear-gradient(168deg,transparent 17%,#dbe7ebd9 46%,#d1e0e6bf 57%,transparent 78%);
+  opacity:0;
+  pointer-events:none;
+}
+
+#valley-boundary-message{
+  position:fixed;
+  top:22%;
+  left:50%;
+  transform:translateX(-50%);
+  z-index:3;
+  padding:8px 14px;
+  border:1px solid #ffe8bb66;
+  border-radius:8px;
+  background:#123331f5;
+  color:#fff1d8;
+  font-size:clamp(12px,2vw,16px);
+  white-space:nowrap;
+  pointer-events:none;
+}
+#valley-boundary-message:empty{padding:0;border:0}
 
 header{z-index:1}
 .top-buttons #pause{display:inline-flex;align-items:center;justify-content:center;line-height:1.1}
@@ -318,10 +346,11 @@ body.night-ui :is(.flight-help-dialog,.mobile-settings-dialog){background:#101a2
 }
 :is(.scenery-picker,.aircraft-picker) button[aria-pressed="true"]{border-color:#ffe0a6;background:#596a58}
 :is(.scenery-picker,.aircraft-picker) button:hover{border-color:#fff0d0;background:#456267}
-.scenery-picker img,.aircraft-picker svg{display:block;width:100%;height:100%;pointer-events:none}
+.scenery-picker img,.aircraft-picker :is(svg,img){display:block;width:100%;height:100%;pointer-events:none}
 .scenery-picker img{object-fit:cover;border-radius:3px}
 .scenery-picker small{font:inherit}
-.aircraft-picker svg{max-width:72px}
+.aircraft-picker :is(svg,img){max-width:72px}
+.aircraft-picker img{object-fit:contain}
 .aircraft-options h4{grid-column:1 / -1;margin:0;font-size:11px}
 .mobile-settings-dialog .handling-controls{margin:10px 0 0;padding:10px 0 0;border:0;border-top:1px solid #d6e4dc33;text-align:left;font-size:12px;font-weight:700}
 .mobile-settings-dialog #jet-handling{height:34px}

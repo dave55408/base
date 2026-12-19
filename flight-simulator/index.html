@@ -3,9 +3,10 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Alpine Flight · Cloudrest Valley</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="delivery.css"></head>
 <body class="ready">
   <div id="world" tabindex="-1" aria-label="3D flight simulator"></div>
+  <div id="valley-wrap-transition" aria-hidden="true"></div>
   <div class="vignette" aria-hidden="true"></div>
   <header><div class="flight-heading"><div class="brand"><span class="brand-icon" aria-hidden="true">&#10022;</span><div class="flight-brand-text">ALPINE <b>FLIGHT</b><small id="flight-mode">CLOUDREST VALLEY · FREE FLIGHT</small><div class="navigation"><span class="nav-dot"></span><span id="phase">CLEAR FOR TAKEOFF</span><span class="nav-separator">/</span><span id="home-distance">CLOUDREST AIRFIELD</span></div></div>
-      </div><div class="flight-tip-group"><span id="flight-tip" role="status"><span id="flight-tip-text">A little power. A little courage. A whole valley to </span><span class="flight-tip-ending"><span id="flight-tip-ending">discover.</span> <button id="flight-help-link" type="button" aria-haspopup="dialog" aria-controls="flight-help">More Help</button></span></span></div></div><div class="header-controls"><div class="top-buttons"><div class="sound-control"><button id="sound" aria-pressed="false">SOUND OFF</button><label class="volume-control" title="Sound volume"><input id="sound-volume" type="range" min="0" max="100" value="15" aria-label="Sound volume"><output id="sound-volume-value" for="sound-volume">15%</output></label></div><button id="flaps" title="T: flaps up / G: flaps down" disabled>FLAPS 0°</button><button id="float-wheels" type="button" aria-keyshortcuts="L" title="L: toggle float wheels" hidden>WHEELS UP</button><button id="mobile-settings-button" type="button" aria-label="Settings" aria-haspopup="dialog" aria-controls="mobile-settings"><span class="settings-glyph" aria-hidden="true">&#9881;</span><span class="settings-label" aria-hidden="true">SETTINGS</span></button><button id="pause" aria-keyshortcuts="Escape"><span>PAUSE /<br>MENU</span><kbd>Esc</kbd></button></div>
+      </div><div class="flight-tip-group"><span id="flight-tip" role="status"><span id="flight-tip-text">A little power. A little courage. A whole valley to </span><span class="flight-tip-ending"><span id="flight-tip-ending">discover.</span> <button id="flight-help-link" type="button" aria-haspopup="dialog" aria-controls="flight-help">More Help</button></span></span></div></div><div class="header-controls"><div class="top-buttons"><div class="sound-control"><button id="sound" aria-pressed="false">SOUND OFF</button><label class="volume-control" title="Sound volume"><input id="sound-volume" type="range" min="0" max="100" value="15" aria-label="Sound volume"><output id="sound-volume-value" for="sound-volume">15%</output></label></div><button id="flaps" title="T: flaps up / G: flaps down" disabled>FLAPS 0°</button><button id="float-wheels" type="button" aria-keyshortcuts="L" title="L: toggle float wheels" hidden>WHEELS UP</button><button id="mobile-settings-button" type="button" aria-label="Options &amp; Settings." title="Options &amp; Settings." aria-haspopup="dialog" aria-controls="mobile-settings"><span class="settings-glyph" aria-hidden="true">&#9881;</span><span class="settings-label" aria-hidden="true">SETTINGS</span></button><button id="pause" aria-keyshortcuts="Escape"><span>PAUSE /<br>MENU</span><kbd>Esc</kbd></button></div>
   </div></header>
   <div class="flight-reticle" aria-hidden="true"><i></i><span>⌄</span><i></i></div>
   <section id="welcome" class="welcome">
@@ -129,8 +130,9 @@
       <li><span><kbd data-flight-key="t">T</kbd><kbd data-flight-key="g">G</kbd></span>Flaps up / down</li>
       <li><span><kbd data-flight-key="b">B</kbd><kbd data-flight-key=" ">Space</kbd></span>Wheel brakes</li>
       <li><span><kbd data-flight-key="j">J</kbd></span>Speedbrake (737 MAX 8)</li>
-      <li><span><kbd data-flight-key="l">L</kbd></span>Landing gear (select models)</li>
+      <li><span><kbd data-flight-key="l">L</kbd></span>Landing gear</li>
       <li><span><kbd data-flight-key="x">X</kbd></span>Center controls</li>
+      <li><span><kbd>1&ndash;7</kbd></span>Select aircraft and start Free Flight (top row)</li>
     </ul>
   </aside>
   <div class="bottom-hint"><span>H GUIDE</span><span>C / MOUSE CAMERA</span><span>&#92; FULLSCREEN</span><span>N DESTINATION</span><span>SHIFT+R RESTART</span><span id="distance-flown">0.0 KM FLOWN</span></div>
@@ -230,6 +232,7 @@
       <button type="submit" value="done">Done</button>
     </form>
   </dialog>
+  <div id="valley-boundary-message" role="status"></div>
   <div class="delivery-success" role="status"><span id="delivery-success"></span></div>
   <dialog id="delivery-dialog" class="delivery-dialog" aria-labelledby="delivery-title">
     <h2 id="delivery-title" tabindex="-1">Challenges</h2>

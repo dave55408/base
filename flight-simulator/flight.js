@@ -2,8 +2,10 @@ import {C150,evaluateAerodynamics,engineRPMTarget} from './aerodynamics.js';
 import {JET,JET_CESSNA_SPEED_FACTOR,KNOTS,evaluateJet} from './jet-flight.js';
 import {DC3,DC3_MAIN_WHEELS,DC3_TAIL_WHEEL,DC3_MAIN_TIRE_RADIUS,DC3_TAIL_TIRE_RADIUS,DC3_MAIN_TIRE_WIDTH,DC3_TAIL_TIRE_WIDTH,dc3EngineRPM,evaluateDC3} from './dc3-flight.js';
 import {MAX8,MAX8_GEAR,max8EngineRPM,evaluateMax8,FlapSystem} from './max8-flight.js';
+import {C130,C130_GEAR,c130EngineRPM,c130ReverseForce,evaluateC130} from './c130-flight.js';
+import {GOONEY,GOONEY_GEAR,gooneyEngineRPM,evaluateGooney} from './gooney-flight.js';
 import {shapeSouthdellWaterTerrain,southdellLakeLevel} from './southdell-water.js';
-import {FLOAT_HALF_SPAN,FLOAT_KEEL_DEPTH,FLOAT_WHEEL_EXTENSION,FLOAT_WHEELS,FLOAT_PROFILES,FLOAT_TAXI_SPEED,cessnaWaterTakeoff,dc3WaterTakeoff,floatRestBlend,floatWaterAt,lakeObstructionAt} from './water-landing.js';
+import {FLOAT_HALF_SPAN,FLOAT_KEEL_DEPTH,FLOAT_WHEEL_EXTENSION,FLOAT_WHEELS,FLOAT_PROFILES,FLOAT_TAXI_SPEED,cessnaWaterTakeoff,dc3WaterTakeoff,gooneyWaterTakeoff,floatRestBlend,floatWaterAt,lakeObstructionAt} from './water-landing.js';
 const metersPerFoot=.3048;
 export const CLOUDREST_FIELD_Z=950;
 export const AIRPORT={x:-224,z:1110,elevation:20,length:1100,width:150*metersPerFoot,name:'Cloudrest Airfield',id:'cloudrest'};
@@ -44,6 +46,8 @@ export function withinRunway(runway,x,z,margin=0){
 }
 export const VALLEY_WIDTH_SCALE=2;
 export const VALLEY_BOUNDS={minX:-6500*VALLEY_WIDTH_SCALE,maxX:6500*VALLEY_WIDTH_SCALE,minZ:-8500,maxZ:21500};
+const VALLEY_LENGTH=VALLEY_BOUNDS.maxZ-VALLEY_BOUNDS.minZ;
+export const VALLEY_EDGE_MESSAGE='You reached the edge of the valley.';
 export const GROUND_CLEARANCE=2.3;
 export const GRASS_TAXI_MAX_KNOTS=10;
 export const GRASS_TAXI_SPEED=GRASS_TAXI_MAX_KNOTS/KNOTS;
@@ -183,6 +187,7 @@ function advanceQuaternion(a,p,q,r,dt){
   const result=[w*bx+x*bw+y*bz-z*by,w*by-x*bz+y*bw+z*bx,w*bz+x*by-y*bx+z*bw,w*bw-x*bx-y*by-z*bz],n=Math.hypot(...result);
   return result.map(v=>v/n);
 }
+export const supportsFloatplane=airframe=>airframe!=='max8'&&airframe!=='c130';
 const flapPresets=[0,-15,-30,-40];
 const nearestFlapSetting=setting=>flapPresets.reduce((best,value)=>Math.abs(value-setting)<Math.abs(best-setting)?value:best,0);
 export class FlightModel{
@@ -191,7 +196,7 @@ export class FlightModel{
     this.airframe=airframe;this.setJetHandling(1);this.flapSystem=new FlapSystem();
     this.wind={...wind};this.floatplane=false;this.lakeChallenge=false;this.state={};this.reset();
   }
-  get mass(){return this.airframe==='jet'?this._jetDynamics.mass:this.airframe==='dc3'?DC3.mass:this.airframe==='max8'?MAX8.mass:this.cessnaMass;}
+  get mass(){return this.airframe==='jet'?this._jetDynamics.mass:this.airframe==='dc3'?DC3.mass:this.airframe==='max8'?MAX8.mass:this.airframe==='c130'?C130.mass:this.airframe==='gooney'?GOONEY.mass+(this.floatplane?this.floatProfile.mass:0):this.cessnaMass;}
   get floatProfile(){return FLOAT_PROFILES[this.airframe]??FLOAT_PROFILES.cessna;}
   get waterClearance(){
     const {clearance,restOffset}=this.floatProfile;
@@ -200,13 +205,13 @@ export class FlightModel{
     return clearance+restOffset*floatRestBlend(this.state.waterSpeed);
   }
   get groundClearance(){
-    if(!this.floatplane)return this.airframe==='dc3'?DC3.groundClearance:this.airframe==='max8'?MAX8.groundClearance:GROUND_CLEARANCE;
+    if(!this.floatplane)return this.airframe==='dc3'?DC3.groundClearance:this.airframe==='max8'?MAX8.groundClearance:this.airframe==='c130'?C130.groundClearance:this.airframe==='gooney'?GOONEY.groundClearance:GROUND_CLEARANCE;
     const extension=FLOAT_WHEEL_EXTENSION*(1-this.state.floatGearPosition);
     const {heightScale,offsetY=0}=this.floatProfile;
     return (FLOAT_KEEL_DEPTH+extension)*heightScale-offsetY;
   }
   groundContactY(x=this.state.x,z=this.state.z,orientation=this._orientation){
-    if((this.airframe==='dc3'||this.airframe==='max8')&&!this.floatplane){
+    if((this.airframe==='dc3'||this.airframe==='gooney'||!supportsFloatplane(this.airframe))&&!this.floatplane){
       const localUp=inverseRotate(orientation,[0,1,0]);
       const tireY=(center,radius,width)=>{
         const [dx,dy,dz]=rotateVector(orientation,center);
@@ -215,6 +220,8 @@ export class FlightModel{
       };
       if(this.airframe==='max8')return Math.max(...MAX8_GEAR.flatMap(({x,z,radius,width,track})=>
         [-1,1].map(side=>tireY([x+side*track/2,radius-MAX8.groundClearance,z],radius,width))));
+      if(this.airframe==='c130'||this.airframe==='gooney')return Math.max(...(this.airframe==='c130'?C130_GEAR:GOONEY_GEAR).flatMap(({x,z,radius,width,track})=>
+        [-1,1].map(side=>tireY([x+side*track/2,radius-this.groundClearance,z],radius,width))));
       return Math.max(...DC3_MAIN_WHEELS.map(center=>tireY(center,DC3_MAIN_TIRE_RADIUS,DC3_MAIN_TIRE_WIDTH)),
         tireY(DC3_TAIL_WHEEL,DC3_TAIL_TIRE_RADIUS,DC3_TAIL_TIRE_WIDTH));
     }
@@ -259,7 +266,7 @@ export class FlightModel{
     if(this.state&&this.airframe==='jet')this._publish();
   }
   setAirframe(airframe){
-    if(airframe==='max8'&&this.floatplane)this.fitFloatplane(false);
+    if(!supportsFloatplane(airframe)&&this.floatplane)this.fitFloatplane(false);
     if(airframe==='max8'&&this.airframe!=='max8'){
       this.state.stabilizerTrim=this.state.elevatorTrim;
       this.state.elevator-=this.state.stabilizerTrim;
@@ -271,7 +278,8 @@ export class FlightModel{
       this.state.elevator+=this.state.stabilizerTrim;
       this.state.stabilizerTrim=0;
     }
-    const adjustGround=this.state.onGround&&[this.airframe,airframe].some(type=>type==='dc3'||type==='max8');
+    const adjustGround=this.state.onGround&&[this.airframe,airframe].some(type=>type==='dc3'||type==='gooney'||!supportsFloatplane(type));
+    if(airframe!==this.airframe)this.state.propReverse=0;
     this.airframe=airframe;
     if(adjustGround){
       const water=this.floatplane&&this.state.waterLevel!==null;
@@ -285,7 +293,7 @@ export class FlightModel{
   setGearPosition(position){this.state.gearPosition=clamp(position,0,1);}
   setJetGearPosition(position){this.setGearPosition(position);}
   fitFloatplane(enabled){
-    if(enabled&&this.airframe==='max8')return;
+    if(enabled&&!supportsFloatplane(this.airframe))return;
     this.floatplane=enabled;
     const s=this.state,onLand=s.onGround&&s.waterLevel===null;
     if(!enabled&&s.onGround&&!onLand){
@@ -293,8 +301,8 @@ export class FlightModel{
       return;
     }
     if(enabled)s.floatGearPosition=s.floatGearTarget=onLand?0:1;
-    if(onLand&&this.airframe==='dc3'){
-      this._orientation=attitudeQuaternion(enabled?0:DC3.groundPitch,s.heading,0);
+    if(onLand&&(this.airframe==='dc3'||this.airframe==='gooney')){
+      this._orientation=attitudeQuaternion(enabled||this.airframe==='gooney'?0:DC3.groundPitch,s.heading,0);
       this._rates=[0,0,0];
       s.y=this.groundContactY();
       this._publish();
@@ -318,8 +326,8 @@ export class FlightModel{
       pitchTravel:0,rollTravel:0,speed:0,
       throttle:0,engineRPM:800,elevatorTrim:0,stabilizerTrim:0,elevator:0,aileron:0,rudder:0,alpha:0,beta:0,stalled:false,stallWarning:false,stallSpeed:23,
       onGround:true,wasAirborne:false,airborneTime:0,waterSteer:0,landingSpeed:0,landingSink:0,
-      reason:'',landingFailure:'',paused:false,flapSetting:0,flaps:0,
-      speedbrake:0,speedbrakeTarget:0,landingAirport:null,touchdown:null,waterImpact:null,waterLevel:null,waterSpeed:0});
+      reason:'',landingFailure:'',valleyBoundaryAt:null,paused:false,flapSetting:0,flaps:0,
+      speedbrake:0,speedbrakeTarget:0,propReverse:0,landingAirport:null,touchdown:null,waterImpact:null,waterLevel:null,waterSpeed:0});
   }
   setThrustMultiplier(multiplier=1){if(!Number.isFinite(multiplier)||multiplier<=0)throw new RangeError('Thrust multiplier must be positive');this.thrustMultiplier=multiplier;}
   setSpeedMultiplier(multiplier=1){if(!Number.isFinite(multiplier)||multiplier<=0)throw new RangeError('Speed multiplier must be positive');this.speedMultiplier=multiplier;if(this.state&&this._velocity)this._publish();}
@@ -377,6 +385,9 @@ export class FlightModel{
         (this.airframe==='dc3'?DC3.groundClearance:GROUND_CLEARANCE))+(this.airframe==='dc3'?1.7:1.6),thrustMultiplier:this.thrustMultiplier,
       gear:this.floatplane?1:s.gearPosition,speedbrake:s.speedbrake,time:s.time,parasiteDrag:floatDrag};
     if(this.airframe==='dc3')return evaluateDC3(input);
+    if(this.airframe==='c130')return evaluateC130({...input,height:Math.max(0,s.y-terrainHeight(s.x,s.z)+.05)});
+    if(this.airframe==='gooney')return evaluateGooney({...input,mass:this.mass,
+      height:Math.max(0,s.y-(s.waterLevel??terrainHeight(s.x,s.z))+.05)});
     if(this.airframe==='max8'){
       // Use the combined pitch authority while keeping the two physical surfaces separate.
       return evaluateMax8({...input,highLift:this.flapSystem.GetAerodynamicDeltas(),elevator:clamp(s.elevator+s.stabilizerTrim,-MAX8.elevatorLimit,MAX8.elevatorLimit)});
@@ -418,7 +429,7 @@ export class FlightModel{
     s.alpha=aero.alpha;s.beta=aero.beta;s.stallSpeed=aero.stallSpeed*speedScale;s.indicatedAirspeed=aero.speed*Math.sqrt(aero.sigma)*speedScale;
     s.stalled=!s.onGround&&(s.stalled?aero.separation>.15:aero.separation>.5);s.aero=aero;
     s.airframe=this.airframe;s.mass=this.mass;s.mach=aero.mach??0;
-    s.aoaUnits=aero.aoaUnits??0;s.rotationKias=this.airframe==='jet'?this._jetDynamics.rotationKias:this.airframe==='dc3'?DC3.rotationKias:this.airframe==='max8'?MAX8.rotationKias:0;
+    s.aoaUnits=aero.aoaUnits??0;s.rotationKias=this.airframe==='jet'?this._jetDynamics.rotationKias:this.airframe==='dc3'?DC3.rotationKias:this.airframe==='max8'?MAX8.rotationKias:this.airframe==='c130'?C130.rotationKias:this.airframe==='gooney'?Math.round(GOONEY.rotationKias*Math.sqrt(this.mass/GOONEY.mass)):0;
     s.afterburner=this.airframe==='jet'&&this.jetHandling>0&&s.throttle>JET.afterburnerDetent;
     // AoA margin follows the same flap-dependent lift curve as separation.
     // One degree of hysteresis prevents chatter at the warning boundary.
@@ -430,6 +441,14 @@ export class FlightModel{
     this._syncExternal();const count=Math.max(1,Math.ceil(dt/(1/120))),step=dt/count;
     for(let i=0;i<count&&s.mode==='playing';i++)this._step(step,input);
   }
+  _wrapValleyZ(){
+    const s=this.state,{minZ,maxZ}=VALLEY_BOUNDS;
+    const z=s.z;
+    if(!Number.isFinite(z)||(z>=minZ&&z<=maxZ))return 0;
+    s.z=minZ+(((z-minZ)%VALLEY_LENGTH)+VALLEY_LENGTH)%VALLEY_LENGTH;
+    s.valleyBoundaryAt=s.time;
+    return s.z-z;
+  }
   _stepWaterTaxi(dt, steer, pull) {
     const s = this.state;
     const river=s.landingAirport==='valley-river';
@@ -437,13 +456,13 @@ export class FlightModel{
     const speed=s.waterSpeed;
     const planing = s.phase === 'water-rollout';
     const target = Math.min(FLOAT_TAXI_SPEED, Math.max(0, s.throttle - .035) * 22);
-    const jet=this.airframe==='jet',dc3=this.airframe==='dc3';
-    const waterDrag=jet?1.03+.068*speed:dc3 ? .82+.046*speed : .64+.036*speed;
+    const jet=this.airframe==='jet',dc3=this.airframe==='dc3',gooney=this.airframe==='gooney';
+    const waterDrag=jet?1.03+.068*speed:gooney?.90+.052*speed:dc3?.82+.046*speed:.64+.036*speed;
     const takingOff=!planing&&s.throttle>(jet ? .65 : .80)&&s.floatGearPosition>=.90&&!this.lakeChallenge;
-    const rotationSpeed=jet||dc3?s.rotationKias/KNOTS:23;
+    const rotationSpeed=jet||dc3||gooney?s.rotationKias/KNOTS:23;
     const rotate=takingOff&&speed>=rotationSpeed;
-    const waterRun=takingOff&&!jet?(dc3?dc3WaterTakeoff(s.phase,speed,pull,rotationSpeed):
-      cessnaWaterTakeoff(s.phase,speed,pull)):null;
+    const waterRun=takingOff&&!jet?(gooney?gooneyWaterTakeoff(s.phase,speed,pull,rotationSpeed)
+      :dc3?dc3WaterTakeoff(s.phase,speed,pull,rotationSpeed):cessnaWaterTakeoff(s.phase,speed,pull)):null;
     if (waterRun) s.phase = waterRun.phase;
     else if (!planing) s.phase = 'water-taxi';
     let nextSpeed = planing ? Math.max(target, speed - waterDrag * dt) : smooth(speed, target, dt * 1.25);
@@ -465,7 +484,7 @@ export class FlightModel{
           this._velocity[2]-=Math.cos(s.heading)*(nextSpeed-speed);
         }
         this._velocity[1]=Math.min(1.5,nextSpeed*Math.sin(s.pitch));
-        return;
+        return 0;
       }
     }
     const movingSpeed = nextSpeed < .025 && target === 0 ? 0 : nextSpeed;
@@ -483,6 +502,7 @@ export class FlightModel{
     this._velocity=[Math.sin(s.heading)*movingSpeed+currentX/dt,0,-Math.cos(s.heading)*movingSpeed+current];
     s.x+=this._velocity[0]*dt;
     s.z+=this._velocity[2]*dt;
+    const zWrap=this._wrapValleyZ();
     s.y=smooth(s.y,s.waterLevel+(waterRun?.clearance ?? this.waterClearance),dt*3);
     if (planing && movingSpeed <= FLOAT_TAXI_SPEED) s.phase = 'water-taxi';
     const ground=terrainHeight(s.x,s.z);
@@ -492,6 +512,7 @@ export class FlightModel{
       const obstruction = lakeObstructionAt(s.x, s.z);
       if (obstruction) this.crash('You hit the ' + obstruction + '. Leave the floats clear of the dock and hazards.', 'water');
     }
+    return zWrap;
   }
   _touchDownOnWater(floor, surface) {
     const s = this.state;
@@ -502,7 +523,7 @@ export class FlightModel{
     const current=river?RIVER_CURRENT_SPEED:0;
     const currentX=river?riverX(s.z+current)-riverX(s.z):0;
     const track=Math.atan2(s.vx-currentX,-(s.vz-current));
-    const speedLimit=this.airframe==='jet'||this.airframe==='dc3'?s.stallSpeed*Math.sqrt(s.aero.sigma)*1.34:38;
+    const speedLimit=this.airframe==='jet'||this.airframe==='dc3'||this.airframe==='c130'||this.airframe==='gooney'?s.stallSpeed*Math.sqrt(s.aero.sigma)*1.34:38;
     if (!surface) this.crash('The floats touched land. Use the clear water on Southdell Lake.', 'water');
     else if (s.floatGearPosition<.90) this.crash('The float wheels were down or in transit. Retract them before touching the water.', 'water');
     else if (obstruction) this.crash('You touched down on the ' + obstruction + '. Use the clear lane between the buoys.', 'water');
@@ -533,29 +554,35 @@ export class FlightModel{
   _step(dt,input){
     const s=this.state,pull=clamp(input.pitch||0,-1,1),steer=clamp(input.steer||0,-1,1),rudder=clamp(input.rudder||0,-1,1),brake=!!input.brake;
     const jet=this.airframe==='jet',dc3=this.airframe==='dc3',max8=this.airframe==='max8';
-    const airframe=jet?this._jetDynamics:dc3?DC3:max8?MAX8:C150;
-    const retractable=jet||dc3||max8;
-    s.time+=dt;s.throttle=clamp(s.throttle+(input.power||0)*dt*(dc3?.28:.42),0,1);
+    const c130=this.airframe==='c130',gooney=this.airframe==='gooney';
+    const airframe=jet?this._jetDynamics:dc3?DC3:max8?MAX8:c130?C130:gooney?GOONEY:C150;
+    const retractable=jet||dc3||max8||c130||gooney;
+    const power=input.power||0;
+    s.time+=dt;s.throttle=clamp(s.throttle+power*dt*(dc3?.28:c130?.34:.42),0,1);
+    const reverseAllowed=c130&&s.onGround&&s.phase==='rollout'&&s.throttle<.02;
+    s.propReverse=reverseAllowed?smooth(s.propReverse,power<0?1:0,dt*3.4):0;
     if(max8){
       this.flapSystem.Update(dt,s.indicatedAirspeed*KNOTS);
       s.flaps=-this.flapSystem.trailingEdgeAngle||0;
       if(s.throttle>.72)s.speedbrakeTarget=0;
       s.speedbrake=smooth(s.speedbrake,s.speedbrakeTarget,dt*2.6);
-    }else s.flaps=smooth(s.flaps,s.flapSetting,dt*(dc3?1.35:2.5));
+    }else s.flaps=smooth(s.flaps,s.flapSetting,dt*(dc3?1.35:c130?1.1:2.5));
     s.elevatorTrim=clamp(s.elevatorTrim+(input.trim||0)*dt*.045,-12*Math.PI/180,12*Math.PI/180);
     if(max8)s.stabilizerTrim=smooth(s.stabilizerTrim,s.elevatorTrim,dt*12);
     const elevatorTarget=pull*airframe.elevatorLimit+(max8?0:s.elevatorTrim);
-    s.elevator=smooth(s.elevator,clamp(elevatorTarget,-airframe.elevatorLimit,airframe.elevatorLimit),dt*12);
-    s.aileron=smooth(s.aileron,steer*airframe.aileronLimit,dt*12);s.rudder=smooth(s.rudder,rudder*airframe.rudderLimit,dt*10);
+    s.elevator=smooth(s.elevator,clamp(elevatorTarget,-airframe.elevatorLimit,airframe.elevatorLimit),dt*(c130?6.8:12));
+    s.aileron=smooth(s.aileron,steer*airframe.aileronLimit,dt*(c130?4.4:12));
+    s.rudder=smooth(s.rudder,rudder*airframe.rudderLimit,dt*(c130?6:10));
     const speed=s.speed/(s.onGround?1:this.speedMultiplier);
     const propRPM=engineRPMTarget(s.throttle,speed/(jet?JET_CESSNA_SPEED_FACTOR:1));
     const jetRPM=800+1950*Math.min(1,s.throttle/JET.afterburnerDetent);
-    const commandedRPM=jet?lerp(propRPM,jetRPM,this.jetHandling):dc3?dc3EngineRPM(s.throttle):max8?max8EngineRPM(s.throttle):propRPM;
-    s.engineRPM=smooth(s.engineRPM,commandedRPM,dt*(dc3?1.25:max8?1.1:2));
+    const commandedRPM=jet?lerp(propRPM,jetRPM,this.jetHandling):dc3?dc3EngineRPM(s.throttle):max8?max8EngineRPM(s.throttle):c130?c130EngineRPM(s.throttle,s.propReverse):gooney?gooneyEngineRPM(s.throttle,speed):propRPM;
+    s.engineRPM=smooth(s.engineRPM,commandedRPM,dt*(dc3?1.25:max8?1.1:c130||gooney?1.5:2));
     const oldX=s.x,oldZ=s.z;
+    let zWrap=0;
     if(this.floatplane)s.floatGearPosition+=clamp(s.floatGearTarget-s.floatGearPosition,-dt/.9,dt/.9);
     if(s.onGround&&s.waterLevel!==null){
-      if(this.floatplane)this._stepWaterTaxi(dt,clamp(steer+rudder,-1,1),pull);
+      if(this.floatplane)zWrap=this._stepWaterTaxi(dt,clamp(steer+rudder,-1,1),pull);
     }else if(s.onGround){
       s.airborneTime=0;
       const oldPitch=s.pitch,groundSpeed=Math.hypot(this._velocity[0],this._velocity[2]);
@@ -564,18 +591,20 @@ export class FlightModel{
       const rotationReady=retractable?s.indicatedAirspeed*KNOTS>=s.rotationKias:groundSpeed>=24;
       // Give partial stick enough rotation authority in the MAX 8 while keeping its pitch cap and rate limit.
       const rotationInput=clamp(pull/(max8?.60:1),0,1);
-      const rotationPitch=rotationReady&&!brake?rotationInput*(jet?lerp(.22,.24,this.jetHandling):max8?.172:.22):0;
-      const nosewheelRollout=(jet||max8)&&s.phase==='rollout';
+      const rotationPitch=rotationReady&&!brake?rotationInput*(jet?lerp(.22,.24,this.jetHandling):max8?.172:c130?.205:.22):0;
+      const nosewheelRollout=(jet||max8||c130||gooney)&&s.phase==='rollout';
       const rolloutPitch=nosewheelRollout?clamp(s.pitch*Math.min(1,groundSpeed/45)+pull*.08,0,.18):0;
       const tailwheelPitch=this.floatplane?0:DC3.groundPitch*(1-clamp((groundSpeed-12)/19,0,1));
       const targetPitch=dc3?lerp(tailwheelPitch,.20,rotationReady&&!brake&&s.phase!=='rollout'?Math.max(0,pull):0)
         :nosewheelRollout?rolloutPitch:rotationPitch;
       s.pitch=max8&&!nosewheelRollout
         ?oldPitch+clamp(targetPitch-oldPitch,-MAX8.rotationRate*dt,MAX8.rotationRate*dt)
-        :smooth(s.pitch,targetPitch,dt*(dc3?1.6:nosewheelRollout?1:2.5));
-      const steerAngle=clamp(steer+rudder,-1,1)*Math.PI/6;
-      const requestedTurn=groundSpeed*Math.tan(steerAngle)/(dc3?DC3.wheelbase:max8?MAX8.wheelbase:2.1)/(1+Math.pow(groundSpeed/12,2));
-      const turn=dc3||max8?smooth(s.yawRate,requestedTurn,dt*2):requestedTurn;
+        :smooth(s.pitch,targetPitch,dt*(dc3||c130?1.6:nosewheelRollout?1:2.5));
+      const steerAngle=c130
+        ?clamp(steer+rudder*.28,-1,1)*lerp(.55,.18,clamp(groundSpeed/22,0,1))
+        :clamp(steer+rudder,-1,1)*Math.PI/6;
+      const requestedTurn=groundSpeed*Math.tan(steerAngle)/(dc3||max8||c130||gooney?airframe.wheelbase:2.1)/(1+Math.pow(groundSpeed/12,2));
+      const turn=dc3||max8||c130||gooney?smooth(s.yawRate,requestedTurn,dt*2):requestedTurn;
       s.heading=wrap(s.heading+turn*dt);
       this._orientation=attitudeQuaternion(s.pitch,s.heading,0);this._rates=[0,(s.pitch-oldPitch)/dt,turn];
       const aero=this._evaluate(),force=rotateVector(this._orientation,[aero.fy,-aero.fz,-aero.fx]);
@@ -585,10 +614,13 @@ export class FlightModel{
       const braking=brake?(max8?Math.max(normal,.68*this.mass*C150.gravity)*.57:normal*(jet?lerp(.55,.85,this.jetHandling):.55)):0;
       const sinHeading=Math.sin(s.heading),cosHeading=Math.cos(s.heading);
       const along=force[0]*sinHeading-force[2]*cosHeading;
-      let speed=Math.max(0,groundSpeed+(along-rolling-braking)/this.mass*dt);
+      const reverse=reverseAllowed?c130ReverseForce(groundSpeed,s.propReverse):0;
+      let speed=Math.max(0,groundSpeed+(along-rolling-braking-reverse)/this.mass*dt);
       const grassEntrySpeed=s.phase==='taxi'?TAXI_GRASS_ENTRY_SPEED:RUNWAY_GRASS_ENTRY_SPEED;
       if(!surface&&groundSpeed<=grassEntrySpeed)speed=Math.min(speed,GRASS_TAXI_SPEED);
-      s.x+=sinHeading*speed*dt;s.z-=cosHeading*speed*dt;s.y=this.groundContactY();
+      s.x+=sinHeading*speed*dt;s.z-=cosHeading*speed*dt;
+      zWrap=this._wrapValleyZ();
+      s.y=this.groundContactY();
       // Check the surface under the new position, including when rejoining a taxiway.
       const nextSurface=airportSurfaceAt(s.x,s.z,this.airframe);
       const unsafeExcursion=!nextSurface&&speed>grassEntrySpeed;
@@ -609,13 +641,16 @@ export class FlightModel{
       this._rates=[p+pd*dt,q+qd*dt,r+rd*dt];this._orientation=advanceQuaternion(this._orientation,...mid,dt);
       s.pitchTravel+=mid[1]*dt;s.rollTravel+=mid[0]*dt;
       s.x+=this._velocity[0]*dt*this.speedMultiplier;s.y+=this._velocity[1]*dt*this.speedMultiplier;s.z+=this._velocity[2]*dt*this.speedMultiplier;
+      zWrap=this._wrapValleyZ();
       const ground=terrainHeight(s.x,s.z);
       const onLake=this.floatplane&&floatWaterAt(s.x,s.z,ground);
       const onRiver=this.floatplane&&!this.lakeChallenge&&riverWaterAt(s.x,s.z,ground,this.floatProfile.halfSpan);
       const surface=onLake?'southdell-lake':onRiver?'valley-river':null;
       const nominalFloor=ground+this.groundClearance;
-      const dryFloor=(this.floatplane||dc3||max8)&&s.y<nominalFloor+6&&!surface?this.groundContactY():nominalFloor;
+      const dryFloor=(this.floatplane||dc3||max8||c130||gooney)&&s.y<nominalFloor+6&&!surface?this.groundContactY():nominalFloor;
       const floor=surface?(onLake?southdellLakeLevel:RIVER_LEVEL)+this.floatProfile.clearance:dryFloor;
+      // The two ends can have different terrain elevations at the same X.
+      if(zWrap)s.y=Math.max(s.y,floor+2);
       if(s.y<=floor&&(surface||this.lakeChallenge)){
         this._publish();
         this._touchDownOnWater(floor,surface);
@@ -624,7 +659,7 @@ export class FlightModel{
         const linedUp=runway=>Math.abs(Math.sin(s.heading-(runway.heading??0)))<Math.sin(.38)
           &&Math.abs(Math.sin(groundTrack-(runway.heading??0)))<Math.sin(.4);
         const landingLimit=lerp(37*Math.sqrt(aero.sigma)*KNOTS*JET_CESSNA_SPEED_FACTOR,195,this.jetHandling);
-        const tooFast=retractable?s.indicatedAirspeed*KNOTS>(max8?MAX8.landingLimitKias:dc3?DC3.landingLimitKias:landingLimit):s.speed>=37*this.speedMultiplier;
+        const tooFast=retractable?s.indicatedAirspeed*KNOTS>(max8||dc3||c130||gooney?airframe.landingLimitKias:landingLimit):s.speed>=37*this.speedMultiplier;
         const gearDown=this.floatplane?s.floatGearPosition<.10:!retractable||s.gearPosition<.10;
         const runways=runwaysFor(this.airframe);
         const runway=runways.find(candidate=>withinRunway(candidate,s.x,s.z,2));
@@ -645,10 +680,10 @@ export class FlightModel{
         }
       }
     }
-    s.distance+=Math.hypot(s.x-oldX,s.z-oldZ);s.maxRange=Math.max(s.maxRange,Math.hypot(s.x-AIRPORT.x,s.z-AIRPORT.z));
+    s.distance+=Math.hypot(s.x-oldX,s.z-oldZ-zWrap);s.maxRange=Math.max(s.maxRange,Math.hypot(s.x-AIRPORT.x,s.z-AIRPORT.z));
     if(s.airTime>15&&s.maxRange>650)s.explored=true;
     this._publish();
     if(![s.x,s.y,s.z,...this._velocity,...this._rates,...this._orientation].every(Number.isFinite))this.crash('The flight state became unstable. Restart at the runway.');
-    if(s.x<VALLEY_BOUNDS.minX||s.x>VALLEY_BOUNDS.maxX||s.z<VALLEY_BOUNDS.minZ||s.z>VALLEY_BOUNDS.maxZ)this.crash('You reached the edge of the valley.');
+    if(s.x<VALLEY_BOUNDS.minX||s.x>VALLEY_BOUNDS.maxX)this.crash(VALLEY_EDGE_MESSAGE);
   }
 }

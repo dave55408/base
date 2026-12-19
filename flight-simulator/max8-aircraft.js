@@ -10,34 +10,40 @@ const halfLength=MAX8.length/2,halfSpan=MAX8.span/2,tau=2*Math.PI;
 const cockpitRearStation=[-15.55,1.82,1.94,.04];
 const underbellyBlue='#123148';
 // Longitudinal station, half-width, vertical radius, and center height.
-const body=[
-  [-halfLength,0,0,-.46],[-19.58,.37,.24,-.44],[-19.15,.78,.54,-.37],
-  [-18.6,1.09,.82,-.27],[-18.05,1.31,1.15,-.16],[-17.40,1.54,1.48,-.05],
-  [-16.60,1.72,1.77,.02],cockpitRearStation,[-14.30,1.88,2.01,.06],
+const bodyProfile=[
+  [-halfLength,0,0,-.40],[-19.69,.18,.16,-.39],[-19.58,.37,.30,-.38],
+  [-19.36,.61,.46,-.37],[-19.04,.85,.61,-.36],[-18.60,1.09,.81,-.34],
+  [-18.08,1.30,1.04,-.31],[-17.76,1.41,1.24,-.21],[-17.40,1.54,1.40,-.16],
+  [-16.96,1.65,1.57,-.09],[-16.60,1.72,1.69,-.04],[-16.12,1.78,1.82,0],
+  cockpitRearStation,[-14.30,1.88,2.01,.06],
   [-12,1.88,2.02,.07],[-8,1.88,2.02,.07],[-2,1.88,2.02,.07],
   [6,1.88,2.02,.07],[10.6,1.87,1.99,.1],[13,1.76,1.73,.28],
-  [15.2,1.44,1.34,.55],[17.1,.99,.86,.78],[18.4,.57,.48,1.02],
-  [19.30,.27,.27,1.18],[halfLength,.06,.08,1.24]
+  [15.2,1.44,1.33,.55],[17.1,1.00,.86,.82],[18.4,.57,.49,1.07],
+  [19.30,.28,.23,1.27],[halfLength,.075,.12,1.37]
 ];
-// Project the front and corner panes from the front elevation (x, y).
-// Project the outer panes from the side (z, y) to match their aft sweep.
+// Project the windscreens from the front (x, y) so they meet at the center post.
+// The corner and side panes use the side elevation (z, y) for the dipped sill.
 const windshield=[
-  {outline:[[.055,.81],[.66,.81],[.66,1.11],[.055,1.11]]},
-  {outline:[[.715,.81],[1.10,.745],[1.068,1.095],[.715,1.11]]},
-  {fromSide:true,outline:[[-17.63,.752],[-16.73,.80],[-16.86,1.092],[-17.16,1.10]]},
+  {outline:[[.055,.72],[1.12,.68],[.98,.98],[.055,.98]]},
+  {fromSide:true,outline:[[-17.52,.66],[-17.10,.46],[-16.88,.98],[-17.32,.98]]},
+  {fromSide:true,outline:[[-17.04,.47],[-16.40,.70],[-16.46,.98],[-16.82,.98]]},
 ];
 // Span, height, leading and trailing edges, half-thickness.
+export const MAX8_WINGTIP_STATION=Object.freeze([16.86,.57,3.85,8.75,.074]);
+export const MAX8_WINGTIP_LIGHT=Object.freeze([16.88,.59,4.80]);
+export const MAX8_WINGTIP_STROBE=Object.freeze([16.79,.60,4.61]);
 const wingPlanform=[
   [1.42,-1.04,-6.7,4.13,.54],[3.10,-.98,-5.8,4.2,.48],[5.32,-.78,-4.18,4.42,.36],
   [7.6,-.56,-2.52,5.06,.27],[10.9,-.18,-.39,6.32,.19],
-  [14.9,.27,2.36,7.99,.115],[16.86,.57,3.85,8.75,.074]
+  [14.9,.27,2.36,7.99,.115],MAX8_WINGTIP_STATION
 ];
-const slatChord=.10;
+const slatChord=.10,pylonSlatBlendSpan=.72;
 const controlGap=.025;
+const foreFlapUnderlap=.52,foreFlapRecess=.12,foreFlapExposed=.09,midFlapUnderlap=.04;
 const flapSections=[
-  {name:'fore',start:0,end:.22,aft:0,down:0,thickness:.065},
-  {name:'mid',start:.22,end:.67,aft:.045,down:.032,thickness:.050},
-  {name:'aft',start:.67,end:1,aft:.095,down:.065,thickness:.035},
+  {name:'fore',start:0,end:.22,aft:0,down:0,pitch:0,camber:.016,thickness:.065},
+  {name:'mid',start:.22,end:.67,aft:.045,down:.032,pitch:5,camber:.035,thickness:.050},
+  {name:'aft',start:.67,end:1,aft:.095,down:.085,pitch:11,camber:.050,thickness:.035},
 ];
 function foilStation(outline,x){
   const index=outline.findIndex(station=>station[0]>=x);
@@ -45,6 +51,27 @@ function foilStation(outline,x){
   const inner=outline[index-1],outer=outline[index],t=(x-inner[0])/(outer[0]-inner[0]);
   return inner.map((value,column)=>THREE.MathUtils.lerp(value,outer[column],t));
 }
+function blendNoseBelly(profile,joinZ){
+  const [tipZ,,,tipY]=profile[0];
+  const [,,joinRadius,joinCenter]=foilStation(profile,joinZ);
+  const joinY=joinCenter-joinRadius;
+  // A vertical tangent rounds the tip, and a horizontal tangent meets the level belly.
+  const belly=new THREE.CubicBezierCurve(
+    new THREE.Vector2(tipZ,tipY),new THREE.Vector2(tipZ,-1.13),
+    new THREE.Vector2(-16.65,joinY),new THREE.Vector2(joinZ,joinY)
+  ).getPoints(64).map(({x,y})=>[x,y]);
+  const forward=profile.filter(([z])=>z<joinZ);
+  // Keep the original roof and width stations while adding rings along the curved underside.
+  const stations=[...new Set([...forward,...belly.slice(0,-1)].map(([z])=>z))].sort((a,b)=>a-b);
+  return [...stations.map(z=>{
+    const [,width,radius,center]=foilStation(profile,z);
+    const top=center+radius;
+    const [,bottom]=foilStation(belly,z);
+    return [z,width,(top-bottom)/2,(top+bottom)/2];
+  }),...profile.slice(forward.length)];
+}
+const body=blendNoseBelly(bodyProfile,-14.30);
+
 function foilSection(outline,start,end){
   return [foilStation(outline,start),...outline.filter(([x])=>x>start&&x<end),foilStation(outline,end)];
 }
@@ -103,12 +130,14 @@ const elevatorStations=foilSection(elevatorBay,elevatorRoot[0]+.055,elevatorTip[
 const elevatorHinge=x=>THREE.MathUtils.lerp(elevatorRoot[3],elevatorTip[3],
   (x-elevatorRoot[0])/(elevatorTip[0]-elevatorRoot[0]))-.76;
 // Keep the airfoil profile close to the hinge, with a rounder nose on the moving panel for clearance.
-const trailingEdgeBevel={fixed:.004,flap:.009,elevator:.018};
-const finRootY=1.20,finTipY=MAX8.tailHeight-MAX8.groundClearance;
+const trailingEdgeBevel={fixed:.004,elevator:.018};
+const finRootY=1.20,finTipY=9.20;
+const finHeightFraction=y=>(y-finRootY)/(finTipY-finRootY);
+const finTrailing=y=>THREE.MathUtils.lerp(17.50,19.64,finHeightFraction(y));
 const fin=[
-  [finRootY,8.86,.27],[2.11,12.05,.30],[3.30,13.87,.25],
-  [5.80,15.89,.19],[finTipY,18.13,.07]
-].map(([y,leading,thickness])=>[y,leading,THREE.MathUtils.lerp(18.94,19.25,(y-finRootY)/(finTipY-finRootY)),thickness]);
+  [finRootY,6.05,.23],[2.10,6.15,.25],[2.18,9.22,.29],[2.65,11.63,.30],
+  [3.33,12.78,.25],[5.80,15.00,.19],[finTipY,18.08,.07]
+].map(([y,leading,thickness])=>[y,leading,finTrailing(y),thickness]);
 
 function mesh(parent,name,geometry,material,position=[0,0,0]){
   const part=new THREE.Mesh(geometry,material);
@@ -124,7 +153,8 @@ function addCockpitRearWall(parent){
   const floor=-.50;
   const outline=new THREE.Shape();
   const floorAngle=Math.asin((floor-center)/radius);
-  outline.absellipse(0,center,halfWidth,radius,floorAngle,Math.PI-floorAngle);
+  // Inset the wall from the faceted skin so its rim stays inside the fuselage.
+  outline.absellipse(0,center,halfWidth*.992,radius*.992,floorAngle,Math.PI-floorAngle);
   outline.closePath();
   const wall=new THREE.Mesh(new THREE.ShapeGeometry(outline,32),
     new THREE.MeshBasicMaterial({color:0x141819,toneMapped:false}));
@@ -161,17 +191,21 @@ function loft(stations,point,sides=40){
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
   geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
   geometry.setIndex(indices);
+  smoothLoftNormals(geometry,sides+1);
+  return geometry;
+}
+
+function smoothLoftNormals(geometry,stride){
   geometry.computeVertexNormals();
   // Average both copies of the UV seam before shading the curved skin.
   const normals=geometry.attributes.normal;
-  for(let i=0;i<stations.length;i++){
-    const start=i*(sides+1),end=start+sides;
-    const normal=new THREE.Vector3().fromBufferAttribute(normals,start)
-      .add(new THREE.Vector3().fromBufferAttribute(normals,end)).normalize();
+  const normal=new THREE.Vector3(),last=new THREE.Vector3();
+  for(let start=0;start<normals.count;start+=stride){
+    const end=start+stride-1;
+    normal.fromBufferAttribute(normals,start).add(last.fromBufferAttribute(normals,end)).normalize();
     normals.setXYZ(start,normal.x,normal.y,normal.z);
     normals.setXYZ(end,normal.x,normal.y,normal.z);
   }
-  return geometry;
 }
 
 function windshieldContours(skin){
@@ -220,43 +254,118 @@ function strokePanelLines(ctx,paths){
   ctx.stroke();
 }
 
+// Boeing vector artwork: https://commons.wikimedia.org/wiki/File:Boeing_full_logo.svg
+const boeingLogoOutline=[
+  "M27,24.16a13.54,13.54,0,0,0-4.79-17c2.17-2.23,4.52-4.44,7-6.55A61,61,0,0,0,21,6.46,13.54,13.54,0,0,0,4.47,27.29c-2.59,5.61-3,10.11-.76,11.63,2.45,1.63,7.77-1.33,11-6.14,0,0-4.94,4.45-7.65,3.43-1.67-.63-1.67-3.19-.3-6.85a13.54,13.54,0,0,0,17.52-1.28l.48.9c5.9-.48,23.51-.95,23.51-.95C48.23,27.2,36.57,28,27,24.16ZM2.82,18.45A11.92,11.92,0,0,1,19.67,7.61,64.92,64.92,0,0,0,5.26,25.68,11.86,11.86,0,0,1,2.82,18.45ZM14.73,30.36a11.86,11.86,0,0,1-7.37-2.55c2.36-5.32,7.16-12.46,13.71-19.44a11.91,11.91,0,0,1,4.43,15.15,21.76,21.76,0,0,1-5.66-3.69l3.59,6.74A11.87,11.87,0,0,1,14.73,30.36Z",
+  "M107.76 17.21 109.96 14.28 102.28 14.28 104.17 11.77 111.86 11.77 114.07 8.84 98.73 8.84 88.18 22.84 103.52 22.84 105.72 19.91 98.04 19.91 100.07 17.21 107.76 17.21 107.76 17.21Z",
+  "M118.41 8.84 107.86 22.84 115.52 22.84 126.06 8.84 118.41 8.84 118.41 8.84Z",
+  "M143.91 8.84 138.56 15.94 136.92 8.84 130.94 8.84 120.39 22.84 125.45 22.84 130.75 15.81 132.38 22.84 138.42 22.84 148.97 8.84 143.91 8.84 143.91 8.84Z",
+  "M168.93,8.84h-12.3a6.43,6.43,0,0,0-5.15,2.57l-6.35,8.43a1.85,1.85,0,0,0-.38,1.13,1.88,1.88,0,0,0,1.87,1.88h12.3a6.44,6.44,0,0,0,5.16-2.57l1.53-2h1.78l2.22-3h-9.42l-3,3.95a1.67,1.67,0,0,1-1.34.67h-2.17a.49.49,0,0,1-.49-.49.46.46,0,0,1,.1-.29l5-6.7a1.66,1.66,0,0,1,1.34-.67h2.17a.49.49,0,0,1,.49.49.51.51,0,0,1-.1.29l-.82,1.09h7.64l1.35-1.8a1.87,1.87,0,0,0-1.5-3Z",
+  "M92.45,10.72a1.87,1.87,0,0,0-1.87-1.87H78.28a6.44,6.44,0,0,0-5.16,2.57l-6.35,8.43a1.88,1.88,0,0,0,1.5,3h12.3a6.44,6.44,0,0,0,5.16-2.57l6.35-8.43a1.86,1.86,0,0,0,.37-1.13ZM83.9,12.55l-5,6.69a1.66,1.66,0,0,1-1.34.67H75.35a.49.49,0,0,1-.39-.78l5-6.7a1.69,1.69,0,0,1,1.34-.67h2.17a.49.49,0,0,1,.49.49.51.51,0,0,1-.1.29Z",
+  "M63.52,16.18a6.43,6.43,0,0,0,3.72-2.41l1.46-1.93a1.87,1.87,0,0,0-1.5-3H51.68l-10.55,14H57.19a6.44,6.44,0,0,0,5.16-2.57l1.49-2a1.47,1.47,0,0,0,.3-.9,1.51,1.51,0,0,0-.61-1.21ZM56.42,18l-.95,1.26a1.67,1.67,0,0,1-1.34.67H51l2-2.7h3a.49.49,0,0,1,.49.49.47.47,0,0,1-.1.29Zm4.1-5.44-.81,1.07a1.68,1.68,0,0,1-1.34.66H55.24l1.89-2.51h3a.49.49,0,0,1,.49.49.51.51,0,0,1-.1.29Z",
+].join(' ');
+
 function bodyPaint(skin){
   if(typeof document==='undefined')return null;
+  const boeingLogo=new Path2D(boeingLogoOutline);
   const canvas=document.createElement('canvas');
   canvas.width=4096;canvas.height=1024;
   const ctx=canvas.getContext('2d');
   const at=z=>(z+halfLength)/MAX8.length*canvas.width;
   const y=angle=>angle/tau*canvas.height;
+  const logoZ=-12,logoAngle=-.30,logoTop=-43,logoScale=2.55;
+  const [, ,logoRadius,logoCenter]=foilStation(body,logoZ);
+  const wordmarkBaselineAngle=logoAngle-(logoTop+22.84*logoScale)*tau/canvas.height;
+  const wordmarkBaselineY=logoCenter+logoRadius*Math.sin(wordmarkBaselineAngle);
+  const baselineAngleAt=z=>{
+    const [, ,radius,center]=foilStation(body,z);
+    return Math.asin((wordmarkBaselineY-center)/radius);
+  };
   ctx.fillStyle='#f2f4f3';ctx.fillRect(0,0,canvas.width,canvas.height);
-  const belly=z=>-.34+.48*Math.exp(-Math.pow((z+11)/7,2))-.23*Math.exp(-Math.pow((z-3)/6,2))
-    +.49*THREE.MathUtils.smoothstep(z,6,18);
-  function belt(start,end,low,high,fill){
+  // Heights in side elevation keep the stripe aligned as the nose widens and rises.
+  const paintBoundary=new THREE.CubicInterpolant(
+    new Float32Array([-halfLength,-18.12,-16.45,-14.9,-13.0,-11.2,-8.8,-6.4,-3.8,-1.45,-.25,1.2,5.5,8,9.6,11.4,13.7,16,18.5,halfLength]),
+    new Float32Array([-.40,-.10,.20,.39,.51,.45,.28,.04,-.23,-.412,-.444,-.365,.025,.27,.52,.78,1.14,1.19,1.30,1.36]),
+    1,
+  );
+  const belly=z=>angleAtHeight(z,paintBoundary.evaluate(z)[0]);
+  function beltPath(start,end,low,high){
+    ctx.beginPath();
+    const samples=Math.max(70,Math.ceil((end-start)/.14));
     for(const wrap of [-tau,0,tau]){
-      ctx.beginPath();
-      for(let i=0;i<=70;i++){
-        const z=THREE.MathUtils.lerp(start,end,i/70);
+      for(let i=0;i<=samples;i++){
+        const z=THREE.MathUtils.lerp(start,end,i/samples);
         ctx.lineTo(at(z),y(low(z)+wrap));
       }
-      for(let i=70;i>=0;i--){
-        const z=THREE.MathUtils.lerp(start,end,i/70);
+      for(let i=samples;i>=0;i--){
+        const z=THREE.MathUtils.lerp(start,end,i/samples);
         ctx.lineTo(at(z),y(high(z)+wrap));
       }
-      ctx.closePath();ctx.fillStyle=fill;ctx.fill();
+      ctx.closePath();
     }
   }
-  belt(-halfLength,halfLength,z=>Math.PI-belly(z),z=>tau+belly(z),underbellyBlue);
-  for(let stripe=0;stripe<13;stripe++){
-    const aboveBelly=stripe<6;
-    const offset=aboveBelly?.35-stripe*.049:-.09-(stripe-6)*.059;
-    const start=aboveBelly?-8+stripe*.8:3+(stripe-6)*.53;
-    for(const flip of [false,true]){
-      const base=z=>flip?Math.PI-belly(z)-offset:belly(z)+offset;
-      belt(start,14.8,z=>base(z)-.009,z=>base(z)+.009,aboveBelly?'#b9c4ca':'#1399c2');
-    }
+  function belt(start,end,low,high,fill){
+    beltPath(start,end,low,high);
+    ctx.fillStyle=fill;ctx.fill();
   }
-  const tailRoot=z=>1.51-1.30*THREE.MathUtils.smoothstep(z,9.7,18.9);
-  belt(9.7,halfLength,tailRoot,z=>Math.PI-tailRoot(z),'#0a9dc4');
-  const edge=z=>belly(z)+.023;
+  function angleAtHeight(z,height){
+    const [, ,radius,center]=foilStation(body,z);
+    return radius===0?0:Math.asin(THREE.MathUtils.clamp((height-center)/radius,-1,1));
+  }
+  const edge=z=>{
+    const angle=belly(z);
+    if(z<=8.3)return angle+.023;
+    const [, ,radius,center]=foilStation(body,z);
+    const level=center+radius*Math.sin(angle);
+    const separator=angleAtHeight(z,level+Math.min(.145,radius*.45));
+    return THREE.MathUtils.lerp(angle+.023,separator,THREE.MathUtils.smoothstep(z,8.3,10.6));
+  };
+  const darkSide=z=>Math.PI-belly(z),darkFloor=z=>tau+belly(z);
+  belt(-halfLength,halfLength,darkSide,darkFloor,underbellyBlue);
+
+  function levelStripe(start,end,height,thickness,fill){
+    const low=z=>angleAtHeight(z,height-thickness/2);
+    const high=z=>angleAtHeight(z,height+thickness/2);
+    belt(start,end,low,high,fill);
+    belt(start,end,z=>Math.PI-high(z),z=>Math.PI-low(z),fill);
+  }
+
+  ctx.save();
+  beltPath(-halfLength,halfLength,edge,z=>Math.PI-edge(z));
+  ctx.clip();
+  for(let i=0;i<10;i++){
+    const start=-5.4+i*.42,end=12.45;
+    const gray=ctx.createLinearGradient(at(start),0,at(end),0);
+    gray.addColorStop(0,'rgba(129,143,151,0)');
+    gray.addColorStop(.28,'rgba(129,143,151,.28)');
+    gray.addColorStop(.76,'rgba(115,132,142,.64)');
+    gray.addColorStop(1,'rgba(115,132,142,0)');
+    levelStripe(start,end,1.25-i*.15,.060,gray);
+  }
+  ctx.restore();
+
+  ctx.save();
+  beltPath(-halfLength,halfLength,darkSide,darkFloor);
+  ctx.clip();
+  for(let i=0;i<15;i++){
+    const height=.86-i*.15;
+    const start=1.4+Math.max(0,i-5)*.24,end=13.65+height*.70;
+    const cyan=ctx.createLinearGradient(at(start),0,at(end),0);
+    const strength=.84-.39*THREE.MathUtils.smoothstep(-height,.58,1.32);
+    // Each line stays level, while the fade follows the sweep of the white separator.
+    for(let sample=0;sample<=40;sample++){
+      const progress=sample/40;
+      const z=THREE.MathUtils.lerp(start,end,progress);
+      const belowDivider=paintBoundary.evaluate(z)[0]-height;
+      const nearDivider=THREE.MathUtils.smoothstep(belowDivider,.045,.24);
+      const fadeIn=THREE.MathUtils.smoothstep(z,start,start+1.90);
+      const fadeOut=1-THREE.MathUtils.smoothstep(z,end-2.65,end);
+      cyan.addColorStop(progress,'rgba(42,180,216,'+(strength*nearDivider*fadeIn*fadeOut)+')');
+    }
+    levelStripe(start,end,height,.041,cyan);
+  }
+  ctx.restore();
+  paintFuselageTail(ctx,canvas,at,edge);
   belt(-halfLength,halfLength,belly,edge,'#f4f5f6');
   belt(-halfLength,halfLength,z=>Math.PI-edge(z),z=>Math.PI-belly(z),'#f4f5f6');
 
@@ -283,9 +392,30 @@ function bodyPaint(skin){
   strokePanelLines(ctx,bodySeams);
   ctx.restore();
 
+  const frontHatchZ=-14.75,aftHatchZ=12.16;
+  const [,,frontHatchRadius,frontHatchCenter]=foilStation(body,frontHatchZ);
+  const hatchHeight=frontHatchCenter+frontHatchRadius*Math.sin(.28);
+  const hatchTop=hatchHeight+.43,hatchBottom=hatchHeight-.43,hatchCorner=.08;
+  // Lay out both cabin hatches at the same heights in side elevation, then wrap them onto the skin.
+  const cabinHatches=[[frontHatchZ,.82],[aftHatchZ,.79]].map(([z,width])=>{
+    const left=z-width/2,right=z+width/2;
+    const outline=new THREE.Shape();
+    outline.moveTo(left+hatchCorner,hatchTop);
+    outline.lineTo(right-hatchCorner,hatchTop);
+    outline.quadraticCurveTo(right,hatchTop,right,hatchTop-hatchCorner);
+    outline.lineTo(right,hatchBottom+hatchCorner);
+    outline.quadraticCurveTo(right,hatchBottom,right-hatchCorner,hatchBottom);
+    outline.lineTo(left+hatchCorner,hatchBottom);
+    outline.quadraticCurveTo(left,hatchBottom,left,hatchBottom+hatchCorner);
+    outline.lineTo(left,hatchTop-hatchCorner);
+    outline.quadraticCurveTo(left,hatchTop,left+hatchCorner,hatchTop);
+    return {z,outline:outline.getSpacedPoints(64)};
+  });
+
   for(const side of [-1,1]){
     const angle=a=>side===1?a:Math.PI-a;
-    for(let z=-13.8;z<13;z+=.59){
+    for(let window=0;window<43;window++){
+      const z=-13.8+window*.59;
       if([-.9,.06].some(exit=>Math.abs(z-exit)<.22))continue;
       const x=at(z),center=y(angle(.27));
       ctx.fillStyle='#2a3c49';
@@ -296,7 +426,20 @@ function bodyPaint(skin){
       ctx.restore();
     }
     ctx.strokeStyle='#8b9ca2';ctx.lineWidth=2;
-    for(const [z,w,h] of [[-14.75,.82,.86],[-.9,.67,.5],[.06,.67,.5],[14,.79,.86]]){
+    for(const {z,outline} of cabinHatches){
+      ctx.beginPath();
+      // The aft hatch straddles the texture seam on the right side of the fuselage.
+      for(const wrap of [-tau,0,tau]){
+        ctx.moveTo(at(outline[0].x),y(angle(angleAtHeight(outline[0].x,outline[0].y))+wrap));
+        for(const {x,y:height} of outline.slice(1))ctx.lineTo(at(x),y(angle(angleAtHeight(x,height))+wrap));
+        ctx.closePath();
+      }
+      ctx.stroke();
+      ctx.fillStyle='#607482';
+      ctx.fillRect(at(z)-3,y(angle(angleAtHeight(z,hatchHeight)))-1,10,3);
+    }
+    for(const z of [-.9,.06]){
+      const w=.67,h=.5;
       ctx.beginPath();ctx.roundRect(at(z-w/2),y(angle(.28))-h*42,(at(w)-at(0)),h*84,9);ctx.stroke();
       ctx.fillStyle='#607482';ctx.fillRect(at(z)-3,y(angle(.28))-1,10,3);
     }
@@ -305,21 +448,38 @@ function bodyPaint(skin){
       if(side===1)ctx.rotate(Math.PI);
       ctx.textAlign='center';ctx.textBaseline='middle';draw();ctx.restore();
     };
-    lettering(-10.5,-.29,()=>{
-      ctx.fillStyle='#f3f5f7';ctx.font='italic 900 54px Arial';ctx.fillText('BOEING',21,0);
-      ctx.strokeStyle='#f3f5f7';ctx.lineWidth=3;
-      ctx.beginPath();ctx.ellipse(-125,-1,15,19,-.7,0,tau);ctx.stroke();
-      ctx.beginPath();ctx.moveTo(-151,19);ctx.quadraticCurveTo(-125,-14,-100,-24);ctx.moveTo(-140,10);ctx.lineTo(-98,13);ctx.stroke();
+    const alignedLettering=(z,draw)=>{
+      lettering(z,baselineAngleAt(z),()=>{
+        // Follow a level baseline in side view as the fuselage tapers under the lettering.
+        const left=z-.55,right=z+.55;
+        const slope=side*y(baselineAngleAt(right)-baselineAngleAt(left))/(at(right)-at(left));
+        ctx.transform(1,slope,0,1,0,0);
+        ctx.textBaseline='alphabetic';
+        draw();
+      });
+    };
+    lettering(logoZ,logoAngle,()=>{
+      ctx.translate(-197,logoTop);
+      ctx.scale(logoScale,logoScale);
+      ctx.fillStyle='#f3f5f7';
+      ctx.fill(boeingLogo);
     });
     lettering(-5.5,.46,()=>{
       ctx.fillStyle='#afb6ba';ctx.font='300 78px Arial';ctx.fillText('MAX',22,0);
       ctx.font='30px Arial';ctx.fillText('737',-111,-20);
     });
-    lettering(-17.25,-.54,()=>{
+    alignedLettering(-16.85,()=>{
+      ctx.scale(1.30,1);
       ctx.fillStyle='#f4f6f7';ctx.font='italic 800 23px Arial';ctx.fillText('737 MAX',0,0);
     });
-    lettering(10.54,-.31,()=>{
-      ctx.fillStyle='#f4f6f7';ctx.font='700 31px Arial';ctx.fillText('N8704Q',0,0);
+    alignedLettering(11.45,()=>{
+      ctx.font='600 33px Arial';
+      ctx.strokeStyle=underbellyBlue;
+      ctx.lineWidth=2;
+      ctx.lineJoin='round';
+      ctx.strokeText('N8704Q',0,0);
+      ctx.fillStyle='#f4f6f7';
+      ctx.fillText('N8704Q',0,0);
     });
 
   }
@@ -342,32 +502,125 @@ function bodyPaint(skin){
   return texture;
 }
 
-function paintBlueCircles(ctx){
-  const gradient=ctx.createLinearGradient(35,512,460,0);
-  gradient.addColorStop(0,'#087aaf');gradient.addColorStop(1,'#16b7d4');
-  ctx.fillStyle=gradient;ctx.fillRect(0,0,512,512);
-  for(let row=0;row<19;row++)for(let col=0;col<22;col++){
-    ctx.fillStyle=(row+col)%3===0?'#128cb6':'#4bd2e4';
-    ctx.globalAlpha=.45+(row%3)*.09;
-    ctx.beginPath();ctx.ellipse(col*25+row%2*11,row*28,9,15,.66,0,tau);ctx.fill();
+const tailPatternZ=5.95,tailPatternBottom=-1.5,tailPatternTop=finTipY+.15;
+const tailPatternScale=64,finPaintBottom=1,finPaintEnd=halfLength;
+const tailSweepTop=z=>.46+.86*(z-9.48);
+const tailSweepZ=y=>9.48+(y-.46)/.86;
+const tailPatternX=z=>(z-tailPatternZ)*tailPatternScale;
+const tailPatternY=y=>(tailPatternTop-y)*tailPatternScale;
+let tailPatternCanvas;
+function tailPattern(){
+  if(tailPatternCanvas)return tailPatternCanvas;
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.ceil(tailPatternX(halfLength));
+  canvas.height=Math.ceil(tailPatternY(tailPatternBottom));
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  const gradient=ctx.createLinearGradient(0,canvas.height,canvas.width*.8,0);
+  gradient.addColorStop(0,'#0879aa');
+  gradient.addColorStop(.44,'#079cc6');
+  gradient.addColorStop(1,'#10b5d1');
+  ctx.fillStyle=gradient;
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  for(let row=0;row*31<canvas.height+18;row++){
+    for(let col=0;col*30<canvas.width+18;col++){
+      const x=col*30+(row%2)*14,y=row*31;
+      ctx.fillStyle=(row+col)%4===0?'#087caa':'#61dced';
+      ctx.globalAlpha=.49+(row%3)*.07;
+      ctx.beginPath();
+      ctx.ellipse(x,y,10.8,16,.60,0,tau);
+      ctx.fill();
+    }
   }
-  ctx.globalAlpha=1;
+  tailPatternCanvas=canvas;
+  return canvas;
 }
+
+function paintFuselageTail(ctx,canvas,at,edge){
+  const pattern=tailPattern();
+  const pixels=pattern.getContext('2d').getImageData(0,0,pattern.width,pattern.height).data;
+  const firstX=Math.floor(at(8.5)),width=canvas.width-firstX;
+  const paint=ctx.getImageData(firstX,0,width,canvas.height),output=paint.data;
+  const sinAngles=Float64Array.from({length:canvas.height},(_,row)=>Math.sin((row+.5)*tau/canvas.height));
+  for(let x=0;x<width;x++){
+    const z=(firstX+x+.5)/canvas.width*MAX8.length-halfLength;
+    const [, ,radius,center]=foilStation(body,z);
+    const lower=center+radius*Math.sin(edge(z));
+    const upper=tailSweepTop(z);
+    if(upper<=lower)continue;
+    const column=THREE.MathUtils.clamp(Math.floor(tailPatternX(z)),0,pattern.width-1);
+    for(let row=0;row<canvas.height;row++){
+      const height=center+radius*sinAngles[row];
+      const opacity=THREE.MathUtils.clamp(.5+75*Math.min(height-lower,upper-height),0,1);
+      if(opacity===0)continue;
+      const sampleRow=THREE.MathUtils.clamp(Math.floor(tailPatternY(height)),0,pattern.height-1);
+      const from=(sampleRow*pattern.width+column)*4,to=(row*width+x)*4;
+      for(let channel=0;channel<3;channel++){
+        output[to+channel]=THREE.MathUtils.lerp(output[to+channel],pixels[from+channel],opacity);
+      }
+    }
+  }
+  ctx.putImageData(paint,firstX,0);
+}
+
+const tailEightOutline=[
+  'M164 0 C225 0 264 38 264 88 C264 118 244 143 212 155',
+  'C253 174 270 204 270 244 C270 305 221 345 142 345',
+  'C61 345 16 305 16 249 C16 210 36 177 77 157 C44 145 28 116 28 87 C28 36 80 0 164 0Z',
+  'M154 42 C113 42 87 61 87 90 C87 120 114 139 153 139 C193 139 217 119 217 91 C217 61 193 42 154 42Z',
+  'M142 183 C95 183 68 209 68 248 C68 287 96 308 143 308 C190 308 219 283 219 246 C219 209 190 183 142 183Z',
+].join(' ');
+const finPaintU=z=>(z-tailPatternZ)/(finPaintEnd-tailPatternZ);
+const finPaintV=y=>(tailPatternTop-y)/(tailPatternTop-finPaintBottom);
 
 function finPaint(){
   if(typeof document==='undefined')return null;
   const canvas=document.createElement('canvas');
   canvas.width=1024;canvas.height=512;
   const ctx=canvas.getContext('2d');
+  const pattern=tailPattern(),eight=new Path2D(tailEightOutline);
+  const point=(y,z)=>[finPaintU(z)*512,finPaintV(y)*512];
   for(const side of [-1,1]){
     ctx.save();ctx.translate(side===1?512:0,0);
     ctx.beginPath();ctx.rect(0,0,512,512);ctx.clip();
-    paintBlueCircles(ctx);
+    ctx.drawImage(pattern,0,0,tailPatternX(finPaintEnd),tailPatternY(finPaintBottom),0,0,512,512);
+    // Carry the white cabin paint onto the forward part of the dorsal fillet.
+    ctx.fillStyle='#f2f4f3';
+    ctx.beginPath();
+    ctx.moveTo(0,0);
+    ctx.lineTo(...point(tailPatternTop,tailSweepZ(3.33)));
+    ctx.lineTo(...point(3.33,tailSweepZ(3.33)));
+    ctx.lineTo(...point(finPaintBottom,tailSweepZ(finPaintBottom)));
+    ctx.lineTo(0,512);
+    ctx.closePath();
+    ctx.fill();
+
     ctx.save();
+    const [eightX,eightY]=point(8.0,13.95);
+    const [eightRight,eightBottom]=point(1.96,19.38);
+    const shear=-.90*512/(finPaintEnd-tailPatternZ)/345;
+    ctx.transform((eightRight-eightX)/270,0,shear,(eightBottom-eightY)/345,eightX,eightY);
+    ctx.fillStyle='#c8d1d5';
+    ctx.fill(eight,'evenodd');
+    ctx.restore();
+
+    ctx.save();
+    const [labelX,labelY]=point(2.18,15.27);
+    ctx.translate(labelX,labelY);
+    ctx.textAlign='center';ctx.textBaseline='alphabetic';
+    ctx.font='italic 900 83px Arial';
+    const labelWidth=4.05*512/(finPaintEnd-tailPatternZ);
+    ctx.scale(-side*labelWidth/ctx.measureText('737').width,1);
+    ctx.strokeStyle='rgba(28,88,110,.30)';
+    ctx.lineWidth=1.3;
+    ctx.lineJoin='round';
+    ctx.strokeText('737',0,0);
+    ctx.fillStyle='#fff';
+    ctx.fillText('737',0,0);
+    ctx.restore();
+
     ctx.globalCompositeOperation='multiply';
     ctx.strokeStyle='rgba(38,63,76,.24)';
     ctx.lineWidth=1.3;
-    const point=(y,z)=>[(z-8.5)/22*1024,(1-(y-1)/7.8)*512];
     strokePanelLines(ctx,[
       fin.map(([y,leading,trailing])=>point(y,THREE.MathUtils.lerp(leading,trailing,.32))),
       fin.map(([y,leading,trailing])=>point(y,THREE.MathUtils.lerp(leading,trailing,.58))),
@@ -376,11 +629,6 @@ function finPaint(){
         point(y,THREE.MathUtils.lerp(leading,trailing,.69)),
       ]),
     ]);
-    ctx.restore();
-    ctx.textAlign='center';ctx.textBaseline='middle';
-    ctx.translate(425,271);ctx.scale(side===1?-1:1,1);
-    ctx.font='700 375px Arial';ctx.fillStyle='#d9e3e5';ctx.fillText('8',0,0);
-    ctx.font='italic 900 78px Arial';ctx.fillStyle='#f8faf8';ctx.fillText('737',side===1?22:-22,149);
     ctx.restore();
   }
   const texture=new THREE.CanvasTexture(canvas);
@@ -393,7 +641,7 @@ function mapFinPaint(geometry){
   const sides=new Float32Array(position.count);
   for(let i=0;i<position.count;i++){
     sides[i]=position.getX(i);
-    uv.setXY(i,(position.getZ(i)-8.5)/22,1-(position.getY(i)-1)/7.8);
+    uv.setXY(i,finPaintU(position.getZ(i))/2,finPaintV(position.getY(i)));
   }
   geometry.setAttribute('finSide',new THREE.BufferAttribute(sides,1));
   return geometry;
@@ -442,7 +690,7 @@ function mapFoilPaint(geometry,material,x=0,z=0){
 }
 
 function foil(parent,name,stations,material,{hinge,move=false,pivot=[0,0,0],noseCut=0,hingeBevel=.12}={}){
-  const sides=hingeBevel<=trailingEdgeBevel.flap?80:40;
+  const sides=hingeBevel<=trailingEdgeBevel.fixed?80:40;
   const geometry=loft(stations,([x,y,leading,trailing,depth],angle)=>{
     const chord=(1-Math.cos(angle))/2;
     const split=hinge?.(x);
@@ -456,8 +704,37 @@ function foil(parent,name,stations,material,{hinge,move=false,pivot=[0,0,0],nose
   return mesh(parent,name,mapFoilPaint(geometry,material,pivot[0],pivot[2]),material);
 }
 
+function flapWingSkin(parent,name,stations,material,hinge,noseCut){
+  const geometry=loft(stations,([x,y,leading,trailing,depth],_angle,turn)=>{
+    const sample=Math.round(turn*70);
+    const front=THREE.MathUtils.lerp(leading,trailing,noseCut);
+    const spar=hinge(x)-controlGap;
+    const lip=THREE.MathUtils.lerp(hinge(x)+controlGap,trailing,flapSections[0].end)-foreFlapExposed;
+    const sectionHeight=z=>{
+      const u=(z-leading)/(trailing-leading);
+      return depth*Math.sqrt(4*u*(1-u));
+    };
+    const upperY=(z,chord)=>y+sectionHeight(z)*(noseCut?THREE.MathUtils.smoothstep(chord,0,.008):1);
+    if(sample<=32){
+      const chord=(1-Math.cos(Math.PI*sample/32))/2;
+      const z=THREE.MathUtils.lerp(front,lip,chord);
+      return [x,upperY(z,chord),z];
+    }
+    // The fixed lip tapers outward, leaving a narrow slot above the fore flap.
+    const lipThickness=.025+.05*(1-THREE.MathUtils.smoothstep(x,flapRoot,inboardFlapEnd));
+    if(sample===33)return [x,upperY(lip,1)-lipThickness,lip];
+    if(sample===34)return [x,upperY(spar,1)-lipThickness-.01,spar];
+    const chord=(1+Math.cos(Math.PI*(sample-35)/35))/2;
+    const z=THREE.MathUtils.lerp(front,spar,chord);
+    const nose=noseCut?THREE.MathUtils.smoothstep(chord,0,.008):1;
+    return [x,y-sectionHeight(z)*nose,z];
+  },70);
+  return mesh(parent,name,mapFoilPaint(geometry,material),material);
+}
+
 function addWinglet(parent,name,stations,inside,outside){
   const part=foil(parent,name,stations,inside);
+  if(inside===outside)return;
   const {geometry}=part;
   const indices=geometry.index.array,inner=[],outer=[];
   const sides=geometry.attributes.position.count/stations.length-1;
@@ -470,6 +747,21 @@ function addWinglet(parent,name,stations,inside,outside){
   geometry.addGroup(0,inner.length,0);
   geometry.addGroup(inner.length,outer.length,1);
   part.material=[inside,outside];
+}
+
+export function addMax8UpperWinglet(parent,inside,outside=inside,name='Upper winglet'){
+  addWinglet(parent,name,[
+    [16.82,.56,3.83,8.75,.085],[17.39,1.48,5.8,8.58,.084],
+    [17.78,2.51,7.36,8.79,.054],[halfSpan,3.62,8.84,9.17,.017]
+  ],inside,outside);
+}
+
+export function addMax8SplitWinglets(parent,inside,outside,prefix){
+  addMax8UpperWinglet(parent,inside,outside,prefix+' upper split winglet');
+  addWinglet(parent,prefix+' lower split winglet',[
+    [16.79,.57,5.48,8.70,.073],[17.45,-.19,7.30,8.68,.062],
+    [halfSpan,-1.01,8.70,8.96,.018]
+  ],inside,outside);
 }
 
 function hingedControl(parent,stations,hinge,hingeHeight){
@@ -492,32 +784,41 @@ function segmentedFlap(parent,name,stations,material,hinge){
   const {group,pivot}=hingedControl(parent,stations,hinge,flapHingeHeight);
   group.name=name;
   group.userData.trackOrigin=group.position.clone();
-  for(const {name:section,start,end,aft,down,thickness} of flapSections){
-    // Tuck the next section's leading lip under the one ahead even at full travel.
-    const first=start===0?0:start-.13;
+  for(const {name:section,start,end,aft,down,pitch,camber,thickness} of flapSections){
+    // The mid flap starts just under the fore flap, then slides aft to open a narrow slot.
+    const fore=section==='fore',mid=section==='mid';
     const geometry=loft(stations,([x,y,leading,trailing,depth],_angle,turn)=>{
       // Sample the top and bottom of the thin shell and close the edges.
       const sample=Math.round(turn*64);
       const upper=sample<32||sample===64;
       const step=sample===64?0:upper?sample:63-sample;
-      const chord=THREE.MathUtils.lerp(first,end,(1-Math.cos(Math.PI*step/31))*.5);
-      const z=THREE.MathUtils.lerp(hinge(x)+controlGap,trailing,chord);
+      const root=hinge(x)+controlGap;
+      const chordLength=trailing-root;
+      const leadingChord=fore?-foreFlapUnderlap/chordLength:mid?start-midFlapUnderlap/chordLength:start-.13;
+      const progress=(1-Math.cos(Math.PI*step/31))*.5;
+      const chord=THREE.MathUtils.lerp(leadingChord,end,progress);
+      const z=THREE.MathUtils.lerp(root,trailing,chord);
       const u=(z-leading)/(trailing-leading);
-      const lip=THREE.MathUtils.smoothstep(chord,0,trailingEdgeBevel.flap);
-      const height=Math.sqrt(Math.max(0,4*u*(1-u)))*depth*lip;
-      const recess=start===0?0:.082*(1-THREE.MathUtils.smoothstep(chord,start,start+.036));
-      const nose=THREE.MathUtils.smoothstep(chord,first,first+.025);
+      const height=Math.sqrt(Math.max(0,4*u*(1-u)))*depth+4*camber*progress*(1-progress);
+      const lipRecess=mid?foreFlapRecess+.03:.082;
+      // The buried nose rises as the swept hinge lowers the trailing edge.
+      const noseRecess=.13*(1-THREE.MathUtils.smoothstep(progress,0,.55));
+      const recess=fore?foreFlapRecess+noseRecess:lipRecess*(1-THREE.MathUtils.smoothstep(chord,start,start+.036));
+      const nose=THREE.MathUtils.smoothstep(chord,leadingChord,leadingChord+.025);
       const taper=1-.86*THREE.MathUtils.smoothstep(chord,end-.11,end);
       const skin=thickness*nose*taper;
       return [x-pivot[0],y+height-recess-(upper?0:skin)-pivot[1],z-pivot[2]];
     },64);
     const panel=mesh(group,name+' '+section+' section',mapFoilPaint(geometry,material,pivot[0],pivot[2]),material);
-    panel.userData.flapTravel={aft:aft*flapChordAtSplit,down:down*flapChordAtSplit};
+    const position=geometry.attributes.position;
+    const leadingEdge=new THREE.Vector3().fromBufferAttribute(position,0);
+    const axis=new THREE.Vector3().fromBufferAttribute(position,position.count-65).sub(leadingEdge).normalize();
+    panel.userData.flapTravel={aft:aft*flapChordAtSplit,down:down*flapChordAtSplit,pitch:pitch*Math.PI/180,leadingEdge,axis};
   }
   return group;
 }
 
-function addSlat(parent,name,stations,material,guideMaterial){
+function addSlat(parent,name,stations,material,guideMaterial,blendSpan=0){
   const hingePoint=([x,y,leading,trailing])=>new THREE.Vector3(x,y,THREE.MathUtils.lerp(leading,trailing,slatChord));
   const rest=hingePoint(stations[0]);
   const axis=hingePoint(stations.at(-1)).sub(rest).normalize();
@@ -525,6 +826,7 @@ function addSlat(parent,name,stations,material,guideMaterial){
   track.name=name+' track';
   track.position.copy(rest);
   parent.add(track);
+  const sides=64;
   const skin=loft(stations,([x,y,leading,trailing,depth],angle)=>{
     const chord=(1-Math.cos(angle))/2;
     const u=chord*slatChord;
@@ -534,7 +836,7 @@ function addSlat(parent,name,stations,material,guideMaterial){
     const bevel=THREE.MathUtils.smoothstep(1-chord,0,.007);
     const height=Math.sign(Math.sin(angle))*Math.sqrt(4*u*(1-u))*depth*bevel;
     return [x-rest.x,y+height-rest.y,z-rest.z];
-  },64);
+  },sides);
   mesh(track,name,mapFoilPaint(skin,material,rest.x,rest.z),material);
   for(const span of [.27,.73]){
     const x=THREE.MathUtils.lerp(stations[0][0],stations.at(-1)[0],span);
@@ -552,7 +854,12 @@ function addSlat(parent,name,stations,material,guideMaterial){
   const depth=(trailing-leading)*slatChord;
   // A center below and aft of the rear lip gives the short curved-track motion.
   const radius=new THREE.Vector3(0,depth*MAX8_SLAT_TUNING.trackCenterBelow,-depth*MAX8_SLAT_TUNING.trackCenterAft);
-  return {track,rest,axis,radius};
+  const rootBlend=blendSpan?{
+    skin,stride:sides+1,deployment:0,
+    original:skin.attributes.position.clone(),
+    weights:stations.map(([x])=>1-THREE.MathUtils.smoothstep(x,rest.x,rest.x+blendSpan)),
+  }:null;
+  return {track,rest,axis,radius,rootBlend};
 }
 
 function addKruegerFlap(parent,name,stations,material){
@@ -675,6 +982,22 @@ export function makeMax8Aircraft(){
   body.forEach(([z],station)=>{for(let j=0;j<=80;j++)uv.setX(station*81+j,(z+halfLength)/MAX8.length);});
   const fuselage=mesh(group,'Tapered fuselage',skin,shell);
   shell.map=bodyPaint(fuselage);
+  const bellyBlade=new THREE.Shape();
+  bellyBlade.moveTo(-.30,.035);
+  bellyBlade.lineTo(.12,.035);
+  bellyBlade.lineTo(.25,-.39);
+  bellyBlade.quadraticCurveTo(.26,-.43,.21,-.42);
+  bellyBlade.lineTo(.15,-.41);
+  bellyBlade.quadraticCurveTo(.12,-.40,.09,-.36);
+  bellyBlade.closePath();
+  const bladeGeometry=new THREE.ExtrudeGeometry(bellyBlade,{depth:.028,bevelEnabled:false});
+  bladeGeometry.rotateY(-Math.PI/2).translate(.014,0,0);
+  mesh(group,'Forward belly blade',bladeGeometry,silver,[0,-1.95,-11.24]);
+  const dorsalBladeGeometry=bladeGeometry.clone().rotateZ(Math.PI);
+  const forwardDorsalBlade=mesh(group,'Forward dorsal blade',dorsalBladeGeometry,white,[0,2.09,-3.52]);
+  forwardDorsalBlade.scale.set(1,.82,.86);
+  const aftDorsalBlade=mesh(group,'Aft dorsal blade',dorsalBladeGeometry,white,[0,2.09,4.97]);
+  aftDorsalBlade.scale.set(1,.58,.74);
   if(shell.map){
     const glass=new THREE.MeshPhysicalMaterial({
       map:shell.map,color:0x8aafbd,roughness:.19,metalness:.04,clearcoat:.8,clearcoatRoughness:.14,
@@ -716,7 +1039,7 @@ export function makeMax8Aircraft(){
     group.add(seats);
     mesh(group,'737 cabin floor',new THREE.BoxGeometry(3.15,.10,26.6),finish(0x626c73,0,.8),[0,-.57,-.55]).castShadow=false;
   }
-  mesh(group,'Flight deck glareshield',new THREE.BoxGeometry(1.68,.13,.30),dark,[0,.68,-17.79]);
+  mesh(group,'Flight deck glareshield',new THREE.BoxGeometry(1.68,.13,.30),dark,[0,.68,-17.55]);
   mesh(group,'Flight deck floor',new THREE.BoxGeometry(2.25,.14,2.25),dark,[0,-.84,-15.72]);
 
   const stabilizer=new THREE.Group();
@@ -729,6 +1052,8 @@ export function makeMax8Aircraft(){
   const aftFairing=fairingShell([fairingSeam,.20,.52,.83,1.12,1.37,1.56,1.66],fairingSeam);
   const fairingSleeve=loft([-.5,-.37,.37,.5],(z,angle)=>[.12*Math.cos(angle),.15*Math.sin(angle),z],24);
   const sleeveAxis=new THREE.Vector3(0,0,1),sleeveDirection=new THREE.Vector3();
+  const rotatedFlapPivot=new THREE.Vector3();
+  const slatInverse=new THREE.Quaternion(),slatOffset=new THREE.Vector3(),slatVertex=new THREE.Vector3(),slatSeatedVertex=new THREE.Vector3();
   const actuatorAxis=new THREE.Vector3(0,1,0),actuatorDirection=new THREE.Vector3();
   const flapLink=new THREE.CylinderGeometry(.027,.027,1,10);
   const exhaustPoint=([z,radius],angle)=>[radius*Math.cos(angle),radius*Math.sin(angle),z];
@@ -740,6 +1065,15 @@ export function makeMax8Aircraft(){
     [1.90,.581],[1.97,.565],[3.10,.067],[3.15,.061],[3.17,.044],[3.17,0]
   ],exhaustPoint,72);
   const exhaustConeFinish=finish(0x71645b,.66,.47);
+  // Longitudinal station, half-width, underside, and crown of the nacelle-to-wing fairing.
+  const pylonSkin=loft([
+    [-6.06,0,-.43,-.43],[-5.98,.16,-.59,-.39],[-5.83,.26,-.81,-.34],
+    [-5.58,.32,-1.10,-.29],[-5.16,.36,-1.40,-.25],[-4.55,.36,-1.51,-.27],
+    [-4.13,.34,-1.34,-.35],[-3.81,.28,-1.10,-.45],[-3.56,.17,-.89,-.56],
+    [-3.39,0,-.68,-.68]
+  ],([z,width,bottom,top],angle)=>[
+    width*Math.cos(angle),THREE.MathUtils.lerp(bottom,top,(1+Math.sin(angle))/2),z
+  ]);
   for(const side of [-1,1]){
     const name=side<0?'Left':'Right',mirror=new THREE.Group();
     const wingSide=side<0?'left':'right';
@@ -747,7 +1081,13 @@ export function makeMax8Aircraft(){
     wingGroups.push(mirror);
     const slatSpans=[[outboardFlapStart,8.66],[8.685,flapTip],[12.13,14.40],[14.425,wing.at(-1)[0]]];
     slatSpans.forEach(([start,end],i)=>{
-      slats.push({...addSlat(mirror,name+' slat '+(i+1),foilSection(wing,start,end),wingPaint,steel),wingSide});
+      const blendSpan=i===0?pylonSlatBlendSpan:0;
+      const stations=foilSection(wing,start,end);
+      if(blendSpan){
+        for(let step=1;step<=12;step++)stations.push(foilStation(wing,start+blendSpan*step/12));
+        stations.sort((a,b)=>a[0]-b[0]);
+      }
+      slats.push({...addSlat(mirror,name+' slat '+(i+1),stations,wingPaint,steel,blendSpan),wingSide});
     });
     kruegerFlaps.push({...addKruegerFlap(mirror,name+' Krueger flap',foilSection(wing,2.0,2.80),wingPaint),wingSide});
     let span=wing[0][0];
@@ -755,7 +1095,9 @@ export function makeMax8Aircraft(){
       const {name:label,start,end,stations,hinge,fairings,spoilers:panelSpoilers}=panel;
       const noseCut=start>=slatSpans[0][0]?slatChord:0;
       const isFlap=label!=='aileron';
-      const wingSkin=foil(mirror,name+' wing ahead of '+label,stations,wingPaint,{hinge,noseCut,hingeBevel:isFlap?trailingEdgeBevel.fixed:undefined});
+      const skinName=name+' wing ahead of '+label;
+      const wingSkin=isFlap?flapWingSkin(mirror,skinName,stations,wingPaint,hinge,noseCut)
+        :foil(mirror,skinName,stations,wingPaint,{hinge,noseCut});
       if(start>span){
         const fixedStations=foilSection(wing,span,start);
         // Leave a short fixed closeout and a visible notch behind it between the flap assemblies.
@@ -810,14 +1152,7 @@ export function makeMax8Aircraft(){
       span=end;
     }
     foil(mirror,name+' fixed wingtip',foilSection(wing,span,wing.at(-1)[0]),wingPaint,{noseCut:slatChord});
-    addWinglet(mirror,name+' upper split winglet',[
-      [16.82,.56,3.83,8.75,.085],[17.39,1.48,5.8,8.58,.084],
-      [17.78,2.51,7.36,8.79,.054],[halfSpan,3.62,8.84,9.17,.017]
-    ],white,wingletFinish);
-    addWinglet(mirror,name+' lower split winglet',[
-      [16.79,.57,5.48,8.70,.073],[17.45,-.19,7.30,8.68,.062],
-      [halfSpan,-1.01,8.70,8.96,.018]
-    ],white,wingletFinish);
+    addMax8SplitWinglets(mirror,white,wingletFinish,name+' ');
     const tailSide=new THREE.Group();
     tailSide.scale.x=side;
     tailSide.position.copy(stabilizer.position).negate();
@@ -826,7 +1161,7 @@ export function makeMax8Aircraft(){
     foil(tailSide,name+' stabilizer root',tail.slice(0,2),tailPaint);
     foil(tailSide,name+' fixed stabilizer tip',tail.slice(-2),tailPaint);
     elevators.push(control(tailSide,name+' elevator',elevatorStations,tailPaint,elevatorHinge,trailingEdgeBevel.elevator));
-    wingMounts.push(mesh(group,'Wingtip light',new THREE.SphereGeometry(.097,12,8),white,[side*16.88,.59,4.80]));
+    wingMounts.push(mesh(group,'Wingtip light',new THREE.SphereGeometry(.097,12,8),white,[side*MAX8_WINGTIP_LIGHT[0],...MAX8_WINGTIP_LIGHT.slice(1)]));
 
     const engine=new THREE.Group();engine.position.set(side*enginePylonX,-1.90,-5.56);group.add(engine);
     wingMounts.push(engine);
@@ -862,13 +1197,11 @@ export function makeMax8Aircraft(){
     const exitLiner=nacelle.slice(-2).reverse().map(([z,rx,ry])=>[z,rx-.025,ry-.025]);
     mesh(engine,name+' inner exhaust liner',loft(exitLiner,nacellePoint,72),dark);
     mesh(engine,name+' exhaust rim',loft([nacelle.at(-1),exitLiner[0]],nacellePoint,72),dark);
-    const pylon=mesh(group,name+' engine pylon',new THREE.SphereGeometry(1,22,16),silver,[side*enginePylonX,-.95,-4.35]);
-    pylon.scale.set(.45,.67,2.16);
-    wingMounts.push(pylon);
+    wingMounts.push(mesh(group,name+' engine pylon',pylonSkin,silver,[side*enginePylonX,0,0]));
   }
   const rudder=new THREE.Group();
-  const rudderHingeSlope=(18.37-17.66)/(finTipY-finRootY);
-  const rudderHinge=y=>17.66+(y-finRootY)*rudderHingeSlope;
+  const rudderHinge=y=>finTrailing(y)-THREE.MathUtils.lerp(.98,.63,finHeightFraction(y));
+  const rudderHingeSlope=(rudderHinge(finTipY)-rudderHinge(finRootY))/(finTipY-finRootY);
   // The balance horn steps forward beneath the fixed tip cap.
   const capBase=finTipY-.19,rudderTop=capBase-.026;
   const rudderSeam=y=>rudderHinge(y)-.22*THREE.MathUtils.smoothstep(y,finTipY-.66,finTipY-.36);
@@ -921,10 +1254,10 @@ export function makeMax8Aircraft(){
     wheels,propellers:[],bodyPoint:point=>point.slice(),gearPosition:0,
     pilotEye:[-.33,.96,-17.10],cockpitEye:[-.33,.96,-17.10],cockpitPitch:.07,cockpitFov:71,
     dashboardPose:{position:[0,.025,-16.54],scale:[1.37,.84,.83]},
-    cameraSpan:MAX8.span,chaseTargetHeight:-1.55,chaseTargetZ:1.0
+    cameraSpan:MAX8.span,chaseTargetHeight:-1.55,chaseTargetZ:1.0,chaseFrameRadius:17
   };
   addAircraftLights(aircraft,{tailLights:false,rearStrobeZ:19.16,
-    wingStrobeMounts:[[-16.79,.60,4.61],[16.79,.60,4.61]]});
+    wingStrobeMounts:[-1,1].map(side=>[side*MAX8_WINGTIP_STROBE[0],...MAX8_WINGTIP_STROBE.slice(1)])});
   const wingStrobes=aircraft.strobes.slice(0,2).map(({lens})=>lens);
   addMax8WingFlex(aircraft,wingGroups,[...wingMounts,...wingStrobes],halfSpan);
   const landingLightX=2.46;
@@ -980,14 +1313,23 @@ export function makeMax8Aircraft(){
     const extensionFor=flap=>actual?actual[flap.userData.wingSide].trailingEdge/40:fallback;
     for(const flap of flaps){
       const extension=extensionFor(flap);
-      // The carriage opens the slot early, then continues aft and down as the flap turns.
+      // Slide aft early while keeping the exposed fore flap beneath the fixed lip.
       const progress=Math.pow(extension,.72);
+      const lift=.20*extension*(1-extension);
       const rest=flap.userData.trackOrigin;
       if(actual)flap.setRotationFromAxisAngle(flap.userData.hingeAxis,extension*40*Math.PI/180);
-      flap.position.set(rest.x,rest.y-.065*progress,rest.z+.50*progress);
+      const drop=.09*progress+.06*extension**2;
+      flap.position.set(rest.x,rest.y+lift-drop,rest.z+.50*progress);
       for(const panel of flap.children){
         const travel=panel.userData.flapTravel;
-        if(travel)panel.position.set(0,-travel.down*extension,travel.aft*extension);
+        if(!travel)continue;
+        const {leadingEdge,axis,pitch,aft,down}=travel;
+        // Rotate each section about its own leading edge as the aft sections fan down.
+        panel.quaternion.setFromAxisAngle(axis,pitch*extension);
+        rotatedFlapPivot.copy(leadingEdge).applyQuaternion(panel.quaternion);
+        panel.position.copy(leadingEdge).sub(rotatedFlapPivot);
+        panel.position.y-=down*extension;
+        panel.position.z+=aft*extension;
       }
     }
     for(const {flap,slot,links} of flapSlots){
@@ -1003,18 +1345,38 @@ export function makeMax8Aircraft(){
       }
     }
     for(const {flap,aftPanel,cover,sleeve,fixedEnd,mount} of fairingLinks){
-      cover.position.copy(mount).add(aftPanel.position);
+      cover.quaternion.copy(aftPanel.quaternion);
+      cover.position.copy(mount).applyQuaternion(aftPanel.quaternion).add(aftPanel.position);
       sleeveDirection.copy(cover.position).applyQuaternion(flap.quaternion).add(flap.position).sub(fixedEnd);
       const gap=sleeveDirection.length();
       sleeve.position.copy(fixedEnd).addScaledVector(sleeveDirection,.5);
       sleeve.quaternion.setFromUnitVectors(sleeveAxis,gap>1e-6?sleeveDirection.multiplyScalar(1/gap):sleeveAxis);
       sleeve.scale.z=gap+.32;
     }
-    for(const {track,rest,axis,radius,wingSide} of slats){
+    for(const {track,rest,axis,radius,rootBlend,wingSide} of slats){
       const deployment=actual?.[wingSide].slatDeployment??Math.pow(fallback,.64);
       const slatAngle=MAX8_SLAT_TUNING.pitchDegrees*deployment*Math.PI/180;
       track.setRotationFromAxisAngle(axis,-slatAngle);
       track.position.copy(radius).applyQuaternion(track.quaternion).sub(radius).add(rest);
+      if(rootBlend&&rootBlend.deployment!==deployment){
+        // Keep the inboard tip seated where the slat meets the fixed leading edge by the pylon.
+        rootBlend.deployment=deployment;
+        const {skin,stride,original,weights}=rootBlend;
+        const position=skin.attributes.position;
+        slatInverse.copy(track.quaternion).invert();
+        slatOffset.copy(rest).sub(track.position);
+        for(let row=0;row<weights.length&&weights[row]>0;row++){
+          for(let j=0;j<stride;j++){
+            const i=row*stride+j;
+            slatVertex.fromBufferAttribute(original,i);
+            slatSeatedVertex.copy(slatVertex).add(slatOffset).applyQuaternion(slatInverse);
+            slatVertex.lerp(slatSeatedVertex,weights[row]);
+            position.setXYZ(i,slatVertex.x,slatVertex.y,slatVertex.z);
+          }
+        }
+        position.needsUpdate=true;
+        smoothLoftNormals(skin,stride);
+      }
     }
     for(const {hinge,axis,wingSide} of kruegerFlaps){
       const angle=actual?.[wingSide].krueger??0;

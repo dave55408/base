@@ -3,6 +3,8 @@ import {FRONT_SIDE_WINDOW_PROFILE,REAR_WINDOW_PROFILE,WINDSHIELD_SILL,WINDSHIELD
 import {makeJetAircraft} from './jet-aircraft.js';
 import {makeDC3Aircraft} from './dc3-aircraft.js';
 import {makeMax8Aircraft} from './max8-aircraft.js';
+import {makeC130Aircraft} from './c130-aircraft.js';
+import {makeGooneyAircraft} from './gooney-aircraft.js';
 import {cessnaWingGeometry,cessnaControlGeometry,horizontalTailGeometry,verticalTailGeometry,CESSNA_CONTROL_SECTION} from './rounded-wing.js';
 import {createAirportLighting,PAPI_THRESHOLD_INSET} from './airport-lighting.js';
 import {createHouseLights,isLowLightScenery} from './house-lights.js';
@@ -161,6 +163,8 @@ export function makeAircraft({livery='classic'}={}){
   if(livery==='jet')return makeJetAircraft();
   if(livery==='dc3')return makeDC3Aircraft();
   if(livery==='max8')return makeMax8Aircraft();
+  if(livery==='c130')return makeC130Aircraft();
+  if(livery==='gooney')return makeGooneyAircraft();
   const polished=livery==='silver-red';
   const metal=polished?createBareMetalFinish():null;
   const group=new THREE.Group(),cream=polished?standard(0xcbd0d4,metal):standard(0xf0dfb8),teal=standard(polished?0xbd1825:0x235d59,polished?{roughness:.3,metalness:.25}:{}),gold=standard(polished?0xcf1e29:0xdf8747),dark=standard(0x262b2a),glass=standard(0x123c2b,{metalness:.25,roughness:.1,envMapIntensity:.75,side:THREE.DoubleSide});

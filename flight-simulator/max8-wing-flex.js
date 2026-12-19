@@ -1,20 +1,21 @@
 import * as THREE from './vendor/three.module.js';
 import {C150} from './aerodynamics.js';
 
-const flexRoot=2.5;
-const normalLoadTipRise=.64;
-const flexExponent=2.25;
+export {addWingFlex as addMax8WingFlex};
 
-export function addMax8WingFlex(aircraft,wingGroups,mounts,halfSpan){
+const flexExponent=2.25;
+const liftLoad=state=>state.aero?.lift/(state.mass*C150.gravity);
+
+export function addWingFlex(aircraft,wingGroups,mounts,halfSpan,{flexRoot=2.5,normalLoadTipRise=.64,loadForState=liftLoad,maxDrop=.28,maxRise=1.2}={}){
   const uniforms={
-    max8AircraftInverse:{value:new THREE.Matrix4()},
-    max8TipRise:{value:0},
+    wingAircraftInverse:{value:new THREE.Matrix4()},
+    wingTipRise:{value:0},
   };
   const spanLength=halfSpan-flexRoot;
   const definition=`
-    uniform mat4 max8AircraftInverse;
-    uniform float max8TipRise;
-    float max8FlexSpan(float x){
+    uniform mat4 wingAircraftInverse;
+    uniform float wingTipRise;
+    float wingFlexSpan(float x){
       return clamp((abs(x)-${flexRoot.toFixed(4)})/${spanLength.toFixed(4)},0.0,1.0);
     }
   `;
@@ -24,20 +25,20 @@ export function addMax8WingFlex(aircraft,wingGroups,mounts,halfSpan){
       shader.vertexShader=definition+shader.vertexShader
         .replace('#include <beginnormal_vertex>',`
           #include <beginnormal_vertex>
-          mat3 max8NormalFrame=mat3(max8AircraftInverse*modelMatrix);
-          float max8NormalX=(max8AircraftInverse*modelMatrix*vec4(position,1.0)).x;
-          float max8Slope=sign(max8NormalX)*max8TipRise*${flexExponent.toFixed(4)}
-            *pow(max8FlexSpan(max8NormalX),${(flexExponent-1).toFixed(4)})/${spanLength.toFixed(4)};
-          vec3 max8Normal=transpose(inverse(max8NormalFrame))*objectNormal;
-          max8Normal.x-=max8Slope*max8Normal.y;
-          objectNormal=transpose(max8NormalFrame)*max8Normal;
+          mat3 wingNormalFrame=mat3(wingAircraftInverse*modelMatrix);
+          float wingNormalX=(wingAircraftInverse*modelMatrix*vec4(position,1.0)).x;
+          float wingSlope=sign(wingNormalX)*wingTipRise*${flexExponent.toFixed(4)}
+            *pow(wingFlexSpan(wingNormalX),${(flexExponent-1).toFixed(4)})/${spanLength.toFixed(4)};
+          vec3 wingNormal=transpose(inverse(wingNormalFrame))*objectNormal;
+          wingNormal.x-=wingSlope*wingNormal.y;
+          objectNormal=transpose(wingNormalFrame)*wingNormal;
         `)
         .replace('#include <begin_vertex>',`
           #include <begin_vertex>
-          mat4 max8MeshToAircraft=max8AircraftInverse*modelMatrix;
-          float max8SpanX=(max8MeshToAircraft*vec4(transformed,1.0)).x;
-          float max8Rise=max8TipRise*pow(max8FlexSpan(max8SpanX),${flexExponent.toFixed(4)});
-          transformed+=inverse(mat3(max8MeshToAircraft))*vec3(0.0,max8Rise,0.0);
+          mat4 wingMeshToAircraft=wingAircraftInverse*modelMatrix;
+          float wingSpanX=(wingMeshToAircraft*vec4(transformed,1.0)).x;
+          float wingRise=wingTipRise*pow(wingFlexSpan(wingSpanX),${flexExponent.toFixed(4)});
+          transformed+=inverse(mat3(wingMeshToAircraft))*vec3(0.0,wingRise,0.0);
         `);
     };
     material.customProgramCacheKey=()=>definition;
@@ -68,13 +69,15 @@ export function addMax8WingFlex(aircraft,wingGroups,mounts,halfSpan){
   const tipMounts=mounts.map(part=>({
     part,restY:part.position.y,weight:Math.pow(THREE.MathUtils.clamp((Math.abs(part.position.x)-flexRoot)/spanLength,0,1),flexExponent),
   }));
+  const updateOtherSurfaces=aircraft.updateWingFlex;
   aircraft.updateWingFlex=(dt,state)=>{
-    const load=state.aero?.lift/(state.mass*C150.gravity);
-    const target=state.onGround||!Number.isFinite(load)?0:THREE.MathUtils.clamp(normalLoadTipRise*load,-.28,1.2);
-    const rise=THREE.MathUtils.damp(uniforms.max8TipRise.value,target,2.7,dt);
-    uniforms.max8TipRise.value=Math.abs(rise)<.001?0:rise;
+    updateOtherSurfaces?.(dt,state);
+    const load=loadForState(state);
+    const target=state.onGround||!Number.isFinite(load)?0:THREE.MathUtils.clamp(normalLoadTipRise*load,-maxDrop,maxRise);
+    const rise=THREE.MathUtils.damp(uniforms.wingTipRise.value,target,2.7,dt);
+    uniforms.wingTipRise.value=Math.abs(rise)<.001?0:rise;
     aircraft.group.updateWorldMatrix(true,false);
-    uniforms.max8AircraftInverse.value.copy(aircraft.group.matrixWorld).invert();
-    for(const {part,restY,weight} of tipMounts)part.position.y=restY+weight*uniforms.max8TipRise.value;
+    uniforms.wingAircraftInverse.value.copy(aircraft.group.matrixWorld).invert();
+    for(const {part,restY,weight} of tipMounts)part.position.y=restY+weight*uniforms.wingTipRise.value;
   };
 }

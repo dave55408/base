@@ -26,7 +26,9 @@ export const FLOAT_TAXI_SPEED = 8;
 
 export const FLOAT_STEP_SPEED = 12;
 export const DC3_FLOAT_STEP_SPEED = 19;
+export const GOONEY_FLOAT_STEP_SPEED = 21;
 const dc3FloatHeightOffset = .42;
+const gooneyFloatHeightScale=1.68,gooneyFloatHeightOffset=.42;
 
 function pistonWaterTakeoff(phase,speed,pull,{stepSpeed=FLOAT_STEP_SPEED,rotationSpeed=23,
   pitchTravel=.15,clearanceScale=1,clearanceOffset=0}={}){
@@ -65,6 +67,11 @@ export function dc3WaterTakeoff(phase,speed,pull,rotationSpeed){
     rotationSpeed,pitchTravel:.19,clearanceScale:1.68,clearanceOffset:.15-dc3FloatHeightOffset});
 }
 
+export function gooneyWaterTakeoff(phase,speed,pull,rotationSpeed){
+  return pistonWaterTakeoff(phase,speed,pull,{stepSpeed:GOONEY_FLOAT_STEP_SPEED,
+    rotationSpeed,pitchTravel:.19,clearanceScale:gooneyFloatHeightScale,clearanceOffset:-gooneyFloatHeightOffset});
+}
+
 export function floatRestBlend(speed) {
   const taxi = Math.min(1, speed / 4);
   return 1 - taxi * taxi * (3 - 2 * taxi);
@@ -75,6 +82,10 @@ export const FLOAT_PROFILES = Object.freeze({
   jet:Object.freeze({halfSpan:2.42,clearance:3.03,restOffset:0,heightScale:1.34,lengthScale:1.60,offsetZ:.20,dragCoefficient:.035,wheelDragCoefficient:.017}),
   dc3:Object.freeze({halfSpan:2.85,clearance:4.02-dc3FloatHeightOffset,restOffset:-.10,restPitch:.025,
     heightScale:1.65,lengthScale:2.04,offsetY:dc3FloatHeightOffset,offsetZ:-.30,dragCoefficient:.029,wheelDragCoefficient:.010}),
+  gooney:Object.freeze({halfSpan:3.70,clearance:FLOAT_CLEARANCE*gooneyFloatHeightScale-gooneyFloatHeightOffset,
+    restOffset:(FLOAT_REST_CLEARANCE-FLOAT_CLEARANCE)*gooneyFloatHeightScale,restPitch:.018,
+    heightScale:gooneyFloatHeightScale,lengthScale:2.62,offsetY:gooneyFloatHeightOffset,offsetZ:-.25,
+    dragCoefficient:.014,wheelDragCoefficient:.004,mass:1450}),
 });
 export const lakeWindHeading = Math.PI / 4;
 const lakeWindSpeed = 3.087;

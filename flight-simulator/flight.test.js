@@ -1,12 +1,43 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {C150,liftCurve,groundEffect,propeller,atmosphere,evaluateAerodynamics,trimForSpeed} from './aerodynamics.js';
-import {FlightModel,AIRPORT,LANDING_SITES,AIRPORT_APRONS,CLOUDREST_CROSS_RUNWAY,CLOUDREST_TAXIWAYS,FIR_HOLLOW_AVENUE,GROUND_CLEARANCE,terrainHeight,onRunway,onTakeoffSurface,runwayAt,runwayPoint,airportSurfaceAt,collidesWithObstacle,rotateVector,clamp,wrap} from './flight.js';
+import {FlightModel,AIRPORT,LANDING_SITES,AIRPORT_APRONS,CLOUDREST_CROSS_RUNWAY,CLOUDREST_TAXIWAYS,FIR_HOLLOW_AVENUE,GROUND_CLEARANCE,VALLEY_BOUNDS,VALLEY_EDGE_MESSAGE,terrainHeight,onRunway,onTakeoffSurface,runwayAt,runwayPoint,airportSurfaceAt,collidesWithObstacle,rotateVector,clamp,wrap} from './flight.js';
 import {makeAircraft} from './world.js';
+import {makeMax8Aircraft} from './max8-aircraft.js';
 import {PAPI_THRESHOLD_INSET} from './airport-lighting.js';
 import {WINDSHIELD_COLUMNS} from './rear-window-shape.js';
 import * as THREE from './vendor/three.module.js';
 const D=Math.PI/180;
+test('MAX 8 fore flap noses stay beneath the fixed wing skin throughout deployment',()=>{
+  const aircraft=makeMax8Aircraft();
+  const ray=new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(0,-1,0));
+  const point=new THREE.Vector3();
+  const panels=aircraft.flaps.map(flap=>({
+    fore:flap.getObjectByName(flap.name+' fore section'),
+    skin:flap.parent.getObjectByName(flap.name.replace(/^(Left|Right) /,'$1 wing ahead of ')),
+  }));
+
+  for(const angle of [0,5,10,15,20,25,28,30,32,34,36,40]){
+    const surfaces={trailingEdge:angle,slatDeployment:0,krueger:0};
+    aircraft.updateFlapTracks(angle*D,{left:surfaces,right:surfaces});
+    aircraft.group.updateMatrixWorld(true);
+    for(const {fore,skin} of panels){
+      const vertices=fore.geometry.attributes.position;
+      let overlapSamples=0;
+      for(let row=0;row<vertices.count;row+=65){
+        for(let chord=0;chord<=21;chord+=3){
+          point.fromBufferAttribute(vertices,row+chord).applyMatrix4(fore.matrixWorld);
+          ray.ray.origin.set(point.x,8,point.z);
+          const hit=ray.intersectObject(skin,false)[0];
+          if(!hit)continue;
+          overlapSamples++;
+          assert(hit.point.y-point.y>.012,fore.name+' clips the upper wing at '+angle+' degrees');
+        }
+      }
+      assert(overlapSamples>0,fore.name+' must stay under the fixed wing lip');
+    }
+  }
+});
 test('wheel housings enclose the upper tires while leaving the lower tread exposed',()=>{
   for(const livery of ['classic','silver-red']){
     const a=makeAircraft({livery});a.group.updateMatrixWorld(true);const fairings=[];a.group.traverse(m=>{if(/wheel fairing/.test(m.name))fairings.push(m);});assert.equal(fairings.length,3);
@@ -33,6 +64,35 @@ test('wheel housings enclose the upper tires while leaving the lower tread expos
 function air(speed=40,patch={}){const m=new FlightModel();m.start();m.setState({...trimForSpeed(speed,{altitude:patch.y??1000,flaps:patch.flaps??0}),x:0,y:1000,z:0,heading:0,...patch});return m;}
 function pilot(m,gamma=.06){const s=m.state,t=trimForSpeed(Math.max(25,s.speed),{altitude:s.y,flaps:s.flaps});return{pitch:clamp((t.elevatorTrim-s.elevatorTrim)/C150.elevatorLimit+(t.pitch+gamma-s.pitch)*2-s.q*.8,-1,1),steer:clamp(s.bank*1.8-s.p*.4,-1,1),rudder:clamp(s.beta*2-s.r*.6+t.rudderInput,-1,1)};}
 function takeoff(m){for(let i=0;i<5000&&m.state.onGround&&m.state.mode==='playing';i++)m.update(.01,{power:1,pitch:m.state.speed>24?1:0});assert.equal(m.state.mode,'playing');assert.equal(m.state.onGround,false);}
+test('north and south edges repeatedly wrap flight to the opposite end',()=>{
+  const {minZ,maxZ}=VALLEY_BOUNDS;
+  const m=air(60,{y:3000});
+  for(const [from,to,direction] of [[minZ,maxZ,-1],[maxZ,minZ,1],[minZ,maxZ,-1]]){
+    const x=1234,y=3000;
+    m.setState({x,y,z:from-direction*.1,heading:direction<0?0:Math.PI,velocity:[0,0,direction*60]});
+    const previousDistance=m.state.distance,previousCrossing=m.state.valleyBoundaryAt;
+    m.update(.01);
+    const s=m.state;
+    assert.equal(s.mode,'playing');
+    assert.equal(s.reason,'');
+    assert(s.valleyBoundaryAt>previousCrossing);
+    assert(Math.abs(s.x-x)<.01&&Math.abs(s.y-y)<.01);
+    assert(direction*(s.z-to)>0&&Math.abs(s.z-to)<1);
+    assert(direction*s.vz>59);
+    assert(s.distance-previousDistance>.5&&s.distance-previousDistance<.7);
+  }
+  m.reset();
+  assert.equal(m.state.valleyBoundaryAt,null);
+});
+test('east and west edges still end the flight with the boundary message',()=>{
+  for(const [x,direction] of [[VALLEY_BOUNDS.minX,-1],[VALLEY_BOUNDS.maxX,1]]){
+    const m=air(60,{x:x-direction*.1,y:3000,heading:direction*Math.PI/2,velocity:[direction*60,0,0]});
+    m.update(.01);
+    assert.equal(m.state.mode,'crashed');
+    assert.equal(m.state.reason,VALLEY_EDGE_MESSAGE);
+    assert.equal(m.state.valleyBoundaryAt,null);
+  }
+});
 test('reference geometry, gross mass and inertias use consistent SI units',()=>{
   assert(Math.abs(C150.mass-725.75)<.1);assert(Math.abs(C150.span-10.18)<.01);assert(Math.abs(C150.area-14.86)<.01);
   assert(Math.abs(C150.inertia.x-1288)<1);assert(Math.abs(C150.inertia.y-1830)<1);assert(Math.abs(C150.inertia.z-2712)<1);

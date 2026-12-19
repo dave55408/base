@@ -55,8 +55,8 @@
     const rho = C150.rho0 * Math.pow(1 - 225577e-10 * troposphere, 4.25588) * Math.exp(-Math.max(0, h - 11e3) / 6341.6);
     return { rho, sigma: rho / C150.rho0 };
   }
-  function groundEffect(height, span = C150.span) {
-    const x = 16 * Math.max(0, height) / span;
+  function groundEffect(height, span2 = C150.span) {
+    const x = 16 * Math.max(0, height) / span2;
     return x * x / (1 + x * x);
   }
   function liftCurve(alpha, flapDegrees = 0, profile2 = C150, highLift) {
@@ -96,7 +96,7 @@
     const thrust = t === 0 ? 0 : Math.max(0, 0.5 * (staticLimit + powerLimit - Math.sqrt(Math.pow(staticLimit - powerLimit, 2) + 400)));
     return { thrust, power, efficiency: eta, advanceRatio };
   }
-  function evaluateAerodynamics({ u = 0, v = 0, w = 0, p = 0, q = 0, r = 0, elevator = 0, aileron = 0, rudder = 0, flaps = 0, throttle = 0, rpm = 2750, altitude = 0, height = 100, mass = C150.mass, thrustMultiplier = 1, parasiteDrag = 0, profile: profile2 = C150, torqueScale = 1, engine: engine2 = propeller, highLift } = {}) {
+  function evaluateAerodynamics({ u = 0, v = 0, w = 0, p = 0, q = 0, r = 0, elevator = 0, aileron = 0, rudder = 0, flaps = 0, throttle = 0, rpm = 2750, altitude = 0, height = 100, mass: mass2 = C150.mass, thrustMultiplier = 1, parasiteDrag = 0, profile: profile2 = C150, torqueScale = 1, engine: engine2 = propeller, highLift } = {}) {
     const { rho, sigma } = atmosphere(altitude), speed = Math.hypot(u, v, w), alpha = speed > 1e-3 ? Math.atan2(w, u) : 0, beta = speed > 1e-3 ? Math.asin(clamp(v / speed, -1, 1)) : 0;
     const curve = liftCurve(alpha, flaps, profile2, highLift), f = curve.flap, sep = curve.separation, attached = 1 - sep;
     const qbar = 0.5 * rho * speed * speed, aspectRatio = profile2.span * profile2.span / profile2.area, phi = groundEffect(height, profile2.span);
@@ -137,15 +137,15 @@
       inducedDragCoefficient: induced,
       stallMargin: curve.stallMargin,
       criticalAlpha: curve.criticalAlpha,
-      stallSpeed: Math.sqrt(2 * mass * profile2.gravity / (rho * profile2.area * curve.clMax)),
+      stallSpeed: Math.sqrt(2 * mass2 * profile2.gravity / (rho * profile2.area * curve.clMax)),
       prop: thrustMultiplier === 1 ? prop : { ...prop, thrust }
     };
   }
-  function trimForSpeed(speed, { flaps = 0, altitude = 500, mass = C150.mass, height = 100 } = {}) {
+  function trimForSpeed(speed, { flaps = 0, altitude = 500, mass: mass2 = C150.mass, height = 100 } = {}) {
     const { rho } = atmosphere(altitude), f = clamp(Math.abs(flaps) / 40, 0, 1), qbar = 0.5 * rho * speed * speed;
-    let alpha = mass * C150.gravity / (qbar * C150.area * C150.clAlpha) + C150.alphaZero - 0.11 * f, throttle = 0.5;
+    let alpha = mass2 * C150.gravity / (qbar * C150.area * C150.clAlpha) + C150.alphaZero - 0.11 * f, throttle = 0.5;
     for (let i = 0; i < 4; i++) {
-      const aero2 = evaluateAerodynamics({ u: speed * Math.cos(alpha), w: speed * Math.sin(alpha), flaps, altitude, height, mass });
+      const aero2 = evaluateAerodynamics({ u: speed * Math.cos(alpha), w: speed * Math.sin(alpha), flaps, altitude, height, mass: mass2 });
       let lo = 0, hi = 1;
       for (let n = 0; n < 30; n++) {
         const mid = (lo + hi) / 2;
@@ -153,12 +153,12 @@
         else hi = mid;
       }
       throttle = (lo + hi) / 2;
-      alpha = (mass * C150.gravity - propeller(throttle, speed, rho, engineRPMTarget(throttle, speed)).thrust * Math.sin(alpha)) / (qbar * C150.area * C150.clAlpha) + C150.alphaZero - 0.11 * f;
+      alpha = (mass2 * C150.gravity - propeller(throttle, speed, rho, engineRPMTarget(throttle, speed)).thrust * Math.sin(alpha)) / (qbar * C150.area * C150.clAlpha) + C150.alphaZero - 0.11 * f;
     }
     const tailRatio = 1 + 64 * throttle / (speed * speed);
     const elevator = (0.8 * Math.sin(alpha) - C150.cm0 - 0.045 * f) / (C150.cmElevator * tailRatio);
     const rpm = engineRPMTarget(throttle, speed);
-    const aero = evaluateAerodynamics({ u: speed * Math.cos(alpha), w: speed * Math.sin(alpha), flaps, throttle, altitude, height, mass, elevator, rpm });
+    const aero = evaluateAerodynamics({ u: speed * Math.cos(alpha), w: speed * Math.sin(alpha), flaps, throttle, altitude, height, mass: mass2, elevator, rpm });
     const scale = qbar * C150.area * C150.span, L = aero.l / scale, N = aero.n / scale, det = C150.clAileron * C150.cnRudder - C150.clRudder * C150.cnAileron;
     const aileron = (-L * C150.cnRudder + C150.clRudder * N) / det, rudder = (-C150.clAileron * N + C150.cnAileron * L) / det;
     return { speed, pitch: alpha, alpha, throttle, engineRPM: rpm, elevator, elevatorTrim: elevator, flaps, flapSetting: flaps, onGround: false, aileronInput: aileron / (C150.aileronLimit * 0.875), rudderInput: rudder / C150.rudderLimit };
@@ -346,7 +346,10 @@
   var FLOAT_TAXI_SPEED = 8;
   var FLOAT_STEP_SPEED = 12;
   var DC3_FLOAT_STEP_SPEED = 19;
+  var GOONEY_FLOAT_STEP_SPEED = 21;
   var dc3FloatHeightOffset = 0.42;
+  var gooneyFloatHeightScale = 1.68;
+  var gooneyFloatHeightOffset = 0.42;
   function pistonWaterTakeoff(phase, speed, pull, {
     stepSpeed = FLOAT_STEP_SPEED,
     rotationSpeed = 23,
@@ -398,6 +401,15 @@
       clearanceOffset: 0.15 - dc3FloatHeightOffset
     });
   }
+  function gooneyWaterTakeoff(phase, speed, pull, rotationSpeed) {
+    return pistonWaterTakeoff(phase, speed, pull, {
+      stepSpeed: GOONEY_FLOAT_STEP_SPEED,
+      rotationSpeed,
+      pitchTravel: 0.19,
+      clearanceScale: gooneyFloatHeightScale,
+      clearanceOffset: -gooneyFloatHeightOffset
+    });
+  }
   function floatRestBlend(speed) {
     const taxi = Math.min(1, speed / 4);
     return 1 - taxi * taxi * (3 - 2 * taxi);
@@ -416,6 +428,19 @@
       offsetZ: -0.3,
       dragCoefficient: 0.029,
       wheelDragCoefficient: 0.01
+    }),
+    gooney: Object.freeze({
+      halfSpan: 3.7,
+      clearance: FLOAT_CLEARANCE * gooneyFloatHeightScale - gooneyFloatHeightOffset,
+      restOffset: (FLOAT_REST_CLEARANCE - FLOAT_CLEARANCE) * gooneyFloatHeightScale,
+      restPitch: 0.018,
+      heightScale: gooneyFloatHeightScale,
+      lengthScale: 2.62,
+      offsetY: gooneyFloatHeightOffset,
+      offsetZ: -0.25,
+      dragCoefficient: 0.014,
+      wheelDragCoefficient: 4e-3,
+      mass: 1450
     })
   });
   var lakeWindHeading = Math.PI / 4;
@@ -11758,12 +11783,12 @@
      * @param {BufferGeometry} [geometry] - The mesh geometry.
      * @param {Material|Array<Material>} [material] - The mesh material.
      */
-    constructor(geometry = new BufferGeometry(), material2 = new MeshBasicMaterial()) {
+    constructor(geometry = new BufferGeometry(), material4 = new MeshBasicMaterial()) {
       super();
       this.isMesh = true;
       this.type = "Mesh";
       this.geometry = geometry;
-      this.material = material2;
+      this.material = material4;
       this.morphTargetDictionary = void 0;
       this.morphTargetInfluences = void 0;
       this.count = 1;
@@ -11842,9 +11867,9 @@
      */
     raycast(raycaster, intersects2) {
       const geometry = this.geometry;
-      const material2 = this.material;
+      const material4 = this.material;
       const matrixWorld = this.matrixWorld;
-      if (material2 === void 0) return;
+      if (material4 === void 0) return;
       if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
       _sphere$6.copy(geometry.boundingSphere);
       _sphere$6.applyMatrix4(matrixWorld);
@@ -11863,7 +11888,7 @@
     _computeIntersections(raycaster, intersects2, rayLocalSpace) {
       let intersection;
       const geometry = this.geometry;
-      const material2 = this.material;
+      const material4 = this.material;
       const index = geometry.index;
       const position = geometry.attributes.position;
       const uv = geometry.attributes.uv;
@@ -11872,10 +11897,10 @@
       const groups = geometry.groups;
       const drawRange = geometry.drawRange;
       if (index !== null) {
-        if (Array.isArray(material2)) {
+        if (Array.isArray(material4)) {
           for (let i = 0, il = groups.length; i < il; i++) {
             const group = groups[i];
-            const groupMaterial = material2[group.materialIndex];
+            const groupMaterial = material4[group.materialIndex];
             const start = Math.max(group.start, drawRange.start);
             const end = Math.min(index.count, Math.min(group.start + group.count, drawRange.start + drawRange.count));
             for (let j = start, jl = end; j < jl; j += 3) {
@@ -11897,7 +11922,7 @@
             const a = index.getX(i);
             const b = index.getX(i + 1);
             const c = index.getX(i + 2);
-            intersection = checkGeometryIntersection(this, material2, raycaster, rayLocalSpace, uv, uv1, normal, a, b, c);
+            intersection = checkGeometryIntersection(this, material4, raycaster, rayLocalSpace, uv, uv1, normal, a, b, c);
             if (intersection) {
               intersection.faceIndex = Math.floor(i / 3);
               intersects2.push(intersection);
@@ -11905,10 +11930,10 @@
           }
         }
       } else if (position !== void 0) {
-        if (Array.isArray(material2)) {
+        if (Array.isArray(material4)) {
           for (let i = 0, il = groups.length; i < il; i++) {
             const group = groups[i];
-            const groupMaterial = material2[group.materialIndex];
+            const groupMaterial = material4[group.materialIndex];
             const start = Math.max(group.start, drawRange.start);
             const end = Math.min(position.count, Math.min(group.start + group.count, drawRange.start + drawRange.count));
             for (let j = start, jl = end; j < jl; j += 3) {
@@ -11930,7 +11955,7 @@
             const a = i;
             const b = i + 1;
             const c = i + 2;
-            intersection = checkGeometryIntersection(this, material2, raycaster, rayLocalSpace, uv, uv1, normal, a, b, c);
+            intersection = checkGeometryIntersection(this, material4, raycaster, rayLocalSpace, uv, uv1, normal, a, b, c);
             if (intersection) {
               intersection.faceIndex = Math.floor(i / 3);
               intersects2.push(intersection);
@@ -11940,12 +11965,12 @@
       }
     }
   };
-  function checkIntersection$1(object, material2, raycaster, ray, pA, pB, pC, point) {
+  function checkIntersection$1(object, material4, raycaster, ray, pA, pB, pC, point) {
     let intersect2;
-    if (material2.side === BackSide) {
+    if (material4.side === BackSide) {
       intersect2 = ray.intersectTriangle(pC, pB, pA, true, point);
     } else {
-      intersect2 = ray.intersectTriangle(pA, pB, pC, material2.side === FrontSide, point);
+      intersect2 = ray.intersectTriangle(pA, pB, pC, material4.side === FrontSide, point);
     }
     if (intersect2 === null) return null;
     _intersectionPointWorld.copy(point);
@@ -11958,11 +11983,11 @@
       object
     };
   }
-  function checkGeometryIntersection(object, material2, raycaster, ray, uv, uv1, normal, a, b, c) {
+  function checkGeometryIntersection(object, material4, raycaster, ray, uv, uv1, normal, a, b, c) {
     object.getVertexPosition(a, _vA$1);
     object.getVertexPosition(b, _vB$1);
     object.getVertexPosition(c, _vC$1);
-    const intersection = checkIntersection$1(object, material2, raycaster, ray, _vA$1, _vB$1, _vC$1, _intersectionPoint);
+    const intersection = checkIntersection$1(object, material4, raycaster, ray, _vA$1, _vB$1, _vC$1, _intersectionPoint);
     if (intersection) {
       const barycoord = new Vector3();
       Triangle.getBarycoord(_intersectionPoint, _vA$1, _vB$1, _vC$1, barycoord);
@@ -12775,7 +12800,7 @@
         )
       };
       const geometry = new BoxGeometry(5, 5, 5);
-      const material2 = new ShaderMaterial({
+      const material4 = new ShaderMaterial({
         name: "CubemapFromEquirect",
         uniforms: cloneUniforms(shader.uniforms),
         vertexShader: shader.vertexShader,
@@ -12783,8 +12808,8 @@
         side: BackSide,
         blending: NoBlending
       });
-      material2.uniforms.tEquirect.value = texture;
-      const mesh4 = new Mesh(geometry, material2);
+      material4.uniforms.tEquirect.value = texture;
+      const mesh4 = new Mesh(geometry, material4);
       const currentMinFilter = texture.minFilter;
       if (texture.minFilter === LinearMipmapLinearFilter) texture.minFilter = LinearFilter;
       const camera2 = new CubeCamera(1, 10, this);
@@ -13695,7 +13720,7 @@
      *
      * @param {(SpriteMaterial|SpriteNodeMaterial)} [material] - The sprite material.
      */
-    constructor(material2 = new SpriteMaterial()) {
+    constructor(material4 = new SpriteMaterial()) {
       super();
       this.isSprite = true;
       this.type = "Sprite";
@@ -13729,7 +13754,7 @@
         _geometry.setAttribute("uv", new InterleavedBufferAttribute(interleavedBuffer, 2, 3, false));
       }
       this.geometry = _geometry;
-      this.material = material2;
+      this.material = material4;
       this.center = new Vector2(0.5, 0.5);
       this.count = 1;
     }
@@ -13869,8 +13894,8 @@
      * @param {Material|Array<Material>} [material] - The mesh material.
      * @param {number} count - The number of instances.
      */
-    constructor(geometry, material2, count) {
-      super(geometry, material2);
+    constructor(geometry, material4, count) {
+      super(geometry, material4);
       this.isInstancedMesh = true;
       this.instanceMatrix = new InstancedBufferAttribute(new Float32Array(count * 16), 16);
       this.instanceColor = null;
@@ -14518,12 +14543,12 @@
      * @param {BufferGeometry} [geometry] - The line geometry.
      * @param {Material|Array<Material>} [material] - The line material.
      */
-    constructor(geometry = new BufferGeometry(), material2 = new LineBasicMaterial()) {
+    constructor(geometry = new BufferGeometry(), material4 = new LineBasicMaterial()) {
       super();
       this.isLine = true;
       this.type = "Line";
       this.geometry = geometry;
-      this.material = material2;
+      this.material = material4;
       this.morphTargetDictionary = void 0;
       this.morphTargetInfluences = void 0;
       this.updateMorphTargets();
@@ -14670,8 +14695,8 @@
      * @param {BufferGeometry} [geometry] - The line geometry.
      * @param {Material|Array<Material>} [material] - The line material.
      */
-    constructor(geometry, material2) {
-      super(geometry, material2);
+    constructor(geometry, material4) {
+      super(geometry, material4);
       this.isLineSegments = true;
       this.type = "LineSegments";
     }
@@ -14737,12 +14762,12 @@
      * @param {BufferGeometry} [geometry] - The points geometry.
      * @param {Material|Array<Material>} [material] - The points material.
      */
-    constructor(geometry = new BufferGeometry(), material2 = new PointsMaterial()) {
+    constructor(geometry = new BufferGeometry(), material4 = new PointsMaterial()) {
       super();
       this.isPoints = true;
       this.type = "Points";
       this.geometry = geometry;
-      this.material = material2;
+      this.material = material4;
       this.morphTargetDictionary = void 0;
       this.morphTargetInfluences = void 0;
       this.updateMorphTargets();
@@ -17047,7 +17072,7 @@
       let p = list;
       let e;
       list = null;
-      let tail2 = null;
+      let tail3 = null;
       numMerges = 0;
       while (p) {
         numMerges++;
@@ -17069,14 +17094,14 @@
             q = q.nextZ;
             qSize--;
           }
-          if (tail2) tail2.nextZ = e;
+          if (tail3) tail3.nextZ = e;
           else list = e;
-          e.prevZ = tail2;
-          tail2 = e;
+          e.prevZ = tail3;
+          tail3 = e;
         }
         p = q;
       }
-      tail2.nextZ = null;
+      tail3.nextZ = null;
       inSize *= 2;
     } while (numMerges > 1);
     return list;
@@ -22436,9 +22461,9 @@
     const defaultState = createBindingState(null);
     let currentState = defaultState;
     let forceUpdate = false;
-    function setup(object, material2, program, geometry, index) {
+    function setup(object, material4, program, geometry, index) {
       let updateBuffers = false;
-      const state = getBindingState(geometry, program, material2);
+      const state = getBindingState(geometry, program, material4);
       if (currentState !== state) {
         currentState = state;
         bindVertexArrayObject(currentState.object);
@@ -22450,7 +22475,7 @@
       }
       if (updateBuffers || forceUpdate) {
         forceUpdate = false;
-        setupVertexAttributes(object, material2, program, geometry);
+        setupVertexAttributes(object, material4, program, geometry);
         if (index !== null) {
           gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, attributes.get(index).buffer);
         }
@@ -22465,8 +22490,8 @@
     function deleteVertexArrayObject(vao) {
       return gl.deleteVertexArray(vao);
     }
-    function getBindingState(geometry, program, material2) {
-      const wireframe = material2.wireframe === true;
+    function getBindingState(geometry, program, material4) {
+      const wireframe = material4.wireframe === true;
       let programMap = bindingStates[geometry.id];
       if (programMap === void 0) {
         programMap = {};
@@ -22596,11 +22621,11 @@
         gl.vertexAttribPointer(index, size, type, normalized, stride, offset);
       }
     }
-    function setupVertexAttributes(object, material2, program, geometry) {
+    function setupVertexAttributes(object, material4, program, geometry) {
       initAttributes();
       const geometryAttributes = geometry.attributes;
       const programAttributes = program.getAttributes();
-      const materialDefaultAttributeValues = material2.defaultAttributeValues;
+      const materialDefaultAttributeValues = material4.defaultAttributeValues;
       for (const name in programAttributes) {
         const programAttribute = programAttributes[name];
         if (programAttribute.location >= 0) {
@@ -22909,9 +22934,9 @@
     this.setGlobalState = function(planes, camera2) {
       globalState = projectPlanes(planes, camera2, 0);
     };
-    this.setState = function(material2, camera2, useCache) {
-      const planes = material2.clippingPlanes, clipIntersection = material2.clipIntersection, clipShadows = material2.clipShadows;
-      const materialProperties = properties.get(material2);
+    this.setState = function(material4, camera2, useCache) {
+      const planes = material4.clippingPlanes, clipIntersection = material4.clipIntersection, clipShadows = material4.clipShadows;
+      const materialProperties = properties.get(material4);
       if (!localClippingEnabled || planes === null || planes.length === 0 || renderingShadows && !clipShadows) {
         if (renderingShadows) {
           projectPlanes(null);
@@ -23206,8 +23231,8 @@
       }
       return cubeUVRenderTarget;
     }
-    _compileMaterial(material2) {
-      const tmpMesh = new Mesh(this._lodPlanes[0], material2);
+    _compileMaterial(material4) {
+      const tmpMesh = new Mesh(this._lodPlanes[0], material4);
       this._renderer.compile(tmpMesh, _flatCamera);
     }
     _sceneToCubeUV(scene2, near, far, cubeUVRenderTarget, position) {
@@ -23289,9 +23314,9 @@
           this._equirectMaterial = _getEquirectMaterial();
         }
       }
-      const material2 = isCubeTexture ? this._cubemapMaterial : this._equirectMaterial;
-      const mesh4 = new Mesh(this._lodPlanes[0], material2);
-      const uniforms = material2.uniforms;
+      const material4 = isCubeTexture ? this._cubemapMaterial : this._equirectMaterial;
+      const mesh4 = new Mesh(this._lodPlanes[0], material4);
+      const uniforms = material4.uniforms;
       uniforms["envMap"].value = texture;
       const size = this._cubeSize;
       _setViewport(cubeUVRenderTarget, 0, 0, 3 * size, 2 * size);
@@ -25437,12 +25462,12 @@
       this.shaderCache = /* @__PURE__ */ new Map();
       this.materialCache = /* @__PURE__ */ new Map();
     }
-    update(material2) {
-      const vertexShader = material2.vertexShader;
-      const fragmentShader = material2.fragmentShader;
+    update(material4) {
+      const vertexShader = material4.vertexShader;
+      const fragmentShader = material4.fragmentShader;
       const vertexShaderStage = this._getShaderStage(vertexShader);
       const fragmentShaderStage = this._getShaderStage(fragmentShader);
-      const materialShaders = this._getShaderCacheForMaterial(material2);
+      const materialShaders = this._getShaderCacheForMaterial(material4);
       if (materialShaders.has(vertexShaderStage) === false) {
         materialShaders.add(vertexShaderStage);
         vertexShaderStage.usedTimes++;
@@ -25453,31 +25478,31 @@
       }
       return this;
     }
-    remove(material2) {
-      const materialShaders = this.materialCache.get(material2);
+    remove(material4) {
+      const materialShaders = this.materialCache.get(material4);
       for (const shaderStage of materialShaders) {
         shaderStage.usedTimes--;
         if (shaderStage.usedTimes === 0) this.shaderCache.delete(shaderStage.code);
       }
-      this.materialCache.delete(material2);
+      this.materialCache.delete(material4);
       return this;
     }
-    getVertexShaderID(material2) {
-      return this._getShaderStage(material2.vertexShader).id;
+    getVertexShaderID(material4) {
+      return this._getShaderStage(material4.vertexShader).id;
     }
-    getFragmentShaderID(material2) {
-      return this._getShaderStage(material2.fragmentShader).id;
+    getFragmentShaderID(material4) {
+      return this._getShaderStage(material4.fragmentShader).id;
     }
     dispose() {
       this.shaderCache.clear();
       this.materialCache.clear();
     }
-    _getShaderCacheForMaterial(material2) {
+    _getShaderCacheForMaterial(material4) {
       const cache = this.materialCache;
-      let set = cache.get(material2);
+      let set = cache.get(material4);
       if (set === void 0) {
         set = /* @__PURE__ */ new Set();
-        cache.set(material2, set);
+        cache.set(material4, set);
       }
       return set;
     }
@@ -25528,17 +25553,17 @@
       if (value === 0) return "uv";
       return `uv${value}`;
     }
-    function getParameters(material2, lights, shadows, scene2, object) {
+    function getParameters(material4, lights, shadows, scene2, object) {
       const fog = scene2.fog;
       const geometry = object.geometry;
-      const environment = material2.isMeshStandardMaterial ? scene2.environment : null;
-      const envMap = (material2.isMeshStandardMaterial ? cubeuvmaps : cubemaps).get(material2.envMap || environment);
+      const environment = material4.isMeshStandardMaterial ? scene2.environment : null;
+      const envMap = (material4.isMeshStandardMaterial ? cubeuvmaps : cubemaps).get(material4.envMap || environment);
       const envMapCubeUVHeight = !!envMap && envMap.mapping === CubeUVReflectionMapping ? envMap.image.height : null;
-      const shaderID = shaderIDs[material2.type];
-      if (material2.precision !== null) {
-        precision = capabilities.getMaxPrecision(material2.precision);
-        if (precision !== material2.precision) {
-          console.warn("THREE.WebGLProgram.getParameters:", material2.precision, "not supported, using", precision, "instead.");
+      const shaderID = shaderIDs[material4.type];
+      if (material4.precision !== null) {
+        precision = capabilities.getMaxPrecision(material4.precision);
+        if (precision !== material4.precision) {
+          console.warn("THREE.WebGLProgram.getParameters:", material4.precision, "not supported, using", precision, "instead.");
         }
       }
       const morphAttribute = geometry.morphAttributes.position || geometry.morphAttributes.normal || geometry.morphAttributes.color;
@@ -25554,68 +25579,68 @@
         vertexShader = shader.vertexShader;
         fragmentShader = shader.fragmentShader;
       } else {
-        vertexShader = material2.vertexShader;
-        fragmentShader = material2.fragmentShader;
-        _customShaders.update(material2);
-        customVertexShaderID = _customShaders.getVertexShaderID(material2);
-        customFragmentShaderID = _customShaders.getFragmentShaderID(material2);
+        vertexShader = material4.vertexShader;
+        fragmentShader = material4.fragmentShader;
+        _customShaders.update(material4);
+        customVertexShaderID = _customShaders.getVertexShaderID(material4);
+        customFragmentShaderID = _customShaders.getFragmentShaderID(material4);
       }
       const currentRenderTarget = renderer2.getRenderTarget();
       const reversedDepthBuffer = renderer2.state.buffers.depth.getReversed();
       const IS_INSTANCEDMESH = object.isInstancedMesh === true;
       const IS_BATCHEDMESH = object.isBatchedMesh === true;
-      const HAS_MAP = !!material2.map;
-      const HAS_MATCAP = !!material2.matcap;
+      const HAS_MAP = !!material4.map;
+      const HAS_MATCAP = !!material4.matcap;
       const HAS_ENVMAP = !!envMap;
-      const HAS_AOMAP = !!material2.aoMap;
-      const HAS_LIGHTMAP = !!material2.lightMap;
-      const HAS_BUMPMAP = !!material2.bumpMap;
-      const HAS_NORMALMAP = !!material2.normalMap;
-      const HAS_DISPLACEMENTMAP = !!material2.displacementMap;
-      const HAS_EMISSIVEMAP = !!material2.emissiveMap;
-      const HAS_METALNESSMAP = !!material2.metalnessMap;
-      const HAS_ROUGHNESSMAP = !!material2.roughnessMap;
-      const HAS_ANISOTROPY = material2.anisotropy > 0;
-      const HAS_CLEARCOAT = material2.clearcoat > 0;
-      const HAS_DISPERSION = material2.dispersion > 0;
-      const HAS_IRIDESCENCE = material2.iridescence > 0;
-      const HAS_SHEEN = material2.sheen > 0;
-      const HAS_TRANSMISSION = material2.transmission > 0;
-      const HAS_ANISOTROPYMAP = HAS_ANISOTROPY && !!material2.anisotropyMap;
-      const HAS_CLEARCOATMAP = HAS_CLEARCOAT && !!material2.clearcoatMap;
-      const HAS_CLEARCOAT_NORMALMAP = HAS_CLEARCOAT && !!material2.clearcoatNormalMap;
-      const HAS_CLEARCOAT_ROUGHNESSMAP = HAS_CLEARCOAT && !!material2.clearcoatRoughnessMap;
-      const HAS_IRIDESCENCEMAP = HAS_IRIDESCENCE && !!material2.iridescenceMap;
-      const HAS_IRIDESCENCE_THICKNESSMAP = HAS_IRIDESCENCE && !!material2.iridescenceThicknessMap;
-      const HAS_SHEEN_COLORMAP = HAS_SHEEN && !!material2.sheenColorMap;
-      const HAS_SHEEN_ROUGHNESSMAP = HAS_SHEEN && !!material2.sheenRoughnessMap;
-      const HAS_SPECULARMAP = !!material2.specularMap;
-      const HAS_SPECULAR_COLORMAP = !!material2.specularColorMap;
-      const HAS_SPECULAR_INTENSITYMAP = !!material2.specularIntensityMap;
-      const HAS_TRANSMISSIONMAP = HAS_TRANSMISSION && !!material2.transmissionMap;
-      const HAS_THICKNESSMAP = HAS_TRANSMISSION && !!material2.thicknessMap;
-      const HAS_GRADIENTMAP = !!material2.gradientMap;
-      const HAS_ALPHAMAP = !!material2.alphaMap;
-      const HAS_ALPHATEST = material2.alphaTest > 0;
-      const HAS_ALPHAHASH = !!material2.alphaHash;
-      const HAS_EXTENSIONS = !!material2.extensions;
+      const HAS_AOMAP = !!material4.aoMap;
+      const HAS_LIGHTMAP = !!material4.lightMap;
+      const HAS_BUMPMAP = !!material4.bumpMap;
+      const HAS_NORMALMAP = !!material4.normalMap;
+      const HAS_DISPLACEMENTMAP = !!material4.displacementMap;
+      const HAS_EMISSIVEMAP = !!material4.emissiveMap;
+      const HAS_METALNESSMAP = !!material4.metalnessMap;
+      const HAS_ROUGHNESSMAP = !!material4.roughnessMap;
+      const HAS_ANISOTROPY = material4.anisotropy > 0;
+      const HAS_CLEARCOAT = material4.clearcoat > 0;
+      const HAS_DISPERSION = material4.dispersion > 0;
+      const HAS_IRIDESCENCE = material4.iridescence > 0;
+      const HAS_SHEEN = material4.sheen > 0;
+      const HAS_TRANSMISSION = material4.transmission > 0;
+      const HAS_ANISOTROPYMAP = HAS_ANISOTROPY && !!material4.anisotropyMap;
+      const HAS_CLEARCOATMAP = HAS_CLEARCOAT && !!material4.clearcoatMap;
+      const HAS_CLEARCOAT_NORMALMAP = HAS_CLEARCOAT && !!material4.clearcoatNormalMap;
+      const HAS_CLEARCOAT_ROUGHNESSMAP = HAS_CLEARCOAT && !!material4.clearcoatRoughnessMap;
+      const HAS_IRIDESCENCEMAP = HAS_IRIDESCENCE && !!material4.iridescenceMap;
+      const HAS_IRIDESCENCE_THICKNESSMAP = HAS_IRIDESCENCE && !!material4.iridescenceThicknessMap;
+      const HAS_SHEEN_COLORMAP = HAS_SHEEN && !!material4.sheenColorMap;
+      const HAS_SHEEN_ROUGHNESSMAP = HAS_SHEEN && !!material4.sheenRoughnessMap;
+      const HAS_SPECULARMAP = !!material4.specularMap;
+      const HAS_SPECULAR_COLORMAP = !!material4.specularColorMap;
+      const HAS_SPECULAR_INTENSITYMAP = !!material4.specularIntensityMap;
+      const HAS_TRANSMISSIONMAP = HAS_TRANSMISSION && !!material4.transmissionMap;
+      const HAS_THICKNESSMAP = HAS_TRANSMISSION && !!material4.thicknessMap;
+      const HAS_GRADIENTMAP = !!material4.gradientMap;
+      const HAS_ALPHAMAP = !!material4.alphaMap;
+      const HAS_ALPHATEST = material4.alphaTest > 0;
+      const HAS_ALPHAHASH = !!material4.alphaHash;
+      const HAS_EXTENSIONS = !!material4.extensions;
       let toneMapping = NoToneMapping;
-      if (material2.toneMapped) {
+      if (material4.toneMapped) {
         if (currentRenderTarget === null || currentRenderTarget.isXRRenderTarget === true) {
           toneMapping = renderer2.toneMapping;
         }
       }
       const parameters = {
         shaderID,
-        shaderType: material2.type,
-        shaderName: material2.name,
+        shaderType: material4.type,
+        shaderName: material4.name,
         vertexShader,
         fragmentShader,
-        defines: material2.defines,
+        defines: material4.defines,
         customVertexShaderID,
         customFragmentShaderID,
-        isRawShaderMaterial: material2.isRawShaderMaterial === true,
-        glslVersion: material2.glslVersion,
+        isRawShaderMaterial: material4.isRawShaderMaterial === true,
+        glslVersion: material4.glslVersion,
         precision,
         batching: IS_BATCHEDMESH,
         batchingColor: IS_BATCHEDMESH && object._colorsTexture !== null,
@@ -25624,7 +25649,7 @@
         instancingMorph: IS_INSTANCEDMESH && object.morphTexture !== null,
         supportsVertexTextures: SUPPORTS_VERTEX_TEXTURES,
         outputColorSpace: currentRenderTarget === null ? renderer2.outputColorSpace : currentRenderTarget.isXRRenderTarget === true ? currentRenderTarget.texture.colorSpace : LinearSRGBColorSpace,
-        alphaToCoverage: !!material2.alphaToCoverage,
+        alphaToCoverage: !!material4.alphaToCoverage,
         map: HAS_MAP,
         matcap: HAS_MATCAP,
         envMap: HAS_ENVMAP,
@@ -25636,8 +25661,8 @@
         normalMap: HAS_NORMALMAP,
         displacementMap: SUPPORTS_VERTEX_TEXTURES && HAS_DISPLACEMENTMAP,
         emissiveMap: HAS_EMISSIVEMAP,
-        normalMapObjectSpace: HAS_NORMALMAP && material2.normalMapType === ObjectSpaceNormalMap,
-        normalMapTangentSpace: HAS_NORMALMAP && material2.normalMapType === TangentSpaceNormalMap,
+        normalMapObjectSpace: HAS_NORMALMAP && material4.normalMapType === ObjectSpaceNormalMap,
+        normalMapTangentSpace: HAS_NORMALMAP && material4.normalMapType === TangentSpaceNormalMap,
         metalnessMap: HAS_METALNESSMAP,
         roughnessMap: HAS_ROUGHNESSMAP,
         anisotropy: HAS_ANISOTROPY,
@@ -25660,45 +25685,45 @@
         transmissionMap: HAS_TRANSMISSIONMAP,
         thicknessMap: HAS_THICKNESSMAP,
         gradientMap: HAS_GRADIENTMAP,
-        opaque: material2.transparent === false && material2.blending === NormalBlending && material2.alphaToCoverage === false,
+        opaque: material4.transparent === false && material4.blending === NormalBlending && material4.alphaToCoverage === false,
         alphaMap: HAS_ALPHAMAP,
         alphaTest: HAS_ALPHATEST,
         alphaHash: HAS_ALPHAHASH,
-        combine: material2.combine,
+        combine: material4.combine,
         //
-        mapUv: HAS_MAP && getChannel(material2.map.channel),
-        aoMapUv: HAS_AOMAP && getChannel(material2.aoMap.channel),
-        lightMapUv: HAS_LIGHTMAP && getChannel(material2.lightMap.channel),
-        bumpMapUv: HAS_BUMPMAP && getChannel(material2.bumpMap.channel),
-        normalMapUv: HAS_NORMALMAP && getChannel(material2.normalMap.channel),
-        displacementMapUv: HAS_DISPLACEMENTMAP && getChannel(material2.displacementMap.channel),
-        emissiveMapUv: HAS_EMISSIVEMAP && getChannel(material2.emissiveMap.channel),
-        metalnessMapUv: HAS_METALNESSMAP && getChannel(material2.metalnessMap.channel),
-        roughnessMapUv: HAS_ROUGHNESSMAP && getChannel(material2.roughnessMap.channel),
-        anisotropyMapUv: HAS_ANISOTROPYMAP && getChannel(material2.anisotropyMap.channel),
-        clearcoatMapUv: HAS_CLEARCOATMAP && getChannel(material2.clearcoatMap.channel),
-        clearcoatNormalMapUv: HAS_CLEARCOAT_NORMALMAP && getChannel(material2.clearcoatNormalMap.channel),
-        clearcoatRoughnessMapUv: HAS_CLEARCOAT_ROUGHNESSMAP && getChannel(material2.clearcoatRoughnessMap.channel),
-        iridescenceMapUv: HAS_IRIDESCENCEMAP && getChannel(material2.iridescenceMap.channel),
-        iridescenceThicknessMapUv: HAS_IRIDESCENCE_THICKNESSMAP && getChannel(material2.iridescenceThicknessMap.channel),
-        sheenColorMapUv: HAS_SHEEN_COLORMAP && getChannel(material2.sheenColorMap.channel),
-        sheenRoughnessMapUv: HAS_SHEEN_ROUGHNESSMAP && getChannel(material2.sheenRoughnessMap.channel),
-        specularMapUv: HAS_SPECULARMAP && getChannel(material2.specularMap.channel),
-        specularColorMapUv: HAS_SPECULAR_COLORMAP && getChannel(material2.specularColorMap.channel),
-        specularIntensityMapUv: HAS_SPECULAR_INTENSITYMAP && getChannel(material2.specularIntensityMap.channel),
-        transmissionMapUv: HAS_TRANSMISSIONMAP && getChannel(material2.transmissionMap.channel),
-        thicknessMapUv: HAS_THICKNESSMAP && getChannel(material2.thicknessMap.channel),
-        alphaMapUv: HAS_ALPHAMAP && getChannel(material2.alphaMap.channel),
+        mapUv: HAS_MAP && getChannel(material4.map.channel),
+        aoMapUv: HAS_AOMAP && getChannel(material4.aoMap.channel),
+        lightMapUv: HAS_LIGHTMAP && getChannel(material4.lightMap.channel),
+        bumpMapUv: HAS_BUMPMAP && getChannel(material4.bumpMap.channel),
+        normalMapUv: HAS_NORMALMAP && getChannel(material4.normalMap.channel),
+        displacementMapUv: HAS_DISPLACEMENTMAP && getChannel(material4.displacementMap.channel),
+        emissiveMapUv: HAS_EMISSIVEMAP && getChannel(material4.emissiveMap.channel),
+        metalnessMapUv: HAS_METALNESSMAP && getChannel(material4.metalnessMap.channel),
+        roughnessMapUv: HAS_ROUGHNESSMAP && getChannel(material4.roughnessMap.channel),
+        anisotropyMapUv: HAS_ANISOTROPYMAP && getChannel(material4.anisotropyMap.channel),
+        clearcoatMapUv: HAS_CLEARCOATMAP && getChannel(material4.clearcoatMap.channel),
+        clearcoatNormalMapUv: HAS_CLEARCOAT_NORMALMAP && getChannel(material4.clearcoatNormalMap.channel),
+        clearcoatRoughnessMapUv: HAS_CLEARCOAT_ROUGHNESSMAP && getChannel(material4.clearcoatRoughnessMap.channel),
+        iridescenceMapUv: HAS_IRIDESCENCEMAP && getChannel(material4.iridescenceMap.channel),
+        iridescenceThicknessMapUv: HAS_IRIDESCENCE_THICKNESSMAP && getChannel(material4.iridescenceThicknessMap.channel),
+        sheenColorMapUv: HAS_SHEEN_COLORMAP && getChannel(material4.sheenColorMap.channel),
+        sheenRoughnessMapUv: HAS_SHEEN_ROUGHNESSMAP && getChannel(material4.sheenRoughnessMap.channel),
+        specularMapUv: HAS_SPECULARMAP && getChannel(material4.specularMap.channel),
+        specularColorMapUv: HAS_SPECULAR_COLORMAP && getChannel(material4.specularColorMap.channel),
+        specularIntensityMapUv: HAS_SPECULAR_INTENSITYMAP && getChannel(material4.specularIntensityMap.channel),
+        transmissionMapUv: HAS_TRANSMISSIONMAP && getChannel(material4.transmissionMap.channel),
+        thicknessMapUv: HAS_THICKNESSMAP && getChannel(material4.thicknessMap.channel),
+        alphaMapUv: HAS_ALPHAMAP && getChannel(material4.alphaMap.channel),
         //
         vertexTangents: !!geometry.attributes.tangent && (HAS_NORMALMAP || HAS_ANISOTROPY),
-        vertexColors: material2.vertexColors,
-        vertexAlphas: material2.vertexColors === true && !!geometry.attributes.color && geometry.attributes.color.itemSize === 4,
+        vertexColors: material4.vertexColors,
+        vertexAlphas: material4.vertexColors === true && !!geometry.attributes.color && geometry.attributes.color.itemSize === 4,
         pointsUvs: object.isPoints === true && !!geometry.attributes.uv && (HAS_MAP || HAS_ALPHAMAP),
         fog: !!fog,
-        useFog: material2.fog === true,
+        useFog: material4.fog === true,
         fogExp2: !!fog && fog.isFogExp2,
-        flatShading: material2.flatShading === true && material2.wireframe === false,
-        sizeAttenuation: material2.sizeAttenuation === true,
+        flatShading: material4.flatShading === true && material4.wireframe === false,
+        sizeAttenuation: material4.sizeAttenuation === true,
         logarithmicDepthBuffer,
         reversedDepthBuffer,
         skinning: object.isSkinnedMesh === true,
@@ -25720,22 +25745,22 @@
         numLightProbes: lights.numLightProbes,
         numClippingPlanes: clipping.numPlanes,
         numClipIntersection: clipping.numIntersection,
-        dithering: material2.dithering,
+        dithering: material4.dithering,
         shadowMapEnabled: renderer2.shadowMap.enabled && shadows.length > 0,
         shadowMapType: renderer2.shadowMap.type,
         toneMapping,
-        decodeVideoTexture: HAS_MAP && material2.map.isVideoTexture === true && ColorManagement.getTransfer(material2.map.colorSpace) === SRGBTransfer,
-        decodeVideoTextureEmissive: HAS_EMISSIVEMAP && material2.emissiveMap.isVideoTexture === true && ColorManagement.getTransfer(material2.emissiveMap.colorSpace) === SRGBTransfer,
-        premultipliedAlpha: material2.premultipliedAlpha,
-        doubleSided: material2.side === DoubleSide,
-        flipSided: material2.side === BackSide,
-        useDepthPacking: material2.depthPacking >= 0,
-        depthPacking: material2.depthPacking || 0,
-        index0AttributeName: material2.index0AttributeName,
-        extensionClipCullDistance: HAS_EXTENSIONS && material2.extensions.clipCullDistance === true && extensions.has("WEBGL_clip_cull_distance"),
-        extensionMultiDraw: (HAS_EXTENSIONS && material2.extensions.multiDraw === true || IS_BATCHEDMESH) && extensions.has("WEBGL_multi_draw"),
+        decodeVideoTexture: HAS_MAP && material4.map.isVideoTexture === true && ColorManagement.getTransfer(material4.map.colorSpace) === SRGBTransfer,
+        decodeVideoTextureEmissive: HAS_EMISSIVEMAP && material4.emissiveMap.isVideoTexture === true && ColorManagement.getTransfer(material4.emissiveMap.colorSpace) === SRGBTransfer,
+        premultipliedAlpha: material4.premultipliedAlpha,
+        doubleSided: material4.side === DoubleSide,
+        flipSided: material4.side === BackSide,
+        useDepthPacking: material4.depthPacking >= 0,
+        depthPacking: material4.depthPacking || 0,
+        index0AttributeName: material4.index0AttributeName,
+        extensionClipCullDistance: HAS_EXTENSIONS && material4.extensions.clipCullDistance === true && extensions.has("WEBGL_clip_cull_distance"),
+        extensionMultiDraw: (HAS_EXTENSIONS && material4.extensions.multiDraw === true || IS_BATCHEDMESH) && extensions.has("WEBGL_multi_draw"),
         rendererExtensionParallelShaderCompile: extensions.has("KHR_parallel_shader_compile"),
-        customProgramCacheKey: material2.customProgramCacheKey()
+        customProgramCacheKey: material4.customProgramCacheKey()
       };
       parameters.vertexUv1s = _activeChannels.has(1);
       parameters.vertexUv2s = _activeChannels.has(2);
@@ -25911,14 +25936,14 @@
         _programLayers.enable(21);
       array.push(_programLayers.mask);
     }
-    function getUniforms(material2) {
-      const shaderID = shaderIDs[material2.type];
+    function getUniforms(material4) {
+      const shaderID = shaderIDs[material4.type];
       let uniforms;
       if (shaderID) {
         const shader = ShaderLib[shaderID];
         uniforms = UniformsUtils.clone(shader.uniforms);
       } else {
-        uniforms = material2.uniforms;
+        uniforms = material4.uniforms;
       }
       return uniforms;
     }
@@ -25946,8 +25971,8 @@
         program.destroy();
       }
     }
-    function releaseShaderCache(material2) {
-      _customShaders.remove(material2);
+    function releaseShaderCache(material4) {
+      _customShaders.remove(material4);
     }
     function dispose() {
       _customShaders.dispose();
@@ -26030,14 +26055,14 @@
       transmissive.length = 0;
       transparent.length = 0;
     }
-    function getNextRenderItem(object, geometry, material2, groupOrder, z, group) {
+    function getNextRenderItem(object, geometry, material4, groupOrder, z, group) {
       let renderItem = renderItems[renderItemsIndex];
       if (renderItem === void 0) {
         renderItem = {
           id: object.id,
           object,
           geometry,
-          material: material2,
+          material: material4,
           groupOrder,
           renderOrder: object.renderOrder,
           z,
@@ -26048,7 +26073,7 @@
         renderItem.id = object.id;
         renderItem.object = object;
         renderItem.geometry = geometry;
-        renderItem.material = material2;
+        renderItem.material = material4;
         renderItem.groupOrder = groupOrder;
         renderItem.renderOrder = object.renderOrder;
         renderItem.z = z;
@@ -26057,21 +26082,21 @@
       renderItemsIndex++;
       return renderItem;
     }
-    function push(object, geometry, material2, groupOrder, z, group) {
-      const renderItem = getNextRenderItem(object, geometry, material2, groupOrder, z, group);
-      if (material2.transmission > 0) {
+    function push(object, geometry, material4, groupOrder, z, group) {
+      const renderItem = getNextRenderItem(object, geometry, material4, groupOrder, z, group);
+      if (material4.transmission > 0) {
         transmissive.push(renderItem);
-      } else if (material2.transparent === true) {
+      } else if (material4.transparent === true) {
         transparent.push(renderItem);
       } else {
         opaque.push(renderItem);
       }
     }
-    function unshift(object, geometry, material2, groupOrder, z, group) {
-      const renderItem = getNextRenderItem(object, geometry, material2, groupOrder, z, group);
-      if (material2.transmission > 0) {
+    function unshift(object, geometry, material4, groupOrder, z, group) {
+      const renderItem = getNextRenderItem(object, geometry, material4, groupOrder, z, group);
+      if (material4.transmission > 0) {
         transmissive.unshift(renderItem);
-      } else if (material2.transparent === true) {
+      } else if (material4.transparent === true) {
         transparent.unshift(renderItem);
       } else {
         opaque.unshift(renderItem);
@@ -26689,15 +26714,15 @@
       renderer2.clear();
       renderer2.renderBufferDirect(camera2, null, geometry, shadowMaterialHorizontal, fullScreenMesh, null);
     }
-    function getDepthMaterial(object, material2, light, type) {
+    function getDepthMaterial(object, material4, light, type) {
       let result = null;
       const customMaterial = light.isPointLight === true ? object.customDistanceMaterial : object.customDepthMaterial;
       if (customMaterial !== void 0) {
         result = customMaterial;
       } else {
         result = light.isPointLight === true ? _distanceMaterial : _depthMaterial;
-        if (renderer2.localClippingEnabled && material2.clipShadows === true && Array.isArray(material2.clippingPlanes) && material2.clippingPlanes.length !== 0 || material2.displacementMap && material2.displacementScale !== 0 || material2.alphaMap && material2.alphaTest > 0 || material2.map && material2.alphaTest > 0 || material2.alphaToCoverage === true) {
-          const keyA = result.uuid, keyB = material2.uuid;
+        if (renderer2.localClippingEnabled && material4.clipShadows === true && Array.isArray(material4.clippingPlanes) && material4.clippingPlanes.length !== 0 || material4.displacementMap && material4.displacementScale !== 0 || material4.alphaMap && material4.alphaTest > 0 || material4.map && material4.alphaTest > 0 || material4.alphaToCoverage === true) {
+          const keyA = result.uuid, keyB = material4.uuid;
           let materialsForVariant = _materialCache[keyA];
           if (materialsForVariant === void 0) {
             materialsForVariant = {};
@@ -26707,29 +26732,29 @@
           if (cachedMaterial === void 0) {
             cachedMaterial = result.clone();
             materialsForVariant[keyB] = cachedMaterial;
-            material2.addEventListener("dispose", onMaterialDispose);
+            material4.addEventListener("dispose", onMaterialDispose);
           }
           result = cachedMaterial;
         }
       }
-      result.visible = material2.visible;
-      result.wireframe = material2.wireframe;
+      result.visible = material4.visible;
+      result.wireframe = material4.wireframe;
       if (type === VSMShadowMap) {
-        result.side = material2.shadowSide !== null ? material2.shadowSide : material2.side;
+        result.side = material4.shadowSide !== null ? material4.shadowSide : material4.side;
       } else {
-        result.side = material2.shadowSide !== null ? material2.shadowSide : shadowSide[material2.side];
+        result.side = material4.shadowSide !== null ? material4.shadowSide : shadowSide[material4.side];
       }
-      result.alphaMap = material2.alphaMap;
-      result.alphaTest = material2.alphaToCoverage === true ? 0.5 : material2.alphaTest;
-      result.map = material2.map;
-      result.clipShadows = material2.clipShadows;
-      result.clippingPlanes = material2.clippingPlanes;
-      result.clipIntersection = material2.clipIntersection;
-      result.displacementMap = material2.displacementMap;
-      result.displacementScale = material2.displacementScale;
-      result.displacementBias = material2.displacementBias;
-      result.wireframeLinewidth = material2.wireframeLinewidth;
-      result.linewidth = material2.linewidth;
+      result.alphaMap = material4.alphaMap;
+      result.alphaTest = material4.alphaToCoverage === true ? 0.5 : material4.alphaTest;
+      result.map = material4.map;
+      result.clipShadows = material4.clipShadows;
+      result.clippingPlanes = material4.clippingPlanes;
+      result.clipIntersection = material4.clipIntersection;
+      result.displacementMap = material4.displacementMap;
+      result.displacementScale = material4.displacementScale;
+      result.displacementBias = material4.displacementBias;
+      result.wireframeLinewidth = material4.wireframeLinewidth;
+      result.linewidth = material4.linewidth;
       if (light.isPointLight === true && result.isMeshDistanceMaterial === true) {
         const materialProperties = renderer2.properties.get(result);
         materialProperties.light = light;
@@ -26743,12 +26768,12 @@
         if ((object.castShadow || object.receiveShadow && type === VSMShadowMap) && (!object.frustumCulled || _frustum.intersectsObject(object))) {
           object.modelViewMatrix.multiplyMatrices(shadowCamera.matrixWorldInverse, object.matrixWorld);
           const geometry = objects.update(object);
-          const material2 = object.material;
-          if (Array.isArray(material2)) {
+          const material4 = object.material;
+          if (Array.isArray(material4)) {
             const groups = geometry.groups;
             for (let k = 0, kl = groups.length; k < kl; k++) {
               const group = groups[k];
-              const groupMaterial = material2[group.materialIndex];
+              const groupMaterial = material4[group.materialIndex];
               if (groupMaterial && groupMaterial.visible) {
                 const depthMaterial = getDepthMaterial(object, groupMaterial, light, type);
                 object.onBeforeShadow(renderer2, object, camera2, shadowCamera, geometry, depthMaterial, group);
@@ -26756,8 +26781,8 @@
                 object.onAfterShadow(renderer2, object, camera2, shadowCamera, geometry, depthMaterial, group);
               }
             }
-          } else if (material2.visible) {
-            const depthMaterial = getDepthMaterial(object, material2, light, type);
+          } else if (material4.visible) {
+            const depthMaterial = getDepthMaterial(object, material4, light, type);
             object.onBeforeShadow(renderer2, object, camera2, shadowCamera, geometry, depthMaterial, null);
             renderer2.renderBufferDirect(shadowCamera, null, geometry, depthMaterial, object, null);
             object.onAfterShadow(renderer2, object, camera2, shadowCamera, geometry, depthMaterial, null);
@@ -26770,8 +26795,8 @@
       }
     }
     function onMaterialDispose(event) {
-      const material2 = event.target;
-      material2.removeEventListener("dispose", onMaterialDispose);
+      const material4 = event.target;
+      material4.removeEventListener("dispose", onMaterialDispose);
       for (const id in _materialCache) {
         const cache = _materialCache[id];
         const uuid = event.target.uuid;
@@ -27231,25 +27256,25 @@
       currentBlending = blending;
       currentPremultipledAlpha = false;
     }
-    function setMaterial(material2, frontFaceCW) {
-      material2.side === DoubleSide ? disable(gl.CULL_FACE) : enable(gl.CULL_FACE);
-      let flipSided = material2.side === BackSide;
+    function setMaterial(material4, frontFaceCW) {
+      material4.side === DoubleSide ? disable(gl.CULL_FACE) : enable(gl.CULL_FACE);
+      let flipSided = material4.side === BackSide;
       if (frontFaceCW) flipSided = !flipSided;
       setFlipSided(flipSided);
-      material2.blending === NormalBlending && material2.transparent === false ? setBlending(NoBlending) : setBlending(material2.blending, material2.blendEquation, material2.blendSrc, material2.blendDst, material2.blendEquationAlpha, material2.blendSrcAlpha, material2.blendDstAlpha, material2.blendColor, material2.blendAlpha, material2.premultipliedAlpha);
-      depthBuffer.setFunc(material2.depthFunc);
-      depthBuffer.setTest(material2.depthTest);
-      depthBuffer.setMask(material2.depthWrite);
-      colorBuffer.setMask(material2.colorWrite);
-      const stencilWrite = material2.stencilWrite;
+      material4.blending === NormalBlending && material4.transparent === false ? setBlending(NoBlending) : setBlending(material4.blending, material4.blendEquation, material4.blendSrc, material4.blendDst, material4.blendEquationAlpha, material4.blendSrcAlpha, material4.blendDstAlpha, material4.blendColor, material4.blendAlpha, material4.premultipliedAlpha);
+      depthBuffer.setFunc(material4.depthFunc);
+      depthBuffer.setTest(material4.depthTest);
+      depthBuffer.setMask(material4.depthWrite);
+      colorBuffer.setMask(material4.colorWrite);
+      const stencilWrite = material4.stencilWrite;
       stencilBuffer.setTest(stencilWrite);
       if (stencilWrite) {
-        stencilBuffer.setMask(material2.stencilWriteMask);
-        stencilBuffer.setFunc(material2.stencilFunc, material2.stencilRef, material2.stencilFuncMask);
-        stencilBuffer.setOp(material2.stencilFail, material2.stencilZFail, material2.stencilZPass);
+        stencilBuffer.setMask(material4.stencilWriteMask);
+        stencilBuffer.setFunc(material4.stencilFunc, material4.stencilRef, material4.stencilFuncMask);
+        stencilBuffer.setOp(material4.stencilFail, material4.stencilZFail, material4.stencilZPass);
       }
-      setPolygonOffset(material2.polygonOffset, material2.polygonOffsetFactor, material2.polygonOffsetUnits);
-      material2.alphaToCoverage === true ? enable(gl.SAMPLE_ALPHA_TO_COVERAGE) : disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+      setPolygonOffset(material4.polygonOffset, material4.polygonOffsetFactor, material4.polygonOffsetUnits);
+      material4.alphaToCoverage === true ? enable(gl.SAMPLE_ALPHA_TO_COVERAGE) : disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     }
     function setFlipSided(flipSided) {
       if (currentFlipSided !== flipSided) {
@@ -28930,7 +28955,7 @@ void main() {
       if (this.texture !== null) {
         if (this.mesh === null) {
           const viewport = cameraXR.cameras[0].viewport;
-          const material2 = new ShaderMaterial({
+          const material4 = new ShaderMaterial({
             vertexShader: _occlusion_vertex,
             fragmentShader: _occlusion_fragment,
             uniforms: {
@@ -28939,7 +28964,7 @@ void main() {
               depthHeight: { value: viewport.w }
             }
           });
-          this.mesh = new Mesh(new PlaneGeometry(20, 20), material2);
+          this.mesh = new Mesh(new PlaneGeometry(20, 20), material4);
         }
       }
       return this.mesh;
@@ -29471,99 +29496,99 @@ void main() {
         uniforms.fogDensity.value = fog.density;
       }
     }
-    function refreshMaterialUniforms(uniforms, material2, pixelRatio, height, transmissionRenderTarget) {
-      if (material2.isMeshBasicMaterial) {
-        refreshUniformsCommon(uniforms, material2);
-      } else if (material2.isMeshLambertMaterial) {
-        refreshUniformsCommon(uniforms, material2);
-      } else if (material2.isMeshToonMaterial) {
-        refreshUniformsCommon(uniforms, material2);
-        refreshUniformsToon(uniforms, material2);
-      } else if (material2.isMeshPhongMaterial) {
-        refreshUniformsCommon(uniforms, material2);
-        refreshUniformsPhong(uniforms, material2);
-      } else if (material2.isMeshStandardMaterial) {
-        refreshUniformsCommon(uniforms, material2);
-        refreshUniformsStandard(uniforms, material2);
-        if (material2.isMeshPhysicalMaterial) {
-          refreshUniformsPhysical(uniforms, material2, transmissionRenderTarget);
+    function refreshMaterialUniforms(uniforms, material4, pixelRatio, height, transmissionRenderTarget) {
+      if (material4.isMeshBasicMaterial) {
+        refreshUniformsCommon(uniforms, material4);
+      } else if (material4.isMeshLambertMaterial) {
+        refreshUniformsCommon(uniforms, material4);
+      } else if (material4.isMeshToonMaterial) {
+        refreshUniformsCommon(uniforms, material4);
+        refreshUniformsToon(uniforms, material4);
+      } else if (material4.isMeshPhongMaterial) {
+        refreshUniformsCommon(uniforms, material4);
+        refreshUniformsPhong(uniforms, material4);
+      } else if (material4.isMeshStandardMaterial) {
+        refreshUniformsCommon(uniforms, material4);
+        refreshUniformsStandard(uniforms, material4);
+        if (material4.isMeshPhysicalMaterial) {
+          refreshUniformsPhysical(uniforms, material4, transmissionRenderTarget);
         }
-      } else if (material2.isMeshMatcapMaterial) {
-        refreshUniformsCommon(uniforms, material2);
-        refreshUniformsMatcap(uniforms, material2);
-      } else if (material2.isMeshDepthMaterial) {
-        refreshUniformsCommon(uniforms, material2);
-      } else if (material2.isMeshDistanceMaterial) {
-        refreshUniformsCommon(uniforms, material2);
-        refreshUniformsDistance(uniforms, material2);
-      } else if (material2.isMeshNormalMaterial) {
-        refreshUniformsCommon(uniforms, material2);
-      } else if (material2.isLineBasicMaterial) {
-        refreshUniformsLine(uniforms, material2);
-        if (material2.isLineDashedMaterial) {
-          refreshUniformsDash(uniforms, material2);
+      } else if (material4.isMeshMatcapMaterial) {
+        refreshUniformsCommon(uniforms, material4);
+        refreshUniformsMatcap(uniforms, material4);
+      } else if (material4.isMeshDepthMaterial) {
+        refreshUniformsCommon(uniforms, material4);
+      } else if (material4.isMeshDistanceMaterial) {
+        refreshUniformsCommon(uniforms, material4);
+        refreshUniformsDistance(uniforms, material4);
+      } else if (material4.isMeshNormalMaterial) {
+        refreshUniformsCommon(uniforms, material4);
+      } else if (material4.isLineBasicMaterial) {
+        refreshUniformsLine(uniforms, material4);
+        if (material4.isLineDashedMaterial) {
+          refreshUniformsDash(uniforms, material4);
         }
-      } else if (material2.isPointsMaterial) {
-        refreshUniformsPoints(uniforms, material2, pixelRatio, height);
-      } else if (material2.isSpriteMaterial) {
-        refreshUniformsSprites(uniforms, material2);
-      } else if (material2.isShadowMaterial) {
-        uniforms.color.value.copy(material2.color);
-        uniforms.opacity.value = material2.opacity;
-      } else if (material2.isShaderMaterial) {
-        material2.uniformsNeedUpdate = false;
+      } else if (material4.isPointsMaterial) {
+        refreshUniformsPoints(uniforms, material4, pixelRatio, height);
+      } else if (material4.isSpriteMaterial) {
+        refreshUniformsSprites(uniforms, material4);
+      } else if (material4.isShadowMaterial) {
+        uniforms.color.value.copy(material4.color);
+        uniforms.opacity.value = material4.opacity;
+      } else if (material4.isShaderMaterial) {
+        material4.uniformsNeedUpdate = false;
       }
     }
-    function refreshUniformsCommon(uniforms, material2) {
-      uniforms.opacity.value = material2.opacity;
-      if (material2.color) {
-        uniforms.diffuse.value.copy(material2.color);
+    function refreshUniformsCommon(uniforms, material4) {
+      uniforms.opacity.value = material4.opacity;
+      if (material4.color) {
+        uniforms.diffuse.value.copy(material4.color);
       }
-      if (material2.emissive) {
-        uniforms.emissive.value.copy(material2.emissive).multiplyScalar(material2.emissiveIntensity);
+      if (material4.emissive) {
+        uniforms.emissive.value.copy(material4.emissive).multiplyScalar(material4.emissiveIntensity);
       }
-      if (material2.map) {
-        uniforms.map.value = material2.map;
-        refreshTransformUniform(material2.map, uniforms.mapTransform);
+      if (material4.map) {
+        uniforms.map.value = material4.map;
+        refreshTransformUniform(material4.map, uniforms.mapTransform);
       }
-      if (material2.alphaMap) {
-        uniforms.alphaMap.value = material2.alphaMap;
-        refreshTransformUniform(material2.alphaMap, uniforms.alphaMapTransform);
+      if (material4.alphaMap) {
+        uniforms.alphaMap.value = material4.alphaMap;
+        refreshTransformUniform(material4.alphaMap, uniforms.alphaMapTransform);
       }
-      if (material2.bumpMap) {
-        uniforms.bumpMap.value = material2.bumpMap;
-        refreshTransformUniform(material2.bumpMap, uniforms.bumpMapTransform);
-        uniforms.bumpScale.value = material2.bumpScale;
-        if (material2.side === BackSide) {
+      if (material4.bumpMap) {
+        uniforms.bumpMap.value = material4.bumpMap;
+        refreshTransformUniform(material4.bumpMap, uniforms.bumpMapTransform);
+        uniforms.bumpScale.value = material4.bumpScale;
+        if (material4.side === BackSide) {
           uniforms.bumpScale.value *= -1;
         }
       }
-      if (material2.normalMap) {
-        uniforms.normalMap.value = material2.normalMap;
-        refreshTransformUniform(material2.normalMap, uniforms.normalMapTransform);
-        uniforms.normalScale.value.copy(material2.normalScale);
-        if (material2.side === BackSide) {
+      if (material4.normalMap) {
+        uniforms.normalMap.value = material4.normalMap;
+        refreshTransformUniform(material4.normalMap, uniforms.normalMapTransform);
+        uniforms.normalScale.value.copy(material4.normalScale);
+        if (material4.side === BackSide) {
           uniforms.normalScale.value.negate();
         }
       }
-      if (material2.displacementMap) {
-        uniforms.displacementMap.value = material2.displacementMap;
-        refreshTransformUniform(material2.displacementMap, uniforms.displacementMapTransform);
-        uniforms.displacementScale.value = material2.displacementScale;
-        uniforms.displacementBias.value = material2.displacementBias;
+      if (material4.displacementMap) {
+        uniforms.displacementMap.value = material4.displacementMap;
+        refreshTransformUniform(material4.displacementMap, uniforms.displacementMapTransform);
+        uniforms.displacementScale.value = material4.displacementScale;
+        uniforms.displacementBias.value = material4.displacementBias;
       }
-      if (material2.emissiveMap) {
-        uniforms.emissiveMap.value = material2.emissiveMap;
-        refreshTransformUniform(material2.emissiveMap, uniforms.emissiveMapTransform);
+      if (material4.emissiveMap) {
+        uniforms.emissiveMap.value = material4.emissiveMap;
+        refreshTransformUniform(material4.emissiveMap, uniforms.emissiveMapTransform);
       }
-      if (material2.specularMap) {
-        uniforms.specularMap.value = material2.specularMap;
-        refreshTransformUniform(material2.specularMap, uniforms.specularMapTransform);
+      if (material4.specularMap) {
+        uniforms.specularMap.value = material4.specularMap;
+        refreshTransformUniform(material4.specularMap, uniforms.specularMapTransform);
       }
-      if (material2.alphaTest > 0) {
-        uniforms.alphaTest.value = material2.alphaTest;
+      if (material4.alphaTest > 0) {
+        uniforms.alphaTest.value = material4.alphaTest;
       }
-      const materialProperties = properties.get(material2);
+      const materialProperties = properties.get(material4);
       const envMap = materialProperties.envMap;
       const envMapRotation = materialProperties.envMapRotation;
       if (envMap) {
@@ -29578,183 +29603,183 @@ void main() {
         }
         uniforms.envMapRotation.value.setFromMatrix4(_m12.makeRotationFromEuler(_e1));
         uniforms.flipEnvMap.value = envMap.isCubeTexture && envMap.isRenderTargetTexture === false ? -1 : 1;
-        uniforms.reflectivity.value = material2.reflectivity;
-        uniforms.ior.value = material2.ior;
-        uniforms.refractionRatio.value = material2.refractionRatio;
+        uniforms.reflectivity.value = material4.reflectivity;
+        uniforms.ior.value = material4.ior;
+        uniforms.refractionRatio.value = material4.refractionRatio;
       }
-      if (material2.lightMap) {
-        uniforms.lightMap.value = material2.lightMap;
-        uniforms.lightMapIntensity.value = material2.lightMapIntensity;
-        refreshTransformUniform(material2.lightMap, uniforms.lightMapTransform);
+      if (material4.lightMap) {
+        uniforms.lightMap.value = material4.lightMap;
+        uniforms.lightMapIntensity.value = material4.lightMapIntensity;
+        refreshTransformUniform(material4.lightMap, uniforms.lightMapTransform);
       }
-      if (material2.aoMap) {
-        uniforms.aoMap.value = material2.aoMap;
-        uniforms.aoMapIntensity.value = material2.aoMapIntensity;
-        refreshTransformUniform(material2.aoMap, uniforms.aoMapTransform);
-      }
-    }
-    function refreshUniformsLine(uniforms, material2) {
-      uniforms.diffuse.value.copy(material2.color);
-      uniforms.opacity.value = material2.opacity;
-      if (material2.map) {
-        uniforms.map.value = material2.map;
-        refreshTransformUniform(material2.map, uniforms.mapTransform);
+      if (material4.aoMap) {
+        uniforms.aoMap.value = material4.aoMap;
+        uniforms.aoMapIntensity.value = material4.aoMapIntensity;
+        refreshTransformUniform(material4.aoMap, uniforms.aoMapTransform);
       }
     }
-    function refreshUniformsDash(uniforms, material2) {
-      uniforms.dashSize.value = material2.dashSize;
-      uniforms.totalSize.value = material2.dashSize + material2.gapSize;
-      uniforms.scale.value = material2.scale;
+    function refreshUniformsLine(uniforms, material4) {
+      uniforms.diffuse.value.copy(material4.color);
+      uniforms.opacity.value = material4.opacity;
+      if (material4.map) {
+        uniforms.map.value = material4.map;
+        refreshTransformUniform(material4.map, uniforms.mapTransform);
+      }
     }
-    function refreshUniformsPoints(uniforms, material2, pixelRatio, height) {
-      uniforms.diffuse.value.copy(material2.color);
-      uniforms.opacity.value = material2.opacity;
-      uniforms.size.value = material2.size * pixelRatio;
+    function refreshUniformsDash(uniforms, material4) {
+      uniforms.dashSize.value = material4.dashSize;
+      uniforms.totalSize.value = material4.dashSize + material4.gapSize;
+      uniforms.scale.value = material4.scale;
+    }
+    function refreshUniformsPoints(uniforms, material4, pixelRatio, height) {
+      uniforms.diffuse.value.copy(material4.color);
+      uniforms.opacity.value = material4.opacity;
+      uniforms.size.value = material4.size * pixelRatio;
       uniforms.scale.value = height * 0.5;
-      if (material2.map) {
-        uniforms.map.value = material2.map;
-        refreshTransformUniform(material2.map, uniforms.uvTransform);
+      if (material4.map) {
+        uniforms.map.value = material4.map;
+        refreshTransformUniform(material4.map, uniforms.uvTransform);
       }
-      if (material2.alphaMap) {
-        uniforms.alphaMap.value = material2.alphaMap;
-        refreshTransformUniform(material2.alphaMap, uniforms.alphaMapTransform);
+      if (material4.alphaMap) {
+        uniforms.alphaMap.value = material4.alphaMap;
+        refreshTransformUniform(material4.alphaMap, uniforms.alphaMapTransform);
       }
-      if (material2.alphaTest > 0) {
-        uniforms.alphaTest.value = material2.alphaTest;
-      }
-    }
-    function refreshUniformsSprites(uniforms, material2) {
-      uniforms.diffuse.value.copy(material2.color);
-      uniforms.opacity.value = material2.opacity;
-      uniforms.rotation.value = material2.rotation;
-      if (material2.map) {
-        uniforms.map.value = material2.map;
-        refreshTransformUniform(material2.map, uniforms.mapTransform);
-      }
-      if (material2.alphaMap) {
-        uniforms.alphaMap.value = material2.alphaMap;
-        refreshTransformUniform(material2.alphaMap, uniforms.alphaMapTransform);
-      }
-      if (material2.alphaTest > 0) {
-        uniforms.alphaTest.value = material2.alphaTest;
+      if (material4.alphaTest > 0) {
+        uniforms.alphaTest.value = material4.alphaTest;
       }
     }
-    function refreshUniformsPhong(uniforms, material2) {
-      uniforms.specular.value.copy(material2.specular);
-      uniforms.shininess.value = Math.max(material2.shininess, 1e-4);
-    }
-    function refreshUniformsToon(uniforms, material2) {
-      if (material2.gradientMap) {
-        uniforms.gradientMap.value = material2.gradientMap;
+    function refreshUniformsSprites(uniforms, material4) {
+      uniforms.diffuse.value.copy(material4.color);
+      uniforms.opacity.value = material4.opacity;
+      uniforms.rotation.value = material4.rotation;
+      if (material4.map) {
+        uniforms.map.value = material4.map;
+        refreshTransformUniform(material4.map, uniforms.mapTransform);
+      }
+      if (material4.alphaMap) {
+        uniforms.alphaMap.value = material4.alphaMap;
+        refreshTransformUniform(material4.alphaMap, uniforms.alphaMapTransform);
+      }
+      if (material4.alphaTest > 0) {
+        uniforms.alphaTest.value = material4.alphaTest;
       }
     }
-    function refreshUniformsStandard(uniforms, material2) {
-      uniforms.metalness.value = material2.metalness;
-      if (material2.metalnessMap) {
-        uniforms.metalnessMap.value = material2.metalnessMap;
-        refreshTransformUniform(material2.metalnessMap, uniforms.metalnessMapTransform);
-      }
-      uniforms.roughness.value = material2.roughness;
-      if (material2.roughnessMap) {
-        uniforms.roughnessMap.value = material2.roughnessMap;
-        refreshTransformUniform(material2.roughnessMap, uniforms.roughnessMapTransform);
-      }
-      if (material2.envMap) {
-        uniforms.envMapIntensity.value = material2.envMapIntensity;
+    function refreshUniformsPhong(uniforms, material4) {
+      uniforms.specular.value.copy(material4.specular);
+      uniforms.shininess.value = Math.max(material4.shininess, 1e-4);
+    }
+    function refreshUniformsToon(uniforms, material4) {
+      if (material4.gradientMap) {
+        uniforms.gradientMap.value = material4.gradientMap;
       }
     }
-    function refreshUniformsPhysical(uniforms, material2, transmissionRenderTarget) {
-      uniforms.ior.value = material2.ior;
-      if (material2.sheen > 0) {
-        uniforms.sheenColor.value.copy(material2.sheenColor).multiplyScalar(material2.sheen);
-        uniforms.sheenRoughness.value = material2.sheenRoughness;
-        if (material2.sheenColorMap) {
-          uniforms.sheenColorMap.value = material2.sheenColorMap;
-          refreshTransformUniform(material2.sheenColorMap, uniforms.sheenColorMapTransform);
+    function refreshUniformsStandard(uniforms, material4) {
+      uniforms.metalness.value = material4.metalness;
+      if (material4.metalnessMap) {
+        uniforms.metalnessMap.value = material4.metalnessMap;
+        refreshTransformUniform(material4.metalnessMap, uniforms.metalnessMapTransform);
+      }
+      uniforms.roughness.value = material4.roughness;
+      if (material4.roughnessMap) {
+        uniforms.roughnessMap.value = material4.roughnessMap;
+        refreshTransformUniform(material4.roughnessMap, uniforms.roughnessMapTransform);
+      }
+      if (material4.envMap) {
+        uniforms.envMapIntensity.value = material4.envMapIntensity;
+      }
+    }
+    function refreshUniformsPhysical(uniforms, material4, transmissionRenderTarget) {
+      uniforms.ior.value = material4.ior;
+      if (material4.sheen > 0) {
+        uniforms.sheenColor.value.copy(material4.sheenColor).multiplyScalar(material4.sheen);
+        uniforms.sheenRoughness.value = material4.sheenRoughness;
+        if (material4.sheenColorMap) {
+          uniforms.sheenColorMap.value = material4.sheenColorMap;
+          refreshTransformUniform(material4.sheenColorMap, uniforms.sheenColorMapTransform);
         }
-        if (material2.sheenRoughnessMap) {
-          uniforms.sheenRoughnessMap.value = material2.sheenRoughnessMap;
-          refreshTransformUniform(material2.sheenRoughnessMap, uniforms.sheenRoughnessMapTransform);
+        if (material4.sheenRoughnessMap) {
+          uniforms.sheenRoughnessMap.value = material4.sheenRoughnessMap;
+          refreshTransformUniform(material4.sheenRoughnessMap, uniforms.sheenRoughnessMapTransform);
         }
       }
-      if (material2.clearcoat > 0) {
-        uniforms.clearcoat.value = material2.clearcoat;
-        uniforms.clearcoatRoughness.value = material2.clearcoatRoughness;
-        if (material2.clearcoatMap) {
-          uniforms.clearcoatMap.value = material2.clearcoatMap;
-          refreshTransformUniform(material2.clearcoatMap, uniforms.clearcoatMapTransform);
+      if (material4.clearcoat > 0) {
+        uniforms.clearcoat.value = material4.clearcoat;
+        uniforms.clearcoatRoughness.value = material4.clearcoatRoughness;
+        if (material4.clearcoatMap) {
+          uniforms.clearcoatMap.value = material4.clearcoatMap;
+          refreshTransformUniform(material4.clearcoatMap, uniforms.clearcoatMapTransform);
         }
-        if (material2.clearcoatRoughnessMap) {
-          uniforms.clearcoatRoughnessMap.value = material2.clearcoatRoughnessMap;
-          refreshTransformUniform(material2.clearcoatRoughnessMap, uniforms.clearcoatRoughnessMapTransform);
+        if (material4.clearcoatRoughnessMap) {
+          uniforms.clearcoatRoughnessMap.value = material4.clearcoatRoughnessMap;
+          refreshTransformUniform(material4.clearcoatRoughnessMap, uniforms.clearcoatRoughnessMapTransform);
         }
-        if (material2.clearcoatNormalMap) {
-          uniforms.clearcoatNormalMap.value = material2.clearcoatNormalMap;
-          refreshTransformUniform(material2.clearcoatNormalMap, uniforms.clearcoatNormalMapTransform);
-          uniforms.clearcoatNormalScale.value.copy(material2.clearcoatNormalScale);
-          if (material2.side === BackSide) {
+        if (material4.clearcoatNormalMap) {
+          uniforms.clearcoatNormalMap.value = material4.clearcoatNormalMap;
+          refreshTransformUniform(material4.clearcoatNormalMap, uniforms.clearcoatNormalMapTransform);
+          uniforms.clearcoatNormalScale.value.copy(material4.clearcoatNormalScale);
+          if (material4.side === BackSide) {
             uniforms.clearcoatNormalScale.value.negate();
           }
         }
       }
-      if (material2.dispersion > 0) {
-        uniforms.dispersion.value = material2.dispersion;
+      if (material4.dispersion > 0) {
+        uniforms.dispersion.value = material4.dispersion;
       }
-      if (material2.iridescence > 0) {
-        uniforms.iridescence.value = material2.iridescence;
-        uniforms.iridescenceIOR.value = material2.iridescenceIOR;
-        uniforms.iridescenceThicknessMinimum.value = material2.iridescenceThicknessRange[0];
-        uniforms.iridescenceThicknessMaximum.value = material2.iridescenceThicknessRange[1];
-        if (material2.iridescenceMap) {
-          uniforms.iridescenceMap.value = material2.iridescenceMap;
-          refreshTransformUniform(material2.iridescenceMap, uniforms.iridescenceMapTransform);
+      if (material4.iridescence > 0) {
+        uniforms.iridescence.value = material4.iridescence;
+        uniforms.iridescenceIOR.value = material4.iridescenceIOR;
+        uniforms.iridescenceThicknessMinimum.value = material4.iridescenceThicknessRange[0];
+        uniforms.iridescenceThicknessMaximum.value = material4.iridescenceThicknessRange[1];
+        if (material4.iridescenceMap) {
+          uniforms.iridescenceMap.value = material4.iridescenceMap;
+          refreshTransformUniform(material4.iridescenceMap, uniforms.iridescenceMapTransform);
         }
-        if (material2.iridescenceThicknessMap) {
-          uniforms.iridescenceThicknessMap.value = material2.iridescenceThicknessMap;
-          refreshTransformUniform(material2.iridescenceThicknessMap, uniforms.iridescenceThicknessMapTransform);
+        if (material4.iridescenceThicknessMap) {
+          uniforms.iridescenceThicknessMap.value = material4.iridescenceThicknessMap;
+          refreshTransformUniform(material4.iridescenceThicknessMap, uniforms.iridescenceThicknessMapTransform);
         }
       }
-      if (material2.transmission > 0) {
-        uniforms.transmission.value = material2.transmission;
+      if (material4.transmission > 0) {
+        uniforms.transmission.value = material4.transmission;
         uniforms.transmissionSamplerMap.value = transmissionRenderTarget.texture;
         uniforms.transmissionSamplerSize.value.set(transmissionRenderTarget.width, transmissionRenderTarget.height);
-        if (material2.transmissionMap) {
-          uniforms.transmissionMap.value = material2.transmissionMap;
-          refreshTransformUniform(material2.transmissionMap, uniforms.transmissionMapTransform);
+        if (material4.transmissionMap) {
+          uniforms.transmissionMap.value = material4.transmissionMap;
+          refreshTransformUniform(material4.transmissionMap, uniforms.transmissionMapTransform);
         }
-        uniforms.thickness.value = material2.thickness;
-        if (material2.thicknessMap) {
-          uniforms.thicknessMap.value = material2.thicknessMap;
-          refreshTransformUniform(material2.thicknessMap, uniforms.thicknessMapTransform);
+        uniforms.thickness.value = material4.thickness;
+        if (material4.thicknessMap) {
+          uniforms.thicknessMap.value = material4.thicknessMap;
+          refreshTransformUniform(material4.thicknessMap, uniforms.thicknessMapTransform);
         }
-        uniforms.attenuationDistance.value = material2.attenuationDistance;
-        uniforms.attenuationColor.value.copy(material2.attenuationColor);
+        uniforms.attenuationDistance.value = material4.attenuationDistance;
+        uniforms.attenuationColor.value.copy(material4.attenuationColor);
       }
-      if (material2.anisotropy > 0) {
-        uniforms.anisotropyVector.value.set(material2.anisotropy * Math.cos(material2.anisotropyRotation), material2.anisotropy * Math.sin(material2.anisotropyRotation));
-        if (material2.anisotropyMap) {
-          uniforms.anisotropyMap.value = material2.anisotropyMap;
-          refreshTransformUniform(material2.anisotropyMap, uniforms.anisotropyMapTransform);
+      if (material4.anisotropy > 0) {
+        uniforms.anisotropyVector.value.set(material4.anisotropy * Math.cos(material4.anisotropyRotation), material4.anisotropy * Math.sin(material4.anisotropyRotation));
+        if (material4.anisotropyMap) {
+          uniforms.anisotropyMap.value = material4.anisotropyMap;
+          refreshTransformUniform(material4.anisotropyMap, uniforms.anisotropyMapTransform);
         }
       }
-      uniforms.specularIntensity.value = material2.specularIntensity;
-      uniforms.specularColor.value.copy(material2.specularColor);
-      if (material2.specularColorMap) {
-        uniforms.specularColorMap.value = material2.specularColorMap;
-        refreshTransformUniform(material2.specularColorMap, uniforms.specularColorMapTransform);
+      uniforms.specularIntensity.value = material4.specularIntensity;
+      uniforms.specularColor.value.copy(material4.specularColor);
+      if (material4.specularColorMap) {
+        uniforms.specularColorMap.value = material4.specularColorMap;
+        refreshTransformUniform(material4.specularColorMap, uniforms.specularColorMapTransform);
       }
-      if (material2.specularIntensityMap) {
-        uniforms.specularIntensityMap.value = material2.specularIntensityMap;
-        refreshTransformUniform(material2.specularIntensityMap, uniforms.specularIntensityMapTransform);
+      if (material4.specularIntensityMap) {
+        uniforms.specularIntensityMap.value = material4.specularIntensityMap;
+        refreshTransformUniform(material4.specularIntensityMap, uniforms.specularIntensityMapTransform);
       }
     }
-    function refreshUniformsMatcap(uniforms, material2) {
-      if (material2.matcap) {
-        uniforms.matcap.value = material2.matcap;
+    function refreshUniformsMatcap(uniforms, material4) {
+      if (material4.matcap) {
+        uniforms.matcap.value = material4.matcap;
       }
     }
-    function refreshUniformsDistance(uniforms, material2) {
-      const light = properties.get(material2).light;
+    function refreshUniformsDistance(uniforms, material4) {
+      const light = properties.get(material4).light;
       uniforms.referencePosition.value.setFromMatrixPosition(light.matrixWorld);
       uniforms.nearDistance.value = light.shadow.camera.near;
       uniforms.farDistance.value = light.shadow.camera.far;
@@ -30331,33 +30356,33 @@ void main() {
         console.error("THREE.WebGLRenderer: A WebGL context could not be created. Reason: ", event.statusMessage);
       }
       function onMaterialDispose(event) {
-        const material2 = event.target;
-        material2.removeEventListener("dispose", onMaterialDispose);
-        deallocateMaterial(material2);
+        const material4 = event.target;
+        material4.removeEventListener("dispose", onMaterialDispose);
+        deallocateMaterial(material4);
       }
-      function deallocateMaterial(material2) {
-        releaseMaterialProgramReferences(material2);
-        properties.remove(material2);
+      function deallocateMaterial(material4) {
+        releaseMaterialProgramReferences(material4);
+        properties.remove(material4);
       }
-      function releaseMaterialProgramReferences(material2) {
-        const programs = properties.get(material2).programs;
+      function releaseMaterialProgramReferences(material4) {
+        const programs = properties.get(material4).programs;
         if (programs !== void 0) {
           programs.forEach(function(program) {
             programCache.releaseProgram(program);
           });
-          if (material2.isShaderMaterial) {
-            programCache.releaseShaderCache(material2);
+          if (material4.isShaderMaterial) {
+            programCache.releaseShaderCache(material4);
           }
         }
       }
-      this.renderBufferDirect = function(camera2, scene2, geometry, material2, object, group) {
+      this.renderBufferDirect = function(camera2, scene2, geometry, material4, object, group) {
         if (scene2 === null) scene2 = _emptyScene;
         const frontFaceCW = object.isMesh && object.matrixWorld.determinant() < 0;
-        const program = setProgram(camera2, scene2, geometry, material2, object);
-        state.setMaterial(material2, frontFaceCW);
+        const program = setProgram(camera2, scene2, geometry, material4, object);
+        state.setMaterial(material4, frontFaceCW);
         let index = geometry.index;
         let rangeFactor = 1;
-        if (material2.wireframe === true) {
+        if (material4.wireframe === true) {
           index = geometries.getWireframeAttribute(geometry);
           if (index === void 0) return;
           rangeFactor = 2;
@@ -30379,7 +30404,7 @@ void main() {
         }
         const drawCount = drawEnd - drawStart;
         if (drawCount < 0 || drawCount === Infinity) return;
-        bindingStates.setup(object, material2, program, geometry, index);
+        bindingStates.setup(object, material4, program, geometry, index);
         let attribute;
         let renderer2 = bufferRenderer;
         if (index !== null) {
@@ -30388,14 +30413,14 @@ void main() {
           renderer2.setIndex(attribute);
         }
         if (object.isMesh) {
-          if (material2.wireframe === true) {
-            state.setLineWidth(material2.wireframeLinewidth * getTargetPixelRatio());
+          if (material4.wireframe === true) {
+            state.setLineWidth(material4.wireframeLinewidth * getTargetPixelRatio());
             renderer2.setMode(_gl.LINES);
           } else {
             renderer2.setMode(_gl.TRIANGLES);
           }
         } else if (object.isLine) {
-          let lineWidth = material2.linewidth;
+          let lineWidth = material4.linewidth;
           if (lineWidth === void 0) lineWidth = 1;
           state.setLineWidth(lineWidth * getTargetPixelRatio());
           if (object.isLineSegments) {
@@ -30420,7 +30445,7 @@ void main() {
               const counts = object._multiDrawCounts;
               const drawCount2 = object._multiDrawCount;
               const bytesPerElement = index ? attributes.get(index).bytesPerElement : 1;
-              const uniforms = properties.get(material2).currentProgram.getUniforms();
+              const uniforms = properties.get(material4).currentProgram.getUniforms();
               for (let i = 0; i < drawCount2; i++) {
                 uniforms.setValue(_gl, "_gl_DrawID", i);
                 renderer2.render(starts[i] / bytesPerElement, counts[i]);
@@ -30439,17 +30464,17 @@ void main() {
           renderer2.render(drawStart, drawCount);
         }
       };
-      function prepareMaterial(material2, scene2, object) {
-        if (material2.transparent === true && material2.side === DoubleSide && material2.forceSinglePass === false) {
-          material2.side = BackSide;
-          material2.needsUpdate = true;
-          getProgram(material2, scene2, object);
-          material2.side = FrontSide;
-          material2.needsUpdate = true;
-          getProgram(material2, scene2, object);
-          material2.side = DoubleSide;
+      function prepareMaterial(material4, scene2, object) {
+        if (material4.transparent === true && material4.side === DoubleSide && material4.forceSinglePass === false) {
+          material4.side = BackSide;
+          material4.needsUpdate = true;
+          getProgram(material4, scene2, object);
+          material4.side = FrontSide;
+          material4.needsUpdate = true;
+          getProgram(material4, scene2, object);
+          material4.side = DoubleSide;
         } else {
-          getProgram(material2, scene2, object);
+          getProgram(material4, scene2, object);
         }
       }
       this.compile = function(scene2, camera2, targetScene = null) {
@@ -30481,17 +30506,17 @@ void main() {
           if (!(object.isMesh || object.isPoints || object.isLine || object.isSprite)) {
             return;
           }
-          const material2 = object.material;
-          if (material2) {
-            if (Array.isArray(material2)) {
-              for (let i = 0; i < material2.length; i++) {
-                const material22 = material2[i];
+          const material4 = object.material;
+          if (material4) {
+            if (Array.isArray(material4)) {
+              for (let i = 0; i < material4.length; i++) {
+                const material22 = material4[i];
                 prepareMaterial(material22, targetScene, object);
                 materials2.add(material22);
               }
             } else {
-              prepareMaterial(material2, targetScene, object);
-              materials2.add(material2);
+              prepareMaterial(material4, targetScene, object);
+              materials2.add(material4);
             }
           }
         });
@@ -30502,11 +30527,11 @@ void main() {
         const materials2 = this.compile(scene2, camera2, targetScene);
         return new Promise((resolve) => {
           function checkMaterialsReady() {
-            materials2.forEach(function(material2) {
-              const materialProperties = properties.get(material2);
+            materials2.forEach(function(material4) {
+              const materialProperties = properties.get(material4);
               const program = materialProperties.currentProgram;
               if (program.isReady()) {
-                materials2.delete(material2);
+                materials2.delete(material4);
               }
             });
             if (materials2.size === 0) {
@@ -30648,15 +30673,15 @@ void main() {
                 _vector4.setFromMatrixPosition(object.matrixWorld).applyMatrix4(_projScreenMatrix2);
               }
               const geometry = objects.update(object);
-              const material2 = object.material;
-              if (material2.visible) {
-                currentRenderList.push(object, geometry, material2, groupOrder, _vector4.z, null);
+              const material4 = object.material;
+              if (material4.visible) {
+                currentRenderList.push(object, geometry, material4, groupOrder, _vector4.z, null);
               }
             }
           } else if (object.isMesh || object.isLine || object.isPoints) {
             if (!object.frustumCulled || _frustum.intersectsObject(object)) {
               const geometry = objects.update(object);
-              const material2 = object.material;
+              const material4 = object.material;
               if (sortObjects) {
                 if (object.boundingSphere !== void 0) {
                   if (object.boundingSphere === null) object.computeBoundingSphere();
@@ -30667,17 +30692,17 @@ void main() {
                 }
                 _vector4.applyMatrix4(object.matrixWorld).applyMatrix4(_projScreenMatrix2);
               }
-              if (Array.isArray(material2)) {
+              if (Array.isArray(material4)) {
                 const groups = geometry.groups;
                 for (let i = 0, l = groups.length; i < l; i++) {
                   const group = groups[i];
-                  const groupMaterial = material2[group.materialIndex];
+                  const groupMaterial = material4[group.materialIndex];
                   if (groupMaterial && groupMaterial.visible) {
                     currentRenderList.push(object, geometry, groupMaterial, groupOrder, _vector4.z, group);
                   }
                 }
-              } else if (material2.visible) {
-                currentRenderList.push(object, geometry, material2, groupOrder, _vector4.z, null);
+              } else if (material4.visible) {
+                currentRenderList.push(object, geometry, material4, groupOrder, _vector4.z, null);
               }
             }
           }
@@ -30746,15 +30771,15 @@ void main() {
             const renderItem = transmissiveObjects[i];
             const object = renderItem.object;
             const geometry = renderItem.geometry;
-            const material2 = renderItem.material;
+            const material4 = renderItem.material;
             const group = renderItem.group;
-            if (material2.side === DoubleSide && object.layers.test(camera2.layers)) {
-              const currentSide = material2.side;
-              material2.side = BackSide;
-              material2.needsUpdate = true;
-              renderObject(object, scene2, camera2, geometry, material2, group);
-              material2.side = currentSide;
-              material2.needsUpdate = true;
+            if (material4.side === DoubleSide && object.layers.test(camera2.layers)) {
+              const currentSide = material4.side;
+              material4.side = BackSide;
+              material4.needsUpdate = true;
+              renderObject(object, scene2, camera2, geometry, material4, group);
+              material4.side = currentSide;
+              material4.needsUpdate = true;
               renderTargetNeedsUpdate = true;
             }
           }
@@ -30775,70 +30800,70 @@ void main() {
           const object = renderItem.object;
           const geometry = renderItem.geometry;
           const group = renderItem.group;
-          let material2 = renderItem.material;
-          if (material2.allowOverride === true && overrideMaterial !== null) {
-            material2 = overrideMaterial;
+          let material4 = renderItem.material;
+          if (material4.allowOverride === true && overrideMaterial !== null) {
+            material4 = overrideMaterial;
           }
           if (object.layers.test(camera2.layers)) {
-            renderObject(object, scene2, camera2, geometry, material2, group);
+            renderObject(object, scene2, camera2, geometry, material4, group);
           }
         }
       }
-      function renderObject(object, scene2, camera2, geometry, material2, group) {
-        object.onBeforeRender(_this, scene2, camera2, geometry, material2, group);
+      function renderObject(object, scene2, camera2, geometry, material4, group) {
+        object.onBeforeRender(_this, scene2, camera2, geometry, material4, group);
         object.modelViewMatrix.multiplyMatrices(camera2.matrixWorldInverse, object.matrixWorld);
         object.normalMatrix.getNormalMatrix(object.modelViewMatrix);
-        material2.onBeforeRender(_this, scene2, camera2, geometry, object, group);
-        if (material2.transparent === true && material2.side === DoubleSide && material2.forceSinglePass === false) {
-          material2.side = BackSide;
-          material2.needsUpdate = true;
-          _this.renderBufferDirect(camera2, scene2, geometry, material2, object, group);
-          material2.side = FrontSide;
-          material2.needsUpdate = true;
-          _this.renderBufferDirect(camera2, scene2, geometry, material2, object, group);
-          material2.side = DoubleSide;
+        material4.onBeforeRender(_this, scene2, camera2, geometry, object, group);
+        if (material4.transparent === true && material4.side === DoubleSide && material4.forceSinglePass === false) {
+          material4.side = BackSide;
+          material4.needsUpdate = true;
+          _this.renderBufferDirect(camera2, scene2, geometry, material4, object, group);
+          material4.side = FrontSide;
+          material4.needsUpdate = true;
+          _this.renderBufferDirect(camera2, scene2, geometry, material4, object, group);
+          material4.side = DoubleSide;
         } else {
-          _this.renderBufferDirect(camera2, scene2, geometry, material2, object, group);
+          _this.renderBufferDirect(camera2, scene2, geometry, material4, object, group);
         }
-        object.onAfterRender(_this, scene2, camera2, geometry, material2, group);
+        object.onAfterRender(_this, scene2, camera2, geometry, material4, group);
       }
-      function getProgram(material2, scene2, object) {
+      function getProgram(material4, scene2, object) {
         if (scene2.isScene !== true) scene2 = _emptyScene;
-        const materialProperties = properties.get(material2);
+        const materialProperties = properties.get(material4);
         const lights = currentRenderState.state.lights;
         const shadowsArray = currentRenderState.state.shadowsArray;
         const lightsStateVersion = lights.state.version;
-        const parameters2 = programCache.getParameters(material2, lights.state, shadowsArray, scene2, object);
+        const parameters2 = programCache.getParameters(material4, lights.state, shadowsArray, scene2, object);
         const programCacheKey = programCache.getProgramCacheKey(parameters2);
         let programs = materialProperties.programs;
-        materialProperties.environment = material2.isMeshStandardMaterial ? scene2.environment : null;
+        materialProperties.environment = material4.isMeshStandardMaterial ? scene2.environment : null;
         materialProperties.fog = scene2.fog;
-        materialProperties.envMap = (material2.isMeshStandardMaterial ? cubeuvmaps : cubemaps).get(material2.envMap || materialProperties.environment);
-        materialProperties.envMapRotation = materialProperties.environment !== null && material2.envMap === null ? scene2.environmentRotation : material2.envMapRotation;
+        materialProperties.envMap = (material4.isMeshStandardMaterial ? cubeuvmaps : cubemaps).get(material4.envMap || materialProperties.environment);
+        materialProperties.envMapRotation = materialProperties.environment !== null && material4.envMap === null ? scene2.environmentRotation : material4.envMapRotation;
         if (programs === void 0) {
-          material2.addEventListener("dispose", onMaterialDispose);
+          material4.addEventListener("dispose", onMaterialDispose);
           programs = /* @__PURE__ */ new Map();
           materialProperties.programs = programs;
         }
         let program = programs.get(programCacheKey);
         if (program !== void 0) {
           if (materialProperties.currentProgram === program && materialProperties.lightsStateVersion === lightsStateVersion) {
-            updateCommonMaterialProperties(material2, parameters2);
+            updateCommonMaterialProperties(material4, parameters2);
             return program;
           }
         } else {
-          parameters2.uniforms = programCache.getUniforms(material2);
-          material2.onBeforeCompile(parameters2, _this);
+          parameters2.uniforms = programCache.getUniforms(material4);
+          material4.onBeforeCompile(parameters2, _this);
           program = programCache.acquireProgram(parameters2, programCacheKey);
           programs.set(programCacheKey, program);
           materialProperties.uniforms = parameters2.uniforms;
         }
         const uniforms = materialProperties.uniforms;
-        if (!material2.isShaderMaterial && !material2.isRawShaderMaterial || material2.clipping === true) {
+        if (!material4.isShaderMaterial && !material4.isRawShaderMaterial || material4.clipping === true) {
           uniforms.clippingPlanes = clipping.uniform;
         }
-        updateCommonMaterialProperties(material2, parameters2);
-        materialProperties.needsLights = materialNeedsLights(material2);
+        updateCommonMaterialProperties(material4, parameters2);
+        materialProperties.needsLights = materialNeedsLights(material4);
         materialProperties.lightsStateVersion = lightsStateVersion;
         if (materialProperties.needsLights) {
           uniforms.ambientLightColor.value = lights.state.ambient;
@@ -30872,8 +30897,8 @@ void main() {
         }
         return materialProperties.uniformsList;
       }
-      function updateCommonMaterialProperties(material2, parameters2) {
-        const materialProperties = properties.get(material2);
+      function updateCommonMaterialProperties(material4, parameters2) {
+        const materialProperties = properties.get(material4);
         materialProperties.outputColorSpace = parameters2.outputColorSpace;
         materialProperties.batching = parameters2.batching;
         materialProperties.batchingColor = parameters2.batchingColor;
@@ -30891,36 +30916,36 @@ void main() {
         materialProperties.vertexTangents = parameters2.vertexTangents;
         materialProperties.toneMapping = parameters2.toneMapping;
       }
-      function setProgram(camera2, scene2, geometry, material2, object) {
+      function setProgram(camera2, scene2, geometry, material4, object) {
         if (scene2.isScene !== true) scene2 = _emptyScene;
         textures.resetTextureUnits();
         const fog = scene2.fog;
-        const environment = material2.isMeshStandardMaterial ? scene2.environment : null;
+        const environment = material4.isMeshStandardMaterial ? scene2.environment : null;
         const colorSpace = _currentRenderTarget === null ? _this.outputColorSpace : _currentRenderTarget.isXRRenderTarget === true ? _currentRenderTarget.texture.colorSpace : LinearSRGBColorSpace;
-        const envMap = (material2.isMeshStandardMaterial ? cubeuvmaps : cubemaps).get(material2.envMap || environment);
-        const vertexAlphas = material2.vertexColors === true && !!geometry.attributes.color && geometry.attributes.color.itemSize === 4;
-        const vertexTangents = !!geometry.attributes.tangent && (!!material2.normalMap || material2.anisotropy > 0);
+        const envMap = (material4.isMeshStandardMaterial ? cubeuvmaps : cubemaps).get(material4.envMap || environment);
+        const vertexAlphas = material4.vertexColors === true && !!geometry.attributes.color && geometry.attributes.color.itemSize === 4;
+        const vertexTangents = !!geometry.attributes.tangent && (!!material4.normalMap || material4.anisotropy > 0);
         const morphTargets = !!geometry.morphAttributes.position;
         const morphNormals = !!geometry.morphAttributes.normal;
         const morphColors = !!geometry.morphAttributes.color;
         let toneMapping = NoToneMapping;
-        if (material2.toneMapped) {
+        if (material4.toneMapped) {
           if (_currentRenderTarget === null || _currentRenderTarget.isXRRenderTarget === true) {
             toneMapping = _this.toneMapping;
           }
         }
         const morphAttribute = geometry.morphAttributes.position || geometry.morphAttributes.normal || geometry.morphAttributes.color;
         const morphTargetsCount = morphAttribute !== void 0 ? morphAttribute.length : 0;
-        const materialProperties = properties.get(material2);
+        const materialProperties = properties.get(material4);
         const lights = currentRenderState.state.lights;
         if (_clippingEnabled === true) {
           if (_localClippingEnabled === true || camera2 !== _currentCamera) {
-            const useCache = camera2 === _currentCamera && material2.id === _currentMaterialId;
-            clipping.setState(material2, camera2, useCache);
+            const useCache = camera2 === _currentCamera && material4.id === _currentMaterialId;
+            clipping.setState(material4, camera2, useCache);
           }
         }
         let needsProgramChange = false;
-        if (material2.version === materialProperties.__version) {
+        if (material4.version === materialProperties.__version) {
           if (materialProperties.needsLights && materialProperties.lightsStateVersion !== lights.state.version) {
             needsProgramChange = true;
           } else if (materialProperties.outputColorSpace !== colorSpace) {
@@ -30951,7 +30976,7 @@ void main() {
             needsProgramChange = true;
           } else if (materialProperties.envMap !== envMap) {
             needsProgramChange = true;
-          } else if (material2.fog === true && materialProperties.fog !== fog) {
+          } else if (material4.fog === true && materialProperties.fog !== fog) {
             needsProgramChange = true;
           } else if (materialProperties.numClippingPlanes !== void 0 && (materialProperties.numClippingPlanes !== clipping.numPlanes || materialProperties.numIntersection !== clipping.numIntersection)) {
             needsProgramChange = true;
@@ -30972,11 +30997,11 @@ void main() {
           }
         } else {
           needsProgramChange = true;
-          materialProperties.__version = material2.version;
+          materialProperties.__version = material4.version;
         }
         let program = materialProperties.currentProgram;
         if (needsProgramChange === true) {
-          program = getProgram(material2, scene2, object);
+          program = getProgram(material4, scene2, object);
         }
         let refreshProgram = false;
         let refreshMaterial = false;
@@ -30987,8 +31012,8 @@ void main() {
           refreshMaterial = true;
           refreshLights = true;
         }
-        if (material2.id !== _currentMaterialId) {
-          _currentMaterialId = material2.id;
+        if (material4.id !== _currentMaterialId) {
+          _currentMaterialId = material4.id;
           refreshMaterial = true;
         }
         if (refreshProgram || _currentCamera !== camera2) {
@@ -31010,7 +31035,7 @@ void main() {
               2 / (Math.log(camera2.far + 1) / Math.LN2)
             );
           }
-          if (material2.isMeshPhongMaterial || material2.isMeshToonMaterial || material2.isMeshLambertMaterial || material2.isMeshBasicMaterial || material2.isMeshStandardMaterial || material2.isShaderMaterial) {
+          if (material4.isMeshPhongMaterial || material4.isMeshToonMaterial || material4.isMeshLambertMaterial || material4.isMeshBasicMaterial || material4.isMeshStandardMaterial || material4.isShaderMaterial) {
             p_uniforms.setValue(_gl, "isOrthographic", camera2.isOrthographicCamera === true);
           }
           if (_currentCamera !== camera2) {
@@ -31046,11 +31071,11 @@ void main() {
           materialProperties.receiveShadow = object.receiveShadow;
           p_uniforms.setValue(_gl, "receiveShadow", object.receiveShadow);
         }
-        if (material2.isMeshGouraudMaterial && material2.envMap !== null) {
+        if (material4.isMeshGouraudMaterial && material4.envMap !== null) {
           m_uniforms.envMap.value = envMap;
           m_uniforms.flipEnvMap.value = envMap.isCubeTexture && envMap.isRenderTargetTexture === false ? -1 : 1;
         }
-        if (material2.isMeshStandardMaterial && material2.envMap === null && scene2.environment !== null) {
+        if (material4.isMeshStandardMaterial && material4.envMap === null && scene2.environment !== null) {
           m_uniforms.envMapIntensity.value = scene2.environmentIntensity;
         }
         if (refreshMaterial) {
@@ -31058,24 +31083,24 @@ void main() {
           if (materialProperties.needsLights) {
             markUniformsLightsNeedsUpdate(m_uniforms, refreshLights);
           }
-          if (fog && material2.fog === true) {
+          if (fog && material4.fog === true) {
             materials.refreshFogUniforms(m_uniforms, fog);
           }
-          materials.refreshMaterialUniforms(m_uniforms, material2, _pixelRatio, _height, currentRenderState.state.transmissionRenderTarget[camera2.id]);
+          materials.refreshMaterialUniforms(m_uniforms, material4, _pixelRatio, _height, currentRenderState.state.transmissionRenderTarget[camera2.id]);
           WebGLUniforms.upload(_gl, getUniformList(materialProperties), m_uniforms, textures);
         }
-        if (material2.isShaderMaterial && material2.uniformsNeedUpdate === true) {
+        if (material4.isShaderMaterial && material4.uniformsNeedUpdate === true) {
           WebGLUniforms.upload(_gl, getUniformList(materialProperties), m_uniforms, textures);
-          material2.uniformsNeedUpdate = false;
+          material4.uniformsNeedUpdate = false;
         }
-        if (material2.isSpriteMaterial) {
+        if (material4.isSpriteMaterial) {
           p_uniforms.setValue(_gl, "center", object.center);
         }
         p_uniforms.setValue(_gl, "modelViewMatrix", object.modelViewMatrix);
         p_uniforms.setValue(_gl, "normalMatrix", object.normalMatrix);
         p_uniforms.setValue(_gl, "modelMatrix", object.matrixWorld);
-        if (material2.isShaderMaterial || material2.isRawShaderMaterial) {
-          const groups = material2.uniformsGroups;
+        if (material4.isShaderMaterial || material4.isRawShaderMaterial) {
+          const groups = material4.uniformsGroups;
           for (let i = 0, l = groups.length; i < l; i++) {
             const group = groups[i];
             uniformsGroups.update(group, program);
@@ -31096,8 +31121,8 @@ void main() {
         uniforms.rectAreaLights.needsUpdate = value;
         uniforms.hemisphereLights.needsUpdate = value;
       }
-      function materialNeedsLights(material2) {
-        return material2.isMeshLambertMaterial || material2.isMeshToonMaterial || material2.isMeshPhongMaterial || material2.isMeshStandardMaterial || material2.isShadowMaterial || material2.isShaderMaterial && material2.lights === true;
+      function materialNeedsLights(material4) {
+        return material4.isMeshLambertMaterial || material4.isMeshToonMaterial || material4.isMeshPhongMaterial || material4.isMeshStandardMaterial || material4.isShadowMaterial || material4.isShaderMaterial && material4.lights === true;
       }
       this.getActiveCubeFace = function() {
         return _currentActiveCubeFace;
@@ -31602,24 +31627,24 @@ void main() {
     group.updateMatrixWorld(true);
     const toAircraft = group.matrixWorld.clone().invert();
     const transform = new Matrix4(), point = new Vector3();
-    group.traverse((part2) => {
-      if (!part2.isMesh || ![part2.material].flat().some((material2) => materials.has(material2))) return;
-      const positions = part2.geometry.attributes.position, coordinates = new Float32Array(positions.count * 3);
-      transform.multiplyMatrices(toAircraft, part2.matrixWorld);
+    group.traverse((part3) => {
+      if (!part3.isMesh || ![part3.material].flat().some((material4) => materials.has(material4))) return;
+      const positions = part3.geometry.attributes.position, coordinates = new Float32Array(positions.count * 3);
+      transform.multiplyMatrices(toAircraft, part3.matrixWorld);
       for (let i = 0; i < positions.count; i++) {
         point.fromBufferAttribute(positions, i).applyMatrix4(transform).toArray(coordinates, i * 3);
       }
-      part2.geometry.setAttribute("jetCamoPosition", new BufferAttribute(coordinates, 3));
+      part3.geometry.setAttribute("jetCamoPosition", new BufferAttribute(coordinates, 3));
     });
-    for (const material2 of materials) {
-      const compile = material2.onBeforeCompile, cacheKey = material2.customProgramCacheKey();
-      material2.customProgramCacheKey = () => cacheKey + "|jet-camouflage";
-      material2.onBeforeCompile = function(shader, renderer2) {
+    for (const material4 of materials) {
+      const compile = material4.onBeforeCompile, cacheKey = material4.customProgramCacheKey();
+      material4.customProgramCacheKey = () => cacheKey + "|jet-camouflage";
+      material4.onBeforeCompile = function(shader, renderer2) {
         compile.call(this, shader, renderer2);
         shader.uniforms.jetCamoTop = { value: top2 };
         shader.uniforms.jetCamoBottom = { value: bottom2 };
         shader.uniforms.jetCamoSide = { value: side };
-        shader.uniforms.jetCamoPlanMix = { value: material2 === finPaint2 ? 0 : 1 };
+        shader.uniforms.jetCamoPlanMix = { value: material4 === finPaint2 ? 0 : 1 };
         shader.vertexShader = "attribute vec3 jetCamoPosition; varying vec3 jetCamoPoint;\n" + shader.vertexShader;
         shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\njetCamoPoint=jetCamoPosition;");
         shader.fragmentShader = "uniform sampler2D jetCamoTop,jetCamoBottom,jetCamoSide; uniform float jetCamoPlanMix; varying vec3 jetCamoPoint;\n" + shader.fragmentShader;
@@ -31637,23 +31662,23 @@ void main() {
   }
 
   // floatplane.js
-  function part(parent, name, geometry, material2, x = 0, y = 0, z = 0) {
-    const object = new Mesh(geometry, material2);
+  function part(parent, name, geometry, material4, x = 0, y = 0, z = 0) {
+    const object = new Mesh(geometry, material4);
     object.name = name;
     object.position.set(x, y, z);
     object.castShadow = object.receiveShadow = true;
     parent.add(object);
     return object;
   }
-  function box(parent, name, material2, dimensions, x, y, z) {
-    return part(parent, name, new BoxGeometry(...dimensions), material2, x, y, z);
+  function box(parent, name, material4, dimensions, x, y, z) {
+    return part(parent, name, new BoxGeometry(...dimensions), material4, x, y, z);
   }
-  function brace(parent, material2, a, b, radius = 0.034) {
+  function brace(parent, material4, a, b, radius = 0.034) {
     const from = new Vector3(...a), to = new Vector3(...b);
     const middle = from.clone().lerp(to, 0.5);
-    const strut = part(parent, "Float strut", new CylinderGeometry(radius, radius, from.distanceTo(to), 8), material2, middle.x, middle.y, middle.z);
-    strut.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), to.sub(from).normalize());
-    return strut;
+    const strut2 = part(parent, "Float strut", new CylinderGeometry(radius, radius, from.distanceTo(to), 8), material4, middle.x, middle.y, middle.z);
+    strut2.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), to.sub(from).normalize());
+    return strut2;
   }
   function floatGeometry() {
     const stations2 = FLOAT_HULL_STATIONS;
@@ -31683,8 +31708,8 @@ void main() {
         indices.push(a, a + ringSize, b, b, a + ringSize, b + ringSize);
       }
     }
-    const tail2 = (stations2.length - 1) * ringSize;
-    for (let i = 1; i < ringSize - 2; i++) indices.push(0, i, i + 1, tail2, tail2 + i + 1, tail2 + i);
+    const tail3 = (stations2.length - 1) * ringSize;
+    for (let i = 1; i < ringSize - 2; i++) indices.push(0, i, i + 1, tail3, tail3 + i + 1, tail3 + i);
     const geometry = new BufferGeometry();
     geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
     geometry.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
@@ -31692,7 +31717,7 @@ void main() {
     geometry.computeVertexNormals();
     const normals = geometry.attributes.normal;
     const seam = new Vector3(), otherSide = new Vector3();
-    for (let start = 0; start <= tail2; start += ringSize) {
+    for (let start = 0; start <= tail3; start += ringSize) {
       const end = start + ringSize - 1;
       seam.fromBufferAttribute(normals, start).add(otherSide.fromBufferAttribute(normals, end)).normalize();
       normals.setXYZ(start, seam.x, seam.y, seam.z);
@@ -31700,8 +31725,8 @@ void main() {
     }
     return geometry;
   }
-  function shadeSubmergedParts(material2, lakeColor, waterLevel) {
-    material2.onBeforeCompile = (shader) => {
+  function shadeSubmergedParts(material4, lakeColor, waterLevel) {
+    material4.onBeforeCompile = (shader) => {
       shader.uniforms.floatLakeColor = { value: lakeColor };
       shader.uniforms.floatLakeLevel = waterLevel;
       shader.vertexShader = "varying float floatPartHeight;\n" + shader.vertexShader;
@@ -31717,11 +31742,11 @@ void main() {
       #include <opaque_fragment>`);
     };
   }
-  function paintPontoon(material2, { stripe, pinstripe }, camouflage) {
+  function paintPontoon(material4, { stripe, pinstripe }, camouflage) {
     if (!stripe && !camouflage) return;
-    const compile = material2.onBeforeCompile;
-    material2.customProgramCacheKey = () => camouflage ? "float-water-and-sky-camouflage" : "float-water-and-painted-trim";
-    material2.onBeforeCompile = function(shader, renderer2) {
+    const compile = material4.onBeforeCompile;
+    material4.customProgramCacheKey = () => camouflage ? "float-water-and-sky-camouflage" : "float-water-and-painted-trim";
+    material4.onBeforeCompile = function(shader, renderer2) {
       compile.call(this, shader, renderer2);
       shader.vertexShader = "varying vec3 floatSkinPoint;\n" + shader.vertexShader.replace(
         "#include <begin_vertex>",
@@ -31795,12 +31820,12 @@ void main() {
     }
   }
   function setFloatGear(aircraft2, enabled, lakeColor = new Color(3911602)) {
-    const livery = aircraft2.group.userData.livery, jet = livery === "jet", dc3 = livery === "dc3";
+    const livery2 = aircraft2.group.userData.livery, jet = livery2 === "jet", dc3 = livery2 === "dc3";
     const wheels = jet ? aircraft2.gearLegs.map((leg) => leg.pivot) : aircraft2.wheelGear;
     if (enabled && !aircraft2.floatGear) {
       const group = new Group();
       group.name = "Twin floatplane pontoons";
-      const profile2 = FLOAT_PROFILES[livery] ?? FLOAT_PROFILES.cessna;
+      const profile2 = FLOAT_PROFILES[livery2] ?? FLOAT_PROFILES.cessna;
       group.scale.set(profile2.halfSpan / FLOAT_HALF_SPAN, profile2.heightScale, profile2.lengthScale);
       const offsetY = profile2.offsetY ?? 0;
       group.position.set(0, offsetY, profile2.offsetZ);
@@ -31851,7 +31876,7 @@ void main() {
       aircraft2.group.add(group);
       aircraft2.floatGear = { group, rudders, waterLevel, wheels: floatWheels };
     }
-    for (const part2 of wheels) part2.visible = !enabled && (!jet || aircraft2.gearPosition < 1);
+    for (const part3 of wheels) part3.visible = !enabled && (!(jet || livery2 === "gooney") || aircraft2.gearPosition < 1);
     if (aircraft2.floatGear) aircraft2.floatGear.group.visible = enabled;
   }
   function addLakeDock(scene2, groundHeight) {
@@ -31915,10 +31940,10 @@ void main() {
       const z = MathUtils.lerp(dock.cabinZ - 1.25, dock.z, (x - dock.cabinX - 4.5) / (rampStart - dock.cabinX - 4.5));
       box(group, "Cabin path stone", darkWood, [1.25, 0.19, 2.3], x, groundHeight(x, z) + 0.12, z);
     }
-    const gold = new MeshBasicMaterial({ color: 16768913 });
-    const marker = part(group, "Gold dock diamond", new OctahedronGeometry(1.55), gold, dock.x, level + 4.7, dock.z);
+    const gold2 = new MeshBasicMaterial({ color: 16768913 });
+    const marker = part(group, "Gold dock diamond", new OctahedronGeometry(1.55), gold2, dock.x, level + 4.7, dock.z);
     const outline = new RingGeometry(dock.radius - 0.52, dock.radius, 4).rotateZ(Math.PI / 4).rotateX(-Math.PI / 2);
-    const berth = part(group, "Gold docking square", outline, gold, dock.x, level + 0.14, dock.z);
+    const berth = part(group, "Gold docking square", outline, gold2, dock.x, level + 0.14, dock.z);
     for (const target of [marker, berth]) target.castShadow = target.receiveShadow = false;
     const sockBase = groundHeight(lakeScout.x, lakeScout.z);
     const poleHeight = 7;
@@ -32003,7 +32028,7 @@ void main() {
     const available = 36e3 * (0.012 + 0.988 * militaryPower) + 22e3 * reheat;
     return available * Math.pow(sigma, 0.68) * (1 + 0.24 * Math.min(mach, 1.5)) / (1 + 0.5 * Math.max(0, mach - 1.1));
   }
-  function evaluateJet({ u, v, w, p, q, r, elevator, aileron, rudder, flaps, throttle, altitude, height, mass, gear, time = 0, parasiteDrag = 0 }) {
+  function evaluateJet({ u, v, w, p, q, r, elevator, aileron, rudder, flaps, throttle, altitude, height, mass: mass2, gear, time = 0, parasiteDrag = 0 }) {
     const { rho, sigma } = atmosphere(altitude);
     const speed = Math.hypot(u, v, w), alpha = speed > 1e-3 ? Math.atan2(w, u) : 0;
     const beta = speed > 1e-3 ? Math.asin(clamp3(v / speed, -1, 1)) : 0;
@@ -32023,7 +32048,7 @@ void main() {
     const wingRock = separation * 0.036 * Math.sin(time * 8.5) * Math.min(1, Math.abs(alpha) / 0.2);
     const cl = -0.07 * beta - 0.62 * phat + 0.12 * rhat + 0.26 * aileron * rollAuthority + 0.022 * rudder + wingRock;
     const pitchBias = 0.038 * (1 + flap);
-    const levelCL = Math.min(mass * C150.gravity / Math.max(scale, 1), 0.8 * curve.clMax);
+    const levelCL = Math.min(mass2 * C150.gravity / Math.max(scale, 1), 0.8 * curve.clMax);
     const levelAlpha = JET.alphaZero - JET.flapShift * flap + levelCL / JET.clAlpha;
     const speedTrim = 0.7 * (1 - separation) * (0.82 * Math.sin(levelAlpha) - pitchBias);
     const cm = pitchBias - 0.82 * Math.sin(alpha) - 15 * qhat - 0.13 * separation * Math.sign(alpha) + speedTrim + 1.22 * elevator * tailAuthority * controlFactor;
@@ -32055,10 +32080,10 @@ void main() {
       inducedDragCoefficient: induced,
       stallMargin: curve.stallMargin,
       criticalAlpha: curve.criticalAlpha,
-      stallSpeed: Math.sqrt(2 * mass * 9.80665 / (rho * JET.area * curve.clMax)),
+      stallSpeed: Math.sqrt(2 * mass2 * 9.80665 / (rho * JET.area * curve.clMax)),
       prop: { thrust },
       aoaUnits: jetAoA(alpha),
-      loadFactor: lift / (mass * 9.80665)
+      loadFactor: lift / (mass2 * 9.80665)
     };
   }
 
@@ -32158,14 +32183,14 @@ void main() {
     const fraction = high ? (angle - a[0]) / (b[0] - a[0]) : 0;
     const interpolate = (i) => a[i] + (b[i] - a[i]) * fraction;
     const krueger = kruegerExtension ?? Math.min(1, angle);
-    const slat = slatDeployment ?? settledSlat(angle), tuning = MAX8_SLAT_TUNING;
-    const slatDrag = slat <= INTERMEDIATE_SLAT ? tuning.sealedDrag * slat / INTERMEDIATE_SLAT : tuning.sealedDrag + (tuning.fullDrag - tuning.sealedDrag) * (slat - INTERMEDIATE_SLAT) / (1 - INTERMEDIATE_SLAT);
+    const slat = slatDeployment ?? settledSlat(angle), tuning2 = MAX8_SLAT_TUNING;
+    const slatDrag = slat <= INTERMEDIATE_SLAT ? tuning2.sealedDrag * slat / INTERMEDIATE_SLAT : tuning2.sealedDrag + (tuning2.fullDrag - tuning2.sealedDrag) * (slat - INTERMEDIATE_SLAT) / (1 - INTERMEDIATE_SLAT);
     return {
-      deltaCL: interpolate(1) + 0.04 * krueger + tuning.deltaCL * slat,
-      deltaCLMax: interpolate(2) + 0.1 * krueger + tuning.deltaCLMax * slat,
+      deltaCL: interpolate(1) + 0.04 * krueger + tuning2.deltaCL * slat,
+      deltaCLMax: interpolate(2) + 0.1 * krueger + tuning2.deltaCLMax * slat,
       deltaCD: interpolate(3) + 1e-3 * krueger + slatDrag,
       deltaCm: interpolate(4) - 3e-3 * krueger - 6e-3 * slat,
-      deltaAlphaCrit: (interpolate(5) + 0.4 * krueger + tuning.deltaStallDegrees * slat) * Math.PI / 180
+      deltaAlphaCrit: (interpolate(5) + 0.4 * krueger + tuning2.deltaStallDegrees * slat) * Math.PI / 180
     };
   }
   var _surfaces, _leverPosition, _targetDetent, _loadRelief, _asymmetryLocked, _aerodynamics;
@@ -32259,8 +32284,8 @@ void main() {
       if (!__privateGet(this, _aerodynamics)) {
         const deltas = ({ trailingEdge, kruegerExtension, slatDeployment }) => Object.freeze(max8FlapDeltas(trailingEdge, kruegerExtension, slatDeployment));
         const left = deltas(__privateGet(this, _surfaces).left), right = deltas(__privateGet(this, _surfaces).right);
-        const average = Object.fromEntries(Object.keys(left).map((key) => [key, (left[key] + right[key]) / 2]));
-        __privateSet(this, _aerodynamics, Object.freeze({ ...average, left, right }));
+        const average2 = Object.fromEntries(Object.keys(left).map((key) => [key, (left[key] + right[key]) / 2]));
+        __privateSet(this, _aerodynamics, Object.freeze({ ...average2, left, right }));
       }
       return __privateGet(this, _aerodynamics);
     }
@@ -32353,6 +32378,367 @@ void main() {
     };
   }
 
+  // c130-flight.js
+  var C130_FUEL_TANK_RADIUS = 0.655;
+  var C130 = Object.freeze({
+    ...DC3,
+    length: 29.8,
+    span: 40.4,
+    area: 162,
+    chord: 4.1,
+    mass: 57e3,
+    maxTakeoffMass: 70307,
+    inertia: Object.freeze({ x: 44e5, y: 52e5, z: 7e6 }),
+    power: 137e5,
+    staticThrust: 194e3,
+    propDiameter: 4.12,
+    clAlpha: 5.05,
+    clMax: 1.46,
+    flapLift: 0.57,
+    flapShift: 0.155,
+    cd0: 0.027,
+    clP: -0.57,
+    clAileron: 0.105,
+    cm0: 0.047,
+    cmAlpha: -1.02,
+    cmQ: -26,
+    cmElevator: 0.92,
+    rotationKias: 110,
+    approachKias: 121,
+    landingLimitKias: 146,
+    gearLimitKias: 155,
+    cruiseKtas: 292,
+    maxKias: 320,
+    serviceCeilingFeet: 33e3,
+    groundPitch: 0,
+    groundClearance: 2.68,
+    wheelbase: 9.5
+  });
+  var C130_GEAR = Object.freeze([
+    { x: 0, z: -11.32, radius: 0.48, width: 0.26, track: 0.33 },
+    { x: -2.05, z: -2.4, radius: 0.6, width: 0.32, track: 0 },
+    { x: -2.05, z: -0.84, radius: 0.6, width: 0.32, track: 0 },
+    { x: 2.05, z: -2.4, radius: 0.6, width: 0.32, track: 0 },
+    { x: 2.05, z: -0.84, radius: 0.6, width: 0.32, track: 0 }
+  ]);
+  var knots = 3600 / 1852;
+  var clamp4 = (value, low, high) => Math.max(low, Math.min(value, high));
+  var smoothstep3 = (value, low, high) => {
+    const t = clamp4((value - low) / (high - low), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  var c130EngineRPM = (throttle, reverse = 0) => 1050 + 1050 * smoothstep3(throttle + reverse * 0.45, 0, 0.46);
+  function c130ReverseForce(speed, beta) {
+    return C130.staticThrust * 0.49 * beta * smoothstep3(speed, 1, 12);
+  }
+  function turboprop(throttle, airspeed, rho, rpm, profile2, powerLapse) {
+    const sigma = rho / profile2.rho0;
+    const setting = clamp4(throttle, 0, 1);
+    const advanceRatio = airspeed / (Math.max(1, rpm / 60) * profile2.propDiameter);
+    const power = profile2.power * powerLapse * setting;
+    const efficiency = 0.8 + 0.035 * smoothstep3(advanceRatio, 0.3, 0.95);
+    const diskLimit = profile2.staticThrust * setting ** 0.78 * sigma ** 0.36 / (1 + 0.32 * (airspeed / 160) ** 2);
+    const powerLimit = power * efficiency / Math.max(14, airspeed);
+    return { thrust: Math.min(diskLimit, powerLimit), power, efficiency, advanceRatio };
+  }
+  function evaluateC130(input) {
+    const altitude = input.altitude ?? 0, throttle = input.throttle ?? 0;
+    const { sigma } = atmosphere(altitude);
+    const airspeed = Math.hypot(input.u ?? 0, input.v ?? 0, input.w ?? 0);
+    const kias = airspeed * Math.sqrt(sigma) * knots;
+    const flap = clamp4(Math.abs(input.flaps ?? 0) / 40, 0, 1);
+    const gear = clamp4(1 - (input.gear ?? 1), 0, 1);
+    const propDiskDrag = 0.02 * (1 - smoothstep3(throttle, 0, 0.27)) * smoothstep3(airspeed, 12, 48);
+    const speedDrag = 0.028 * smoothstep3(kias, 300, C130.maxKias);
+    const ceiling = C130.serviceCeilingFeet * 0.3048;
+    const powerLapse = sigma ** 0.51 * (1 - 0.38 * smoothstep3(altitude, ceiling - 2200, ceiling + 1600));
+    const highLift = flap || gear ? {
+      deltaCL: C130.clAlpha * C130.flapShift * flap,
+      deltaCLMax: C130.flapLift * flap,
+      deltaAlphaCrit: 0.018 * flap,
+      deltaCD: 0.092 * flap ** 1.5,
+      deltaCm: 0.042 * flap - 0.019 * gear
+    } : void 0;
+    return evaluateAerodynamics({
+      ...input,
+      profile: C130,
+      mass: C130.mass,
+      highLift,
+      parasiteDrag: (input.parasiteDrag ?? 0) + 0.033 * gear + propDiskDrag + speedDrag,
+      torqueScale: 0.12,
+      engine: (...parameters) => turboprop(...parameters, powerLapse)
+    });
+  }
+
+  // gooney-flight.js
+  var donors = [
+    { profile: C150, engine: engineRPMTarget, evaluate: evaluateAerodynamics, rotation: 24 * KNOTS, landing: 37 * KNOTS },
+    { profile: JET, jet: true, engine: (throttle) => 800 + 1950 * Math.min(1, throttle / JET.afterburnerDetent), evaluate: evaluateJet, rotation: JET.rotationKias, landing: 195, gear: JET.gearLimit },
+    { profile: DC3, engine: dc3EngineRPM, evaluate: evaluateDC3, rotation: DC3.rotationKias, landing: DC3.landingLimitKias, gear: DC3.gearLimitKias },
+    { profile: MAX8, jet: true, engine: max8EngineRPM, evaluate: evaluateMax8, rotation: MAX8.rotationKias, landing: MAX8.landingLimitKias, gear: MAX8.gearLimitKias },
+    { profile: C130, engine: c130EngineRPM, evaluate: evaluateC130, rotation: C130.rotationKias, landing: C130.landingLimitKias, gear: C130.gearLimitKias }
+  ];
+  var average = (values) => values.reduce((total, value) => total + value, 0) / values.length;
+  var parameter = (key) => average(donors.map(({ profile: profile2 }) => profile2[key]));
+  var seaStall = (profile2) => Math.sqrt(2 * profile2.mass * C150.gravity / (C150.rho0 * profile2.area * profile2.clMax));
+  var referenceStall = average(donors.map(({ profile: profile2 }) => seaStall(profile2)));
+  var baseMass = Math.exp(average(donors.map(({ profile: profile2 }) => Math.log(profile2.mass))));
+  var wingSpanScale = 1.1;
+  var wingSectionBlend = 0.5;
+  var observationDomeSize = Object.freeze({ halfWidth: 0.39, halfLength: 0.53, rise: 0.2 });
+  var baseSpan = parameter("span");
+  var referenceWingSpan = baseSpan * 1.3 * wingSpanScale;
+  var chord = parameter("chord");
+  var primarySpanExtension = 1.1;
+  var span = referenceWingSpan * primarySpanExtension;
+  var upperSpanRatio = 0.9;
+  var upperChordScale = 0.95;
+  var upperWingSetback = 0.2;
+  var mainAileronHinge = Object.freeze([0.75, 0.74]);
+  var upperAileronHinge = Object.freeze([0.9, 0.82]);
+  var wingForwardOffset = 5.4 / 3;
+  var loadedCGOffset = 1.5;
+  var airframeMass = baseMass * 1.045;
+  var fuelTankSpans = Object.freeze([8.95, (referenceWingSpan / 2 + 2 * 8.2) / 3]);
+  var fuelTankScale = 0.72;
+  var fuelTankMass = 600;
+  var fuelTankDragArea = 0.25;
+  var fuelTankCount = 2 * fuelTankSpans.length;
+  var totalTankDragArea = fuelTankCount * fuelTankDragArea;
+  var mass = airframeMass + fuelTankCount * fuelTankMass;
+  var massScale = mass / baseMass;
+  var horizontalTailEffect = 1.2;
+  var rudderEffect = 1.12;
+  var domeDragArea = 2 * 0.45 * Math.PI * observationDomeSize.halfWidth * observationDomeSize.rise / 2;
+  var accessoryDragArea = domeDragArea + 0.18 + 0.04;
+  var tailJetCruiseScale = 0.2;
+  var tailJetBoostScale = 0.14;
+  var tailJetBoostStart = 0.7;
+  var symmetricSection = { ...C150, alphaZero: 0 };
+  var camberedSection = { ...C150, alphaZero: C150.alphaZero * wingSectionBlend };
+  var sectionLiftDelta = (alpha, flaps) => liftCurve(alpha, flaps, camberedSection).cl - liftCurve(alpha, flaps, symmetricSection).cl;
+  var baseMainAreaScale = 1.27 * wingSpanScale;
+  var upperAreaScale = baseMainAreaScale * upperSpanRatio * upperChordScale;
+  var mainAreaScale = baseMainAreaScale * (1 + 0.8 * (primarySpanExtension - 1));
+  var upperLiftScale = upperAreaScale * 0.68;
+  var liftAreaScale = mainAreaScale + upperLiftScale;
+  var chordBehindHinge = ([inboard, outboard]) => 1 - (inboard + outboard) / 2;
+  var upperControlMomentScale = upperLiftScale * upperSpanRatio * chordBehindHinge(upperAileronHinge) / chordBehindHinge(mainAileronHinge);
+  var stallScale = Math.sqrt(massScale / liftAreaScale);
+  var upperLiftArm = 0.95 + chord * (upperWingSetback - 0.75 * (upperChordScale - 0.6));
+  var mainSpanFactor = (baseSpan / span) ** 2;
+  var upperSpanFactor = (baseSpan / referenceWingSpan) ** 2;
+  var mainInducedScale = mainSpanFactor * mainAreaScale ** 2;
+  var upperInducedScale = upperSpanFactor * (upperLiftScale / upperSpanRatio) ** 2;
+  var interferenceScale = Math.sqrt(mainSpanFactor * upperSpanFactor) * 0.65 * mainAreaScale * upperLiftScale;
+  var mainProfileScale = (mainAreaScale - 1) * 0.45;
+  var upperProfileScale = upperAreaScale * 0.45;
+  var strutDragCoefficient = 0.012;
+  var airframeInertia = Object.fromEntries(["x", "y", "z"].map((axis) => {
+    const scale = axis === "x" ? "span" : "chord", length = axis === "x" ? span : chord;
+    const ratio = average(donors.map(({ profile: profile2 }) => profile2.inertia[axis] / (profile2.mass * profile2[scale] ** 2)));
+    return [axis, airframeMass * length ** 2 * ratio];
+  }));
+  var tankInertia = 2 * fuelTankMass * fuelTankSpans.reduce((sum, x) => sum + x * x, 0);
+  var inertia = Object.freeze({
+    x: airframeInertia.x + tankInertia,
+    y: airframeInertia.y,
+    z: airframeInertia.z + tankInertia
+  });
+  var GOONEY = Object.freeze({
+    length: 22.15,
+    mass,
+    baseSpan,
+    span,
+    referenceWingSpan,
+    wingSpanScale,
+    wingSectionBlend,
+    observationDomeSize,
+    wingForwardOffset,
+    upperSpan: referenceWingSpan * upperSpanRatio,
+    upperChordScale,
+    upperWingSetback,
+    chord,
+    inertia,
+    fuelTankScale,
+    fuelTankSpans,
+    mainAileronHinge,
+    upperAileronHinge,
+    area: parameter("area") * (mainAreaScale + upperAreaScale),
+    elevatorLimit: parameter("elevatorLimit"),
+    aileronLimit: parameter("aileronLimit"),
+    rudderLimit: parameter("rudderLimit"),
+    rotationKias: Math.round(average(donors.map((donor) => donor.rotation)) * stallScale),
+    approachKias: Math.round(120 * stallScale),
+    landingLimitKias: Math.round(average(donors.map((donor) => donor.landing)) * stallScale),
+    gearLimitKias: Math.round(average(donors.map((donor) => donor.gear).filter(Number.isFinite))),
+    groundClearance: 2.46,
+    wheelbase: 8.3
+  });
+  var GOONEY_GEAR = Object.freeze([
+    { x: 0, z: -8.15, radius: 0.32, width: 0.19, track: 0.32 },
+    { x: -1.78, z: 0.15, radius: 0.45, width: 0.24, track: 0.28 },
+    { x: 1.78, z: 0.15, radius: 0.45, width: 0.24, track: 0.28 }
+  ]);
+  var tuning = donors.map((donor) => {
+    const { profile: profile2 } = donor;
+    const speed = seaStall(profile2) / referenceStall;
+    const roll = 1.1 * GOONEY.span * speed / profile2.span, pitch = GOONEY.chord * speed / profile2.chord;
+    return { ...donor, speed, roll, pitch, yaw: baseSpan * speed / profile2.span };
+  });
+  var normalizedWingArea = (mainAreaScale + upperAreaScale) * average(tuning.map(({ profile: profile2, speed }) => profile2.area * speed ** 2 * baseMass / profile2.mass));
+  var propDonors = tuning.filter((model2) => !model2.jet);
+  var propThrustScale = tuning.length / propDonors.length;
+  var gooneyEngineRPM = (throttle, speed) => average(propDonors.map((model2) => model2.engine(throttle, speed * model2.speed)));
+  function evaluateGooney(input) {
+    const {
+      u = 0,
+      v = 0,
+      w = 0,
+      p = 0,
+      q = 0,
+      r = 0,
+      elevator = 0,
+      aileron = 0,
+      rudder = 0,
+      flaps = 0,
+      throttle = 0,
+      height = 100,
+      altitude = 0,
+      gear = 0,
+      thrustMultiplier = 1,
+      mass: loadedMass = mass,
+      parasiteDrag = 0
+    } = input;
+    const speed = Math.hypot(u, v, w), { rho, sigma } = atmosphere(altitude);
+    const qbar = 0.5 * rho * speed * speed;
+    const alpha = speed > 1e-3 ? Math.atan2(w, u) : 0, cosAlpha = Math.cos(alpha), sinAlpha = Math.sin(alpha);
+    const inverseSpeed = speed > 1e-3 ? 1 / speed : 0;
+    const responses = tuning.map((model2) => {
+      const { profile: profile2, speed: scale, roll, pitch, yaw } = model2;
+      const conditions = {
+        ...input,
+        altitude,
+        gear,
+        throttle: model2.jet ? 0 : throttle,
+        mass: profile2.mass,
+        thrustMultiplier: 1,
+        parasiteDrag: 0,
+        u: u * scale,
+        v: v * scale,
+        w: w * scale,
+        p: p * roll,
+        q: q * pitch * horizontalTailEffect,
+        r: r * yaw * rudderEffect,
+        height: height * profile2.span / GOONEY.span,
+        elevator: elevator * profile2.elevatorLimit / GOONEY.elevatorLimit * horizontalTailEffect,
+        aileron: aileron * profile2.aileronLimit / GOONEY.aileronLimit,
+        rudder: rudder * profile2.rudderLimit / GOONEY.rudderLimit * rudderEffect,
+        rpm: model2.engine(model2.jet ? 0 : throttle, speed * scale)
+      };
+      const result = model2.evaluate(conditions);
+      const upperConditions = { ...conditions, flaps: 0, gear: 1 };
+      const upper2 = flaps || gear !== 1 ? model2.evaluate(upperConditions) : result;
+      const upperNeutral = aileron ? model2.evaluate({ ...upperConditions, aileron: 0 }) : upper2;
+      const upperRoll = (upper2.l - upperNeutral.l) * upperControlMomentScale;
+      const upperYaw = (upper2.n - upperNeutral.n) * upperControlMomentScale;
+      const force = baseMass / profile2.mass;
+      const thrust = model2.jet ? 0 : result.prop.thrust * propThrustScale * thrustMultiplier;
+      const upperLift = upper2.lift * upperLiftScale;
+      const addedLift = result.lift * (mainAreaScale - 1) + upperLift;
+      const mainInduced = result.inducedDragCoefficient, upperInduced = upper2.inducedDragCoefficient;
+      const induced = mainInducedScale * mainInduced + upperInducedScale * upperInduced + interferenceScale * Math.sign(result.CL * upper2.CL) * Math.sqrt(mainInduced * upperInduced);
+      const addedDragCoefficient = mainProfileScale * (result.CD - mainInduced) + upperProfileScale * (upper2.CD - upperInduced) + strutDragCoefficient + induced - mainInduced;
+      const addedDrag = result.qbar * profile2.area * addedDragCoefficient;
+      const areaAverage = (key) => (mainAreaScale * result[key] + upperLiftScale * upper2[key]) / liftAreaScale;
+      const stallFactor = Math.sqrt(loadedMass / baseMass / (mainAreaScale + upperLiftScale * (result.stallSpeed / upper2.stallSpeed) ** 2));
+      return {
+        ...result,
+        stallSpeed: result.stallSpeed / scale * stallFactor,
+        fx: (result.fx - result.prop.thrust + thrust + addedLift * sinAlpha - addedDrag * u * inverseSpeed) * force,
+        fy: (result.fy - addedDrag * v * inverseSpeed) * force,
+        fz: (result.fz - addedLift * cosAlpha - addedDrag * w * inverseSpeed) * force,
+        l: (result.l + upperRoll) * airframeInertia.x / (profile2.inertia.x * roll),
+        m: result.m * airframeInertia.y / (profile2.inertia.y * pitch) - upperLiftArm * upperLift * force,
+        n: (result.n + upperYaw) * airframeInertia.z / (profile2.inertia.z * yaw),
+        lift: (result.lift + addedLift) * force,
+        drag: (result.drag + addedDrag) * force,
+        thrust: thrust * force,
+        CL: areaAverage("CL"),
+        CD: (result.CD + addedDragCoefficient) / liftAreaScale,
+        separation: areaAverage("separation"),
+        stallMargin: areaAverage("stallMargin"),
+        criticalAlpha: areaAverage("criticalAlpha"),
+        inducedDragCoefficient: induced / liftAreaScale
+      };
+    });
+    const value = (key) => average(responses.map((result) => result[key]));
+    const blended = Object.fromEntries([
+      "fx",
+      "fy",
+      "fz",
+      "l",
+      "m",
+      "n",
+      "lift",
+      "drag",
+      "CL",
+      "CD",
+      "Cm",
+      "separation",
+      "rollAuthority",
+      "groundEffect",
+      "inducedDragCoefficient",
+      "stallMargin",
+      "criticalAlpha"
+    ].map((key) => [key, value(key)]));
+    const externalDragCoefficient = (totalTankDragArea + accessoryDragArea) / GOONEY.area + parasiteDrag;
+    const bodyDrag = externalDragCoefficient * GOONEY.area * qbar;
+    const mainCamber = mainAreaScale * sectionLiftDelta(alpha, flaps), upperCamber = upperLiftScale * sectionLiftDelta(alpha, 0);
+    const camberCL = (mainCamber + upperCamber) / (mainAreaScale + upperAreaScale);
+    const camberLift = qbar * normalizedWingArea * camberCL;
+    const upperCamberLift = qbar * normalizedWingArea * upperCamber / (mainAreaScale + upperAreaScale);
+    const aspectRatio = GOONEY.span ** 2 / GOONEY.area;
+    const inducedChange = Math.max(
+      -blended.inducedDragCoefficient,
+      (2 * blended.CL * camberCL + camberCL ** 2) * blended.groundEffect / (Math.PI * aspectRatio * C150.efficiency)
+    );
+    const externalDrag = bodyDrag + qbar * normalizedWingArea * inducedChange;
+    const power = Math.min(1, Math.max(0, throttle));
+    const jetThrottle = JET.afterburnerDetent * power;
+    const boost = Math.max(0, (power - tailJetBoostStart) / (1 - tailJetBoostStart));
+    const tailJetScale = tailJetCruiseScale + tailJetBoostScale * boost * boost * (3 - 2 * boost);
+    const mach = speed / 340;
+    const auxiliaryThrust = tailJetScale * (jetThrust(jetThrottle, mach, sigma) - jetThrust(0, mach, sigma)) * thrustMultiplier;
+    const tailRestoringMoment = -0.04 * qbar * GOONEY.area * GOONEY.chord * sinAlpha;
+    const lift = blended.lift + camberLift;
+    const wingShiftMoment = (wingForwardOffset - loadedCGOffset) * lift;
+    return {
+      ...blended,
+      speed,
+      rho,
+      sigma,
+      qbar,
+      fx: blended.fx + auxiliaryThrust + camberLift * sinAlpha - externalDrag * u * inverseSpeed,
+      fy: blended.fy - externalDrag * v * inverseSpeed,
+      fz: blended.fz - camberLift * cosAlpha - externalDrag * w * inverseSpeed,
+      m: blended.m + tailRestoringMoment + wingShiftMoment - upperLiftArm * upperCamberLift,
+      lift,
+      CL: blended.CL + camberCL,
+      drag: blended.drag + externalDrag,
+      CD: blended.CD + externalDragCoefficient + inducedChange,
+      inducedDragCoefficient: blended.inducedDragCoefficient + inducedChange,
+      stallMargin: blended.stallMargin + camberedSection.alphaZero,
+      criticalAlpha: blended.criticalAlpha + camberedSection.alphaZero,
+      alpha,
+      beta: speed > 1e-3 ? Math.asin(Math.max(-1, Math.min(1, v / speed))) : 0,
+      stallSpeed: 1 / Math.sqrt(average(responses.map((result) => 1 / result.stallSpeed ** 2))),
+      prop: { thrust: value("thrust") },
+      auxiliaryThrust,
+      loadFactor: lift / (loadedMass * C150.gravity)
+    };
+  }
+
   // aircraft-proportions.js
   var tailShift = 0.43;
   var FIN_HEIGHT_SCALE = 0.91;
@@ -32387,19 +32773,19 @@ void main() {
     return (k) => a[k] + (b[k] - a[k]) * t;
   }
   function bodyPoint([x, y, z]) {
-    const mix = bodyStationAt(z);
-    const oldTop = mix(2), oldBottom = mix(3), top2 = mix(4), bottom2 = mix(5);
+    const mix3 = bodyStationAt(z);
+    const oldTop = mix3(2), oldBottom = mix3(3), top2 = mix3(4), bottom2 = mix3(5);
     const fraction = (y - oldBottom) / (oldTop - oldBottom);
-    const bellyLift = (mix(6) - bottom2) * MathUtils.clamp(1 - fraction / bellyFraction, 0, 1);
-    return [x * 0.9, bottom2 + fraction * (top2 - bottom2) + bellyLift - 1.12, mix(1)];
+    const bellyLift = (mix3(6) - bottom2) * MathUtils.clamp(1 - fraction / bellyFraction, 0, 1);
+    return [x * 0.9, bottom2 + fraction * (top2 - bottom2) + bellyLift - 1.12, mix3(1)];
   }
   function bodySourceYAt(z, finishedY) {
-    const mix = bodyStationAt(z), bottom2 = mix(5), keel = mix(6), span = mix(4) - bottom2;
-    const bellyTop = bottom2 + bellyFraction * span, height = finishedY + 1.12;
-    let fraction = (height - bottom2) / span;
-    if (height <= keel) fraction = (height - keel) / span;
+    const mix3 = bodyStationAt(z), bottom2 = mix3(5), keel = mix3(6), span2 = mix3(4) - bottom2;
+    const bellyTop = bottom2 + bellyFraction * span2, height = finishedY + 1.12;
+    let fraction = (height - bottom2) / span2;
+    if (height <= keel) fraction = (height - keel) / span2;
     else if (height < bellyTop) fraction = bellyFraction * (height - keel) / (bellyTop - keel);
-    return MathUtils.lerp(mix(3), mix(2), fraction);
+    return MathUtils.lerp(mix3(3), mix3(2), fraction);
   }
   function bodySourceZAt(z) {
     let i = stations.findIndex((s, i2) => i2 < stations.length - 1 && z <= stations[i2 + 1][1]);
@@ -32422,8 +32808,8 @@ void main() {
     const sourceHinge = rudder.position.clone(), sourceAxis = aircraft2.rudderAxis.clone();
     const wingRoots = /* @__PURE__ */ new Set([...flaps, ...ailerons]), tailRoots = /* @__PURE__ */ new Set([...elevators, group.getObjectByName("Horizontal stabilizer")]), records = [];
     group.updateMatrixWorld(true);
-    function contains(roots, part2) {
-      for (let p = part2; p && p !== group; p = p.parent) if (roots.has(p)) return true;
+    function contains(roots, part3) {
+      for (let p = part3; p && p !== group; p = p.parent) if (roots.has(p)) return true;
       return false;
     }
     function around(center, target, scale) {
@@ -32443,43 +32829,43 @@ void main() {
         return v.addScaledVector(oldDirection, -along).applyQuaternion(rotation).addScaledVector(newDirection, along * ratio).add(newMiddle).toArray();
       };
     }
-    group.traverse((part2) => {
-      if (part2 === group) return;
-      const center = new Vector3().setFromMatrixPosition(part2.matrixWorld).toArray();
+    group.traverse((part3) => {
+      if (part3 === group) return;
+      const center = new Vector3().setFromMatrixPosition(part3.matrixWorld).toArray();
       let map = bodyPoint;
-      if (contains(/* @__PURE__ */ new Set([propeller2]), part2)) {
+      if (contains(/* @__PURE__ */ new Set([propeller2]), part3)) {
         const z = CESSNA_PROPELLER_Z, scale = CESSNA_PROPELLER_SCALE;
         map = around([0, 0.02, z], [0, NOSE_CENTER_HEIGHT, z], [scale, scale, scale]);
-      } else if (part2.userData.rodEnds) map = rodMapper(part2.userData.rodEnds, part2.userData.wingStrut);
-      else if (contains(wingRoots, part2) || ["Tapered high wing", "Left red wingtip", "Right red wingtip", "Wingtip light"].includes(part2.name)) map = wingPoint;
-      else if (contains(tailRoots, part2)) map = stabilizerPoint;
-      else if (contains(/* @__PURE__ */ new Set([rudder]), part2) || ["Swept vertical tail", "Red vertical tail tip"].includes(part2.name)) map = finPoint;
-      else if (wheels.includes(part2) || part2.name === "Wheel hub") map = around(center, [center[0], center[2] < 0 ? -1.85 : -1.8, center[2] < 0 ? -2.87 : -1.03], [0.6, 0.53, 0.53]);
-      else if (/wheel fairing/i.test(part2.name)) map = around(center, [center[0], center[2] < 0 ? -1.76 : -1.69, center[2] < 0 ? -2.87 : -1.03], [0.6, 0.6, 0.6]);
-      else if (part2.name === "Metal panel seams") map = (p) => Math.abs(p[0]) > 0.75 && p[1] > 1.25 ? wingPoint(p) : p[2] > 3.6 && p[1] > 0.3 ? finPoint(p) : bodyPoint(p);
-      records.push({ part: part2, map, oldMatrix: part2.matrixWorld.clone(), center });
+      } else if (part3.userData.rodEnds) map = rodMapper(part3.userData.rodEnds, part3.userData.wingStrut);
+      else if (contains(wingRoots, part3) || ["Tapered high wing", "Left red wingtip", "Right red wingtip", "Wingtip light"].includes(part3.name)) map = wingPoint;
+      else if (contains(tailRoots, part3)) map = stabilizerPoint;
+      else if (contains(/* @__PURE__ */ new Set([rudder]), part3) || ["Swept vertical tail", "Red vertical tail tip"].includes(part3.name)) map = finPoint;
+      else if (wheels.includes(part3) || part3.name === "Wheel hub") map = around(center, [center[0], center[2] < 0 ? -1.85 : -1.8, center[2] < 0 ? -2.87 : -1.03], [0.6, 0.53, 0.53]);
+      else if (/wheel fairing/i.test(part3.name)) map = around(center, [center[0], center[2] < 0 ? -1.76 : -1.69, center[2] < 0 ? -2.87 : -1.03], [0.6, 0.6, 0.6]);
+      else if (part3.name === "Metal panel seams") map = (p) => Math.abs(p[0]) > 0.75 && p[1] > 1.25 ? wingPoint(p) : p[2] > 3.6 && p[1] > 0.3 ? finPoint(p) : bodyPoint(p);
+      records.push({ part: part3, map, oldMatrix: part3.matrixWorld.clone(), center });
     });
-    const fuselage = group.getObjectByName("Tapered fuselage");
-    fuselage.geometry.setAttribute("originalCabinPosition", fuselage.geometry.attributes.position.clone());
-    for (const { part: part2, map, center } of records) {
+    const fuselage3 = group.getObjectByName("Tapered fuselage");
+    fuselage3.geometry.setAttribute("originalCabinPosition", fuselage3.geometry.attributes.position.clone());
+    for (const { part: part3, map, center } of records) {
       const target = new Vector3(...map(center));
-      part2.parent.worldToLocal(target);
-      part2.position.copy(target);
-      part2.updateMatrixWorld(true);
+      part3.parent.worldToLocal(target);
+      part3.position.copy(target);
+      part3.updateMatrixWorld(true);
     }
-    for (const { part: part2, map, oldMatrix } of records) {
-      if (!part2.geometry) continue;
-      const positions = part2.geometry.attributes.position, inverse = part2.matrixWorld.clone().invert(), point = new Vector3();
+    for (const { part: part3, map, oldMatrix } of records) {
+      if (!part3.geometry) continue;
+      const positions = part3.geometry.attributes.position, inverse = part3.matrixWorld.clone().invert(), point = new Vector3();
       for (let i = 0; i < positions.count; i++) {
         point.fromBufferAttribute(positions, i).applyMatrix4(oldMatrix);
         point.set(...map(point.toArray())).applyMatrix4(inverse);
         positions.setXYZ(i, point.x, point.y, point.z);
       }
       positions.needsUpdate = true;
-      if (part2.isMesh) part2.geometry.computeVertexNormals();
-      if (part2.geometry.userData.windshieldGrid) {
-        const { rows, columns } = part2.geometry.userData.windshieldGrid, stride = columns + 1;
-        const normals = part2.geometry.attributes.normal;
+      if (part3.isMesh) part3.geometry.computeVertexNormals();
+      if (part3.geometry.userData.windshieldGrid) {
+        const { rows, columns } = part3.geometry.userData.windshieldGrid, stride = columns + 1;
+        const normals = part3.geometry.attributes.normal;
         const across = new Vector3(), up = new Vector3(), sample = new Vector3();
         for (let row = 0; row <= rows; row++) for (let col = 0; col <= columns; col++) {
           across.fromBufferAttribute(positions, row * stride + Math.min(columns, col + 3)).sub(sample.fromBufferAttribute(positions, row * stride + Math.max(0, col - 3)));
@@ -32488,20 +32874,20 @@ void main() {
           normals.setXYZ(row * stride + col, up.x, up.y, up.z);
         }
       }
-      if (part2.userData.windowBezel) {
+      if (part3.userData.windowBezel) {
         let join = function(a, b) {
-          average.fromBufferAttribute(normals, a).add(neighbor.fromBufferAttribute(normals, b)).normalize();
-          normals.setXYZ(a, average.x, average.y, average.z);
-          normals.setXYZ(b, average.x, average.y, average.z);
+          average2.fromBufferAttribute(normals, a).add(neighbor.fromBufferAttribute(normals, b)).normalize();
+          normals.setXYZ(a, average2.x, average2.y, average2.z);
+          normals.setXYZ(b, average2.x, average2.y, average2.z);
         };
-        const { tubularSegments, radialSegments } = part2.geometry.parameters;
-        const normals = part2.geometry.attributes.normal, stride = radialSegments + 1;
-        const average = new Vector3(), neighbor = new Vector3();
+        const { tubularSegments, radialSegments } = part3.geometry.parameters;
+        const normals = part3.geometry.attributes.normal, stride = radialSegments + 1;
+        const average2 = new Vector3(), neighbor = new Vector3();
         for (let row = 0; row <= tubularSegments; row++) join(row * stride, row * stride + radialSegments);
         for (let col = 0; col <= radialSegments; col++) join(col, tubularSegments * stride + col);
       }
-      part2.geometry.computeBoundingBox();
-      part2.geometry.computeBoundingSphere();
+      part3.geometry.computeBoundingBox();
+      part3.geometry.computeBoundingSphere();
     }
     function smoothRoofEdges(geometry) {
       const normals = geometry.attributes.normal, normal = new Vector3(), side = new Vector3();
@@ -32511,25 +32897,25 @@ void main() {
         normals.setXYZ(b, normal.x, normal.y, normal.z);
       }
     }
-    smoothRoofEdges(fuselage.geometry);
+    smoothRoofEdges(fuselage3.geometry);
     group.updateMatrixWorld(true);
-    const hullPositions = fuselage.geometry.attributes.position, hullNormals = fuselage.geometry.attributes.normal;
-    group.traverse((part2) => {
-      if (part2.name !== "Red painted hood") return;
-      const positions = part2.geometry.attributes.position;
-      const inverse = part2.matrixWorld.clone().invert(), point = new Vector3(), normal = new Vector3();
+    const hullPositions = fuselage3.geometry.attributes.position, hullNormals = fuselage3.geometry.attributes.normal;
+    group.traverse((part3) => {
+      if (part3.name !== "Red painted hood") return;
+      const positions = part3.geometry.attributes.position;
+      const inverse = part3.matrixWorld.clone().invert(), point = new Vector3(), normal = new Vector3();
       for (let i = 0; i < positions.count; i++) {
-        point.fromBufferAttribute(hullPositions, i).applyMatrix4(fuselage.matrixWorld);
-        normal.fromBufferAttribute(hullNormals, i).transformDirection(fuselage.matrixWorld);
+        point.fromBufferAttribute(hullPositions, i).applyMatrix4(fuselage3.matrixWorld);
+        normal.fromBufferAttribute(hullNormals, i).transformDirection(fuselage3.matrixWorld);
         point.addScaledVector(normal, 3e-3);
         point.applyMatrix4(inverse);
         positions.setXYZ(i, point.x, point.y, point.z);
       }
       positions.needsUpdate = true;
-      part2.geometry.computeVertexNormals();
-      smoothRoofEdges(part2.geometry);
-      part2.geometry.computeBoundingBox();
-      part2.geometry.computeBoundingSphere();
+      part3.geometry.computeVertexNormals();
+      smoothRoofEdges(part3.geometry);
+      part3.geometry.computeBoundingBox();
+      part3.geometry.computeBoundingSphere();
     });
     const hingeA = new Vector3(...finPoint(sourceHinge.toArray())), hingeB = new Vector3(...finPoint(sourceHinge.clone().add(sourceAxis).toArray()));
     aircraft2.rudderAxis.copy(hingeB.sub(hingeA).normalize());
@@ -32649,7 +33035,9 @@ float windshieldSillZ(vec3 p){
       ["classic", "Green Cessna", "#235d59", "Cessna 150"],
       ["jet", "Jet", "#91a3b0", "Northrop F-5E Tiger II"],
       ["dc3", "DC-3", "#c8d0d9", "Douglas DC-3"],
-      ["max8", "737 MAX 8", "#e9efee", "Boeing 737 MAX 8 \xB7 39.47 m long \xB7 35.92 m span \xB7 12.30 m high \xB7 82,644 kg MTOW"]
+      ["max8", "737 MAX 8", "#e9efee", "Boeing 737 MAX 8 \xB7 39.47 m long \xB7 35.92 m span \xB7 12.30 m high \xB7 82,644 kg MTOW"],
+      ["c130", "C-130 Hercules", "#a8adb3", "Lockheed C-130 Hercules"],
+      ["gooney", "Gooney Bird", "#e0dac8", "Gooney Bird"]
     ]) {
       const button = document.createElement("button");
       button.type = "button";
@@ -32657,6 +33045,7 @@ float windshieldSillZ(vec3 p){
       button.title = title;
       button.setAttribute("aria-pressed", String(id === "silver-red"));
       const { icon: icon2, shape: shape2 } = makeSilhouette();
+      let thumbnail = icon2;
       if (id === "jet") {
         shape2("M32 2 36 20 58 35 57 40 37 34 36 40 44 45 42 47 32 43 22 47 20 45 28 40 27 34 7 40 6 35 28 20Z", color);
         shape2("M31 10Q32 7 33 10L34 22Q32 25 30 22Z", "#203c4b");
@@ -32664,6 +33053,14 @@ float windshieldSillZ(vec3 p){
         shape2("M32 2C34.5 2.8 36 6 36 10L36.5 14 59.5 22Q63 23.5 62 26Q61.5 28 58.5 28L36 27.5Q35.2 33 34.3 36L40.5 39.5Q43 41 42.6 44Q42.5 46 39.7 46L34 45.6 32 47 30 45.6 24.3 46Q21.5 46 21.4 44Q21 41 23.5 39.5L29.7 36Q28.8 33 28 27.5L5.5 28Q2.5 28 2 26Q1 23.5 4.5 22L27.5 14 28 10C28 6 29.5 2.8 32 2Z", color);
         shape2("M24.5 11.5Q27 11.5 27 14L26.8 19.5Q26.5 21.5 24.5 23Q22.5 21.5 22.2 19.5L22 14Q22 11.5 24.5 11.5ZM39.5 11.5Q42 11.5 42 14L41.8 19.5Q41.5 21.5 39.5 23Q37.5 21.5 37.2 19.5L37 14Q37 11.5 39.5 11.5Z", "#95a4b3");
         shape2("M29 10L32 7 35 10 35 12 32 9.5 29 12ZM22 14Q22 11.5 24.5 11.5Q27 11.5 27 14ZM37 14Q37 11.5 39.5 11.5Q42 11.5 42 14ZM32 34 33 43 32 46 31 43Z", "#203c4b");
+      } else if (id === "gooney") {
+        thumbnail = document.createElement("img");
+        thumbnail.src = "assets/gooney-thumbnail.png";
+        thumbnail.alt = "";
+      } else if (id === "c130") {
+        shape2("M32 1Q36 2 37 9L37 15 61 16 61 23 37 23 37 35 46 38 46 42 35 41 32 46 29 41 18 42 18 38 27 35 27 23 3 23 3 16 27 15 27 9Q28 2 32 1Z", color);
+        shape2("M10 13H15V25H10ZM20 12H25V25H20ZM39 12H44V25H39ZM49 13H54V25H49Z", "#69757e");
+        shape2("M6 13H19V14H6ZM16 12H29V13H16ZM35 12H48V13H35ZM45 13H58V14H45ZM28 8L32 6 36 8 36 10H28Z", "#26353d");
       } else if (id === "max8") {
         shape2("M32 1Q36 3 36 10V18L60 33 62 37 36 28V38L45 45 44 47 32 43 20 47 19 45 28 38V28L2 37 4 33 28 18V10Q28 3 32 1Z", color);
         shape2("M21 17Q24 16 25 19V27Q23 29 21 27ZM39 19Q40 16 43 17V27Q41 29 39 27ZM31 33H33V46H31Z", "#208991");
@@ -32672,7 +33069,7 @@ float windshieldSillZ(vec3 p){
         shape2("M4 18 28 15 28 8Q28 3 32 3Q36 3 36 8L36 15 60 18 60 24 36 24 35 36 43 39 43 43 33 41 31 41 21 43 21 39 29 36 28 24 4 24Z", id === "silver-red" ? "#cbd0d4" : "#f0dfb8");
         shape2("M30 8H34V36H30ZM4 18H9V24H4ZM55 18H60V24H55ZM21 41 31 39 33 39 43 41 43 43 33 41 31 41 21 43Z", color);
       }
-      button.append(icon2, document.createTextNode(label));
+      button.append(thumbnail, document.createTextNode(label));
       button.addEventListener("click", () => {
         onSelect(id);
         for (const b of picker.querySelectorAll("[data-aircraft]")) b.setAttribute("aria-pressed", String(b === button));
@@ -32684,6 +33081,9 @@ float windshieldSillZ(vec3 p){
       const group = ["silver-red", "classic"].includes(id) ? primary : other;
       group.append(button);
     }
+    picker.querySelectorAll("[data-aircraft]").forEach((button, index) => {
+      button.setAttribute("aria-keyshortcuts", String(index + 1));
+    });
     const floats = document.createElement("button");
     floats.type = "button";
     floats.id = "aircraft-floats";
@@ -32706,7 +33106,7 @@ float windshieldSillZ(vec3 p){
     floats.addEventListener("keydown", (event) => {
       if (event.key === " " || event.key === "Enter") event.stopPropagation();
     });
-    other.append(floats);
+    primary.append(floats);
   }
 
   // draggable-map.js
@@ -32829,7 +33229,7 @@ float windshieldSillZ(vec3 p){
   var MAX8_CLOUDREST_RUNWAY = { ...AIRPORT, z: AIRPORT.z - 550, length: 2200 };
   var MAX8_RUNWAYS = [MAX8_CLOUDREST_RUNWAY, SECOND_AIRPORT, CLOUDREST_CROSS_RUNWAY];
   var runwaysFor = (airframe) => airframe === "max8" ? MAX8_RUNWAYS : RUNWAYS;
-  var cloudrestRunwayRise = (z) => 1.65 * clamp4((AIRPORT.z - AIRPORT.length / 2 - z) / 1100, 0, 1);
+  var cloudrestRunwayRise = (z) => 1.65 * clamp5((AIRPORT.z - AIRPORT.length / 2 - z) / 1100, 0, 1);
   function runwayPoint(runway, lateral, along) {
     const heading = runway.heading ?? 0, c = Math.cos(heading), s = Math.sin(heading);
     return [runway.x + c * lateral - s * along, runway.z + s * lateral + c * along];
@@ -32844,12 +33244,14 @@ float windshieldSillZ(vec3 p){
   }
   var VALLEY_WIDTH_SCALE = 2;
   var VALLEY_BOUNDS = { minX: -6500 * VALLEY_WIDTH_SCALE, maxX: 6500 * VALLEY_WIDTH_SCALE, minZ: -8500, maxZ: 21500 };
+  var VALLEY_LENGTH = VALLEY_BOUNDS.maxZ - VALLEY_BOUNDS.minZ;
+  var VALLEY_EDGE_MESSAGE = "You reached the edge of the valley.";
   var GROUND_CLEARANCE = 2.3;
   var GRASS_TAXI_MAX_KNOTS = 10;
   var GRASS_TAXI_SPEED = GRASS_TAXI_MAX_KNOTS / KNOTS;
   var TAXI_GRASS_ENTRY_SPEED = 25 / KNOTS;
   var RUNWAY_GRASS_ENTRY_SPEED = 9;
-  var clamp4 = (n, a, b) => Math.max(a, Math.min(b, n));
+  var clamp5 = (n, a, b) => Math.max(a, Math.min(b, n));
   var lerp3 = (from, to, amount) => from + (to - from) * amount;
   var smooth = (a, b, t) => a + (b - a) * (1 - Math.exp(-t));
   var wrap2 = (a) => ((a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
@@ -32867,13 +33269,13 @@ float windshieldSillZ(vec3 p){
     const channel = 17 * Math.exp(-Math.pow(distance / (riverWidth(z) * 1.05), 4));
     const endRidge = 900 * Math.exp(-Math.pow((z + 7600) / 1900, 2)) * (0.75 + Math.pow(Math.sin(ridgeX * 8e-4), 2) * 0.2);
     const base = floor + ridge + detail + endRidge - channel;
-    const airportBlend = clamp4(Math.max(Math.max(-x - 510, x + 395) / 1100, Math.abs(z - CLOUDREST_FIELD_Z) / 1750) - 0.65, 0, 0.4) / 0.4;
+    const airportBlend = clamp5(Math.max(Math.max(-x - 510, x + 395) / 1100, Math.abs(z - CLOUDREST_FIELD_Z) / 1750) - 0.65, 0, 0.4) / 0.4;
     const valley = AIRPORT.elevation + (base - AIRPORT.elevation) * airportBlend;
     const ridgeviewX = x - SECOND_AIRPORT.x, ridgeviewZ = z - SECOND_AIRPORT.z;
-    const apronFalloff = clamp4((Math.abs(ridgeviewZ - 100) - 135) / 120, 0, 1);
+    const apronFalloff = clamp5((Math.abs(ridgeviewZ - 100) - 135) / 120, 0, 1);
     const apronExtension = ridgeviewX > 0 ? 30 * (1 - apronFalloff) : 0;
     const flatEastWest = 275 + apronExtension;
-    const remoteBlend = clamp4(Math.max(
+    const remoteBlend = clamp5(Math.max(
       (Math.abs(ridgeviewX) - flatEastWest) / (500 - flatEastWest),
       (Math.abs(ridgeviewZ) - 605) / 495
     ), 0, 1);
@@ -32883,7 +33285,7 @@ float windshieldSillZ(vec3 p){
     const southValley = northValley + 138 * Math.max(0, 1 - ridgeRadius * ridgeRadius) ** 2;
     const stripEdge = Math.max((Math.abs(x - SOUTH_STRIP.x) - 165) / 165, (Math.abs(z - SOUTH_STRIP.z) - SOUTH_STRIP.length / 2 - 165) / 185);
     const villageEdge = Math.max((Math.abs(x - SOUTH_SETTLEMENT.x) - 225) / 200, (Math.abs(z - SOUTH_SETTLEMENT.z) - 220) / 180);
-    const blend = clamp4(Math.min(stripEdge, villageEdge), 0, 1);
+    const blend = clamp5(Math.min(stripEdge, villageEdge), 0, 1);
     const southHeight = SOUTH_STRIP.elevation + (southValley - SOUTH_STRIP.elevation) * blend;
     return shapeSouthdellWaterTerrain(x, z, southHeight);
   }
@@ -32942,7 +33344,7 @@ float windshieldSillZ(vec3 p){
   function cloudrestTaxiwayAt(x, z, margin = 0) {
     return CLOUDREST_TAXIWAYS.some(({ points, width }) => points.slice(1).some(([bx, bz], i) => {
       const [ax, az] = points[i], dx = bx - ax, dz = bz - az;
-      const t = clamp4(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+      const t = clamp5(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
       return Math.hypot(x - ax - t * dx, z - az - t * dz) <= width / 2 + margin;
     }));
   }
@@ -32987,13 +33389,14 @@ float windshieldSillZ(vec3 p){
     const result = [w * bx + x * bw + y * bz - z * by, w * by - x * bz + y * bw + z * bx, w * bz + x * by - y * bx + z * bw, w * bw - x * bx - y * by - z * bz], n = Math.hypot(...result);
     return result.map((v) => v / n);
   }
+  var supportsFloatplane = (airframe) => airframe !== "max8" && airframe !== "c130";
   var flapPresets = [0, -15, -30, -40];
   var nearestFlapSetting = (setting) => flapPresets.reduce((best, value) => Math.abs(value - setting) < Math.abs(best - setting) ? value : best, 0);
   var FlightModel = class {
-    constructor({ mass = C150.mass, wind: wind2 = { x: 0, y: 0, z: 0 }, thrustMultiplier = 1, speedMultiplier = 1, airframe = "cessna" } = {}) {
+    constructor({ mass: mass2 = C150.mass, wind: wind2 = { x: 0, y: 0, z: 0 }, thrustMultiplier = 1, speedMultiplier = 1, airframe = "cessna" } = {}) {
       this.setThrustMultiplier(thrustMultiplier);
       this.setSpeedMultiplier(speedMultiplier);
-      this.cessnaMass = mass;
+      this.cessnaMass = mass2;
       this.airframe = airframe;
       this.setJetHandling(1);
       this.flapSystem = new FlapSystem();
@@ -33004,7 +33407,7 @@ float windshieldSillZ(vec3 p){
       this.reset();
     }
     get mass() {
-      return this.airframe === "jet" ? this._jetDynamics.mass : this.airframe === "dc3" ? DC3.mass : this.airframe === "max8" ? MAX8.mass : this.cessnaMass;
+      return this.airframe === "jet" ? this._jetDynamics.mass : this.airframe === "dc3" ? DC3.mass : this.airframe === "max8" ? MAX8.mass : this.airframe === "c130" ? C130.mass : this.airframe === "gooney" ? GOONEY.mass + (this.floatplane ? this.floatProfile.mass : 0) : this.cessnaMass;
     }
     get floatProfile() {
       return FLOAT_PROFILES[this.airframe] ?? FLOAT_PROFILES.cessna;
@@ -33015,13 +33418,13 @@ float windshieldSillZ(vec3 p){
       return clearance + restOffset * floatRestBlend(this.state.waterSpeed);
     }
     get groundClearance() {
-      if (!this.floatplane) return this.airframe === "dc3" ? DC3.groundClearance : this.airframe === "max8" ? MAX8.groundClearance : GROUND_CLEARANCE;
+      if (!this.floatplane) return this.airframe === "dc3" ? DC3.groundClearance : this.airframe === "max8" ? MAX8.groundClearance : this.airframe === "c130" ? C130.groundClearance : this.airframe === "gooney" ? GOONEY.groundClearance : GROUND_CLEARANCE;
       const extension = FLOAT_WHEEL_EXTENSION * (1 - this.state.floatGearPosition);
       const { heightScale, offsetY = 0 } = this.floatProfile;
       return (FLOAT_KEEL_DEPTH + extension) * heightScale - offsetY;
     }
     groundContactY(x = this.state.x, z = this.state.z, orientation = this._orientation) {
-      if ((this.airframe === "dc3" || this.airframe === "max8") && !this.floatplane) {
+      if ((this.airframe === "dc3" || this.airframe === "gooney" || !supportsFloatplane(this.airframe)) && !this.floatplane) {
         const localUp2 = inverseRotate(orientation, [0, 1, 0]);
         const tireY = (center, radius, width) => {
           const [dx, dy, dz] = rotateVector(orientation, center);
@@ -33029,6 +33432,7 @@ float windshieldSillZ(vec3 p){
           return gearSurfaceY(x + dx, z + dz, this.airframe) + depth - dy;
         };
         if (this.airframe === "max8") return Math.max(...MAX8_GEAR.flatMap(({ x: x2, z: z2, radius, width, track }) => [-1, 1].map((side) => tireY([x2 + side * track / 2, radius - MAX8.groundClearance, z2], radius, width))));
+        if (this.airframe === "c130" || this.airframe === "gooney") return Math.max(...(this.airframe === "c130" ? C130_GEAR : GOONEY_GEAR).flatMap(({ x: x2, z: z2, radius, width, track }) => [-1, 1].map((side) => tireY([x2 + side * track / 2, radius - this.groundClearance, z2], radius, width))));
         return Math.max(
           ...DC3_MAIN_WHEELS.map((center) => tireY(center, DC3_MAIN_TIRE_RADIUS, DC3_MAIN_TIRE_WIDTH)),
           tireY(DC3_TAIL_WHEEL, DC3_TAIL_TIRE_RADIUS, DC3_TAIL_TIRE_WIDTH)
@@ -33060,8 +33464,8 @@ float windshieldSillZ(vec3 p){
     }
     setJetHandling(amount) {
       if (!Number.isFinite(amount)) throw new RangeError("Jet handling mix must be finite");
-      const mix = clamp4(amount, 0, 1), blend = (from, to) => lerp3(from, to, mix);
-      this._jetHandling = mix;
+      const mix3 = clamp5(amount, 0, 1), blend = (from, to) => lerp3(from, to, mix3);
+      this._jetHandling = mix3;
       this._jetDynamics = {
         mass: blend(this.cessnaMass, JET.mass),
         inertia: {
@@ -33077,7 +33481,7 @@ float windshieldSillZ(vec3 p){
       if (this.state && this.airframe === "jet") this._publish();
     }
     setAirframe(airframe) {
-      if (airframe === "max8" && this.floatplane) this.fitFloatplane(false);
+      if (!supportsFloatplane(airframe) && this.floatplane) this.fitFloatplane(false);
       if (airframe === "max8" && this.airframe !== "max8") {
         this.state.stabilizerTrim = this.state.elevatorTrim;
         this.state.elevator -= this.state.stabilizerTrim;
@@ -33089,7 +33493,8 @@ float windshieldSillZ(vec3 p){
         this.state.elevator += this.state.stabilizerTrim;
         this.state.stabilizerTrim = 0;
       }
-      const adjustGround = this.state.onGround && [this.airframe, airframe].some((type) => type === "dc3" || type === "max8");
+      const adjustGround = this.state.onGround && [this.airframe, airframe].some((type) => type === "dc3" || type === "gooney" || !supportsFloatplane(type));
+      if (airframe !== this.airframe) this.state.propReverse = 0;
       this.airframe = airframe;
       if (adjustGround) {
         const water = this.floatplane && this.state.waterLevel !== null;
@@ -33101,13 +33506,13 @@ float windshieldSillZ(vec3 p){
       this._publish();
     }
     setGearPosition(position) {
-      this.state.gearPosition = clamp4(position, 0, 1);
+      this.state.gearPosition = clamp5(position, 0, 1);
     }
     setJetGearPosition(position) {
       this.setGearPosition(position);
     }
     fitFloatplane(enabled) {
-      if (enabled && this.airframe === "max8") return;
+      if (enabled && !supportsFloatplane(this.airframe)) return;
       this.floatplane = enabled;
       const s = this.state, onLand = s.onGround && s.waterLevel === null;
       if (!enabled && s.onGround && !onLand) {
@@ -33115,8 +33520,8 @@ float windshieldSillZ(vec3 p){
         return;
       }
       if (enabled) s.floatGearPosition = s.floatGearTarget = onLand ? 0 : 1;
-      if (onLand && this.airframe === "dc3") {
-        this._orientation = attitudeQuaternion(enabled ? 0 : DC3.groundPitch, s.heading, 0);
+      if (onLand && (this.airframe === "dc3" || this.airframe === "gooney")) {
+        this._orientation = attitudeQuaternion(enabled || this.airframe === "gooney" ? 0 : DC3.groundPitch, s.heading, 0);
         this._rates = [0, 0, 0];
         s.y = this.groundContactY();
         this._publish();
@@ -33168,11 +33573,13 @@ float windshieldSillZ(vec3 p){
         landingSink: 0,
         reason: "",
         landingFailure: "",
+        valleyBoundaryAt: null,
         paused: false,
         flapSetting: 0,
         flaps: 0,
         speedbrake: 0,
         speedbrakeTarget: 0,
+        propReverse: 0,
         landingAirport: null,
         touchdown: null,
         waterImpact: null,
@@ -33204,7 +33611,7 @@ float windshieldSillZ(vec3 p){
       const s = this.state;
       if (s.mode !== "playing" || s.paused) return;
       const index = flapPresets.indexOf(nearestFlapSetting(s.flapSetting));
-      const next = flapPresets[clamp4(index + Math.sign(direction), 0, flapPresets.length - 1)];
+      const next = flapPresets[clamp5(index + Math.sign(direction), 0, flapPresets.length - 1)];
       const limit = this.airframe === "jet" ? JET.flapLimit : Infinity;
       if (direction <= 0 || s.indicatedAirspeed * KNOTS <= limit) {
         s.flapSetting = next;
@@ -33273,13 +33680,19 @@ float windshieldSillZ(vec3 p){
         parasiteDrag: floatDrag
       };
       if (this.airframe === "dc3") return evaluateDC3(input);
+      if (this.airframe === "c130") return evaluateC130({ ...input, height: Math.max(0, s.y - terrainHeight(s.x, s.z) + 0.05) });
+      if (this.airframe === "gooney") return evaluateGooney({
+        ...input,
+        mass: this.mass,
+        height: Math.max(0, s.y - (s.waterLevel ?? terrainHeight(s.x, s.z)) + 0.05)
+      });
       if (this.airframe === "max8") {
-        return evaluateMax8({ ...input, highLift: this.flapSystem.GetAerodynamicDeltas(), elevator: clamp4(s.elevator + s.stabilizerTrim, -MAX8.elevatorLimit, MAX8.elevatorLimit) });
+        return evaluateMax8({ ...input, highLift: this.flapSystem.GetAerodynamicDeltas(), elevator: clamp5(s.elevator + s.stabilizerTrim, -MAX8.elevatorLimit, MAX8.elevatorLimit) });
       }
       if (this.airframe !== "jet") return evaluateAerodynamics({ ...input, mass: this.cessnaMass });
       const jet = evaluateJet({ ...input, mass: JET.mass });
-      const mix = this.jetHandling;
-      if (mix === 1) return jet;
+      const mix3 = this.jetHandling;
+      if (mix3 === 1) return jet;
       const cessna = evaluateAerodynamics({
         ...input,
         u: input.u / JET_CESSNA_SPEED_FACTOR,
@@ -33288,9 +33701,9 @@ float windshieldSillZ(vec3 p){
         mass: this.cessnaMass
       });
       const cessnaStallSpeed = cessna.stallSpeed * JET_CESSNA_SPEED_FACTOR;
-      const blend = (from, to) => lerp3(from, to, mix), inertia = this._jetDynamics.inertia;
+      const blend = (from, to) => lerp3(from, to, mix3), inertia2 = this._jetDynamics.inertia;
       const force = (from, to) => blend(from / this.cessnaMass, to / JET.mass) * this.mass;
-      const moment = (axis, from, to) => blend(from / C150.inertia[axis], to / JET.inertia[axis]) * inertia[axis];
+      const moment = (axis, from, to) => blend(from / C150.inertia[axis], to / JET.inertia[axis]) * inertia2[axis];
       return {
         ...jet,
         fx: force(cessna.fx, jet.fx),
@@ -33317,7 +33730,7 @@ float windshieldSillZ(vec3 p){
     }
     _publish(aero = this._evaluate()) {
       const s = this.state, forward = rotateVector(this._orientation, [0, 0, -1]), right = rotateVector(this._orientation, [1, 0, 0]), up = rotateVector(this._orientation, [0, 1, 0]);
-      s.pitch = Math.asin(clamp4(forward[1], -1, 1));
+      s.pitch = Math.asin(clamp5(forward[1], -1, 1));
       s.heading = wrap2(Math.atan2(forward[0], -forward[2]));
       s.bank = Math.atan2(right[1], up[1]);
       const speedScale = s.onGround ? 1 : this.speedMultiplier;
@@ -33342,7 +33755,7 @@ float windshieldSillZ(vec3 p){
       s.mass = this.mass;
       s.mach = aero.mach ?? 0;
       s.aoaUnits = aero.aoaUnits ?? 0;
-      s.rotationKias = this.airframe === "jet" ? this._jetDynamics.rotationKias : this.airframe === "dc3" ? DC3.rotationKias : this.airframe === "max8" ? MAX8.rotationKias : 0;
+      s.rotationKias = this.airframe === "jet" ? this._jetDynamics.rotationKias : this.airframe === "dc3" ? DC3.rotationKias : this.airframe === "max8" ? MAX8.rotationKias : this.airframe === "c130" ? C130.rotationKias : this.airframe === "gooney" ? Math.round(GOONEY.rotationKias * Math.sqrt(this.mass / GOONEY.mass)) : 0;
       s.afterburner = this.airframe === "jet" && this.jetHandling > 0 && s.throttle > JET.afterburnerDetent;
       s.stallWarning = s.mode === "playing" && !s.onGround && (s.stalled || aero.stallMargin < (s.stallWarning ? 4 : 3) * Math.PI / 180);
       this._published = Object.fromEntries(["pitch", "heading", "bank", "speed", "pitchRate", "rollRate", "yawRate", "verticalSpeed"].map((k) => [k, s[k]]));
@@ -33354,6 +33767,14 @@ float windshieldSillZ(vec3 p){
       const count = Math.max(1, Math.ceil(dt / (1 / 120))), step = dt / count;
       for (let i = 0; i < count && s.mode === "playing"; i++) this._step(step, input);
     }
+    _wrapValleyZ() {
+      const s = this.state, { minZ, maxZ } = VALLEY_BOUNDS;
+      const z = s.z;
+      if (!Number.isFinite(z) || z >= minZ && z <= maxZ) return 0;
+      s.z = minZ + ((z - minZ) % VALLEY_LENGTH + VALLEY_LENGTH) % VALLEY_LENGTH;
+      s.valleyBoundaryAt = s.time;
+      return s.z - z;
+    }
     _stepWaterTaxi(dt, steer, pull) {
       const s = this.state;
       const river = s.landingAirport === "valley-river";
@@ -33361,12 +33782,12 @@ float windshieldSillZ(vec3 p){
       const speed = s.waterSpeed;
       const planing = s.phase === "water-rollout";
       const target = Math.min(FLOAT_TAXI_SPEED, Math.max(0, s.throttle - 0.035) * 22);
-      const jet = this.airframe === "jet", dc3 = this.airframe === "dc3";
-      const waterDrag = jet ? 1.03 + 0.068 * speed : dc3 ? 0.82 + 0.046 * speed : 0.64 + 0.036 * speed;
+      const jet = this.airframe === "jet", dc3 = this.airframe === "dc3", gooney = this.airframe === "gooney";
+      const waterDrag = jet ? 1.03 + 0.068 * speed : gooney ? 0.9 + 0.052 * speed : dc3 ? 0.82 + 0.046 * speed : 0.64 + 0.036 * speed;
       const takingOff = !planing && s.throttle > (jet ? 0.65 : 0.8) && s.floatGearPosition >= 0.9 && !this.lakeChallenge;
-      const rotationSpeed = jet || dc3 ? s.rotationKias / KNOTS : 23;
+      const rotationSpeed = jet || dc3 || gooney ? s.rotationKias / KNOTS : 23;
       const rotate = takingOff && speed >= rotationSpeed;
-      const waterRun = takingOff && !jet ? dc3 ? dc3WaterTakeoff(s.phase, speed, pull, rotationSpeed) : cessnaWaterTakeoff(s.phase, speed, pull) : null;
+      const waterRun = takingOff && !jet ? gooney ? gooneyWaterTakeoff(s.phase, speed, pull, rotationSpeed) : dc3 ? dc3WaterTakeoff(s.phase, speed, pull, rotationSpeed) : cessnaWaterTakeoff(s.phase, speed, pull) : null;
       if (waterRun) s.phase = waterRun.phase;
       else if (!planing) s.phase = "water-taxi";
       let nextSpeed = planing ? Math.max(target, speed - waterDrag * dt) : smooth(speed, target, dt * 1.25);
@@ -33388,7 +33809,7 @@ float windshieldSillZ(vec3 p){
             this._velocity[2] -= Math.cos(s.heading) * (nextSpeed - speed);
           }
           this._velocity[1] = Math.min(1.5, nextSpeed * Math.sin(s.pitch));
-          return;
+          return 0;
         }
       }
       const movingSpeed = nextSpeed < 0.025 && target === 0 ? 0 : nextSpeed;
@@ -33406,6 +33827,7 @@ float windshieldSillZ(vec3 p){
       this._velocity = [Math.sin(s.heading) * movingSpeed + currentX / dt, 0, -Math.cos(s.heading) * movingSpeed + current];
       s.x += this._velocity[0] * dt;
       s.z += this._velocity[2] * dt;
+      const zWrap = this._wrapValleyZ();
       s.y = smooth(s.y, s.waterLevel + (waterRun?.clearance ?? this.waterClearance), dt * 3);
       if (planing && movingSpeed <= FLOAT_TAXI_SPEED) s.phase = "water-taxi";
       const ground = terrainHeight(s.x, s.z);
@@ -33415,6 +33837,7 @@ float windshieldSillZ(vec3 p){
         const obstruction = lakeObstructionAt(s.x, s.z);
         if (obstruction) this.crash("You hit the " + obstruction + ". Leave the floats clear of the dock and hazards.", "water");
       }
+      return zWrap;
     }
     _touchDownOnWater(floor, surface2) {
       const s = this.state;
@@ -33425,7 +33848,7 @@ float windshieldSillZ(vec3 p){
       const current = river ? RIVER_CURRENT_SPEED : 0;
       const currentX = river ? riverX(s.z + current) - riverX(s.z) : 0;
       const track = Math.atan2(s.vx - currentX, -(s.vz - current));
-      const speedLimit = this.airframe === "jet" || this.airframe === "dc3" ? s.stallSpeed * Math.sqrt(s.aero.sigma) * 1.34 : 38;
+      const speedLimit = this.airframe === "jet" || this.airframe === "dc3" || this.airframe === "c130" || this.airframe === "gooney" ? s.stallSpeed * Math.sqrt(s.aero.sigma) * 1.34 : 38;
       if (!surface2) this.crash("The floats touched land. Use the clear water on Southdell Lake.", "water");
       else if (s.floatGearPosition < 0.9) this.crash("The float wheels were down or in transit. Retract them before touching the water.", "water");
       else if (obstruction) this.crash("You touched down on the " + obstruction + ". Use the clear lane between the buoys.", "water");
@@ -33457,52 +33880,57 @@ float windshieldSillZ(vec3 p){
         s.waterSpeed = Math.hypot(s.vx - currentX, s.vz - current) / this.speedMultiplier;
         this._velocity = [Math.sin(s.heading) * s.waterSpeed + currentX, 0, -Math.cos(s.heading) * s.waterSpeed + current];
         this._rates = [0, 0, 0];
-        this._orientation = attitudeQuaternion(clamp4(s.pitch, 0, 0.13), s.heading, 0);
+        this._orientation = attitudeQuaternion(clamp5(s.pitch, 0, 0.13), s.heading, 0);
         s.stalled = false;
       }
     }
     _step(dt, input) {
-      const s = this.state, pull = clamp4(input.pitch || 0, -1, 1), steer = clamp4(input.steer || 0, -1, 1), rudder = clamp4(input.rudder || 0, -1, 1), brake = !!input.brake;
+      const s = this.state, pull = clamp5(input.pitch || 0, -1, 1), steer = clamp5(input.steer || 0, -1, 1), rudder = clamp5(input.rudder || 0, -1, 1), brake = !!input.brake;
       const jet = this.airframe === "jet", dc3 = this.airframe === "dc3", max8 = this.airframe === "max8";
-      const airframe = jet ? this._jetDynamics : dc3 ? DC3 : max8 ? MAX8 : C150;
-      const retractable = jet || dc3 || max8;
+      const c130 = this.airframe === "c130", gooney = this.airframe === "gooney";
+      const airframe = jet ? this._jetDynamics : dc3 ? DC3 : max8 ? MAX8 : c130 ? C130 : gooney ? GOONEY : C150;
+      const retractable = jet || dc3 || max8 || c130 || gooney;
+      const power = input.power || 0;
       s.time += dt;
-      s.throttle = clamp4(s.throttle + (input.power || 0) * dt * (dc3 ? 0.28 : 0.42), 0, 1);
+      s.throttle = clamp5(s.throttle + power * dt * (dc3 ? 0.28 : c130 ? 0.34 : 0.42), 0, 1);
+      const reverseAllowed = c130 && s.onGround && s.phase === "rollout" && s.throttle < 0.02;
+      s.propReverse = reverseAllowed ? smooth(s.propReverse, power < 0 ? 1 : 0, dt * 3.4) : 0;
       if (max8) {
         this.flapSystem.Update(dt, s.indicatedAirspeed * KNOTS);
         s.flaps = -this.flapSystem.trailingEdgeAngle || 0;
         if (s.throttle > 0.72) s.speedbrakeTarget = 0;
         s.speedbrake = smooth(s.speedbrake, s.speedbrakeTarget, dt * 2.6);
-      } else s.flaps = smooth(s.flaps, s.flapSetting, dt * (dc3 ? 1.35 : 2.5));
-      s.elevatorTrim = clamp4(s.elevatorTrim + (input.trim || 0) * dt * 0.045, -12 * Math.PI / 180, 12 * Math.PI / 180);
+      } else s.flaps = smooth(s.flaps, s.flapSetting, dt * (dc3 ? 1.35 : c130 ? 1.1 : 2.5));
+      s.elevatorTrim = clamp5(s.elevatorTrim + (input.trim || 0) * dt * 0.045, -12 * Math.PI / 180, 12 * Math.PI / 180);
       if (max8) s.stabilizerTrim = smooth(s.stabilizerTrim, s.elevatorTrim, dt * 12);
       const elevatorTarget = pull * airframe.elevatorLimit + (max8 ? 0 : s.elevatorTrim);
-      s.elevator = smooth(s.elevator, clamp4(elevatorTarget, -airframe.elevatorLimit, airframe.elevatorLimit), dt * 12);
-      s.aileron = smooth(s.aileron, steer * airframe.aileronLimit, dt * 12);
-      s.rudder = smooth(s.rudder, rudder * airframe.rudderLimit, dt * 10);
+      s.elevator = smooth(s.elevator, clamp5(elevatorTarget, -airframe.elevatorLimit, airframe.elevatorLimit), dt * (c130 ? 6.8 : 12));
+      s.aileron = smooth(s.aileron, steer * airframe.aileronLimit, dt * (c130 ? 4.4 : 12));
+      s.rudder = smooth(s.rudder, rudder * airframe.rudderLimit, dt * (c130 ? 6 : 10));
       const speed = s.speed / (s.onGround ? 1 : this.speedMultiplier);
       const propRPM = engineRPMTarget(s.throttle, speed / (jet ? JET_CESSNA_SPEED_FACTOR : 1));
       const jetRPM = 800 + 1950 * Math.min(1, s.throttle / JET.afterburnerDetent);
-      const commandedRPM = jet ? lerp3(propRPM, jetRPM, this.jetHandling) : dc3 ? dc3EngineRPM(s.throttle) : max8 ? max8EngineRPM(s.throttle) : propRPM;
-      s.engineRPM = smooth(s.engineRPM, commandedRPM, dt * (dc3 ? 1.25 : max8 ? 1.1 : 2));
+      const commandedRPM = jet ? lerp3(propRPM, jetRPM, this.jetHandling) : dc3 ? dc3EngineRPM(s.throttle) : max8 ? max8EngineRPM(s.throttle) : c130 ? c130EngineRPM(s.throttle, s.propReverse) : gooney ? gooneyEngineRPM(s.throttle, speed) : propRPM;
+      s.engineRPM = smooth(s.engineRPM, commandedRPM, dt * (dc3 ? 1.25 : max8 ? 1.1 : c130 || gooney ? 1.5 : 2));
       const oldX = s.x, oldZ = s.z;
-      if (this.floatplane) s.floatGearPosition += clamp4(s.floatGearTarget - s.floatGearPosition, -dt / 0.9, dt / 0.9);
+      let zWrap = 0;
+      if (this.floatplane) s.floatGearPosition += clamp5(s.floatGearTarget - s.floatGearPosition, -dt / 0.9, dt / 0.9);
       if (s.onGround && s.waterLevel !== null) {
-        if (this.floatplane) this._stepWaterTaxi(dt, clamp4(steer + rudder, -1, 1), pull);
+        if (this.floatplane) zWrap = this._stepWaterTaxi(dt, clamp5(steer + rudder, -1, 1), pull);
       } else if (s.onGround) {
         s.airborneTime = 0;
         const oldPitch = s.pitch, groundSpeed = Math.hypot(this._velocity[0], this._velocity[2]);
         const rotationReady = retractable ? s.indicatedAirspeed * KNOTS >= s.rotationKias : groundSpeed >= 24;
-        const rotationInput = clamp4(pull / (max8 ? 0.6 : 1), 0, 1);
-        const rotationPitch = rotationReady && !brake ? rotationInput * (jet ? lerp3(0.22, 0.24, this.jetHandling) : max8 ? 0.172 : 0.22) : 0;
-        const nosewheelRollout = (jet || max8) && s.phase === "rollout";
-        const rolloutPitch = nosewheelRollout ? clamp4(s.pitch * Math.min(1, groundSpeed / 45) + pull * 0.08, 0, 0.18) : 0;
-        const tailwheelPitch = this.floatplane ? 0 : DC3.groundPitch * (1 - clamp4((groundSpeed - 12) / 19, 0, 1));
+        const rotationInput = clamp5(pull / (max8 ? 0.6 : 1), 0, 1);
+        const rotationPitch = rotationReady && !brake ? rotationInput * (jet ? lerp3(0.22, 0.24, this.jetHandling) : max8 ? 0.172 : c130 ? 0.205 : 0.22) : 0;
+        const nosewheelRollout = (jet || max8 || c130 || gooney) && s.phase === "rollout";
+        const rolloutPitch = nosewheelRollout ? clamp5(s.pitch * Math.min(1, groundSpeed / 45) + pull * 0.08, 0, 0.18) : 0;
+        const tailwheelPitch = this.floatplane ? 0 : DC3.groundPitch * (1 - clamp5((groundSpeed - 12) / 19, 0, 1));
         const targetPitch = dc3 ? lerp3(tailwheelPitch, 0.2, rotationReady && !brake && s.phase !== "rollout" ? Math.max(0, pull) : 0) : nosewheelRollout ? rolloutPitch : rotationPitch;
-        s.pitch = max8 && !nosewheelRollout ? oldPitch + clamp4(targetPitch - oldPitch, -MAX8.rotationRate * dt, MAX8.rotationRate * dt) : smooth(s.pitch, targetPitch, dt * (dc3 ? 1.6 : nosewheelRollout ? 1 : 2.5));
-        const steerAngle = clamp4(steer + rudder, -1, 1) * Math.PI / 6;
-        const requestedTurn = groundSpeed * Math.tan(steerAngle) / (dc3 ? DC3.wheelbase : max8 ? MAX8.wheelbase : 2.1) / (1 + Math.pow(groundSpeed / 12, 2));
-        const turn = dc3 || max8 ? smooth(s.yawRate, requestedTurn, dt * 2) : requestedTurn;
+        s.pitch = max8 && !nosewheelRollout ? oldPitch + clamp5(targetPitch - oldPitch, -MAX8.rotationRate * dt, MAX8.rotationRate * dt) : smooth(s.pitch, targetPitch, dt * (dc3 || c130 ? 1.6 : nosewheelRollout ? 1 : 2.5));
+        const steerAngle = c130 ? clamp5(steer + rudder * 0.28, -1, 1) * lerp3(0.55, 0.18, clamp5(groundSpeed / 22, 0, 1)) : clamp5(steer + rudder, -1, 1) * Math.PI / 6;
+        const requestedTurn = groundSpeed * Math.tan(steerAngle) / (dc3 || max8 || c130 || gooney ? airframe.wheelbase : 2.1) / (1 + Math.pow(groundSpeed / 12, 2));
+        const turn = dc3 || max8 || c130 || gooney ? smooth(s.yawRate, requestedTurn, dt * 2) : requestedTurn;
         s.heading = wrap2(s.heading + turn * dt);
         this._orientation = attitudeQuaternion(s.pitch, s.heading, 0);
         this._rates = [0, (s.pitch - oldPitch) / dt, turn];
@@ -33513,11 +33941,13 @@ float windshieldSillZ(vec3 p){
         const braking = brake ? max8 ? Math.max(normal, 0.68 * this.mass * C150.gravity) * 0.57 : normal * (jet ? lerp3(0.55, 0.85, this.jetHandling) : 0.55) : 0;
         const sinHeading = Math.sin(s.heading), cosHeading = Math.cos(s.heading);
         const along = force[0] * sinHeading - force[2] * cosHeading;
-        let speed2 = Math.max(0, groundSpeed + (along - rolling - braking) / this.mass * dt);
+        const reverse = reverseAllowed ? c130ReverseForce(groundSpeed, s.propReverse) : 0;
+        let speed2 = Math.max(0, groundSpeed + (along - rolling - braking - reverse) / this.mass * dt);
         const grassEntrySpeed = s.phase === "taxi" ? TAXI_GRASS_ENTRY_SPEED : RUNWAY_GRASS_ENTRY_SPEED;
         if (!surface2 && groundSpeed <= grassEntrySpeed) speed2 = Math.min(speed2, GRASS_TAXI_SPEED);
         s.x += sinHeading * speed2 * dt;
         s.z -= cosHeading * speed2 * dt;
+        zWrap = this._wrapValleyZ();
         s.y = this.groundContactY();
         const nextSurface = airportSurfaceAt(s.x, s.z, this.airframe);
         const unsafeExcursion = !nextSurface && speed2 > grassEntrySpeed;
@@ -33550,13 +33980,15 @@ float windshieldSillZ(vec3 p){
         s.x += this._velocity[0] * dt * this.speedMultiplier;
         s.y += this._velocity[1] * dt * this.speedMultiplier;
         s.z += this._velocity[2] * dt * this.speedMultiplier;
+        zWrap = this._wrapValleyZ();
         const ground = terrainHeight(s.x, s.z);
         const onLake = this.floatplane && floatWaterAt(s.x, s.z, ground);
         const onRiver = this.floatplane && !this.lakeChallenge && riverWaterAt(s.x, s.z, ground, this.floatProfile.halfSpan);
         const surface2 = onLake ? "southdell-lake" : onRiver ? "valley-river" : null;
         const nominalFloor = ground + this.groundClearance;
-        const dryFloor = (this.floatplane || dc3 || max8) && s.y < nominalFloor + 6 && !surface2 ? this.groundContactY() : nominalFloor;
+        const dryFloor = (this.floatplane || dc3 || max8 || c130 || gooney) && s.y < nominalFloor + 6 && !surface2 ? this.groundContactY() : nominalFloor;
         const floor = surface2 ? (onLake ? southdellLakeLevel : RIVER_LEVEL) + this.floatProfile.clearance : dryFloor;
+        if (zWrap) s.y = Math.max(s.y, floor + 2);
         if (s.y <= floor && (surface2 || this.lakeChallenge)) {
           this._publish();
           this._touchDownOnWater(floor, surface2);
@@ -33565,7 +33997,7 @@ float windshieldSillZ(vec3 p){
           const groundTrack = Math.atan2(s.vx, -s.vz), up = rotateVector(this._orientation, [0, 1, 0]);
           const linedUp = (runway2) => Math.abs(Math.sin(s.heading - (runway2.heading ?? 0))) < Math.sin(0.38) && Math.abs(Math.sin(groundTrack - (runway2.heading ?? 0))) < Math.sin(0.4);
           const landingLimit = lerp3(37 * Math.sqrt(aero.sigma) * KNOTS * JET_CESSNA_SPEED_FACTOR, 195, this.jetHandling);
-          const tooFast = retractable ? s.indicatedAirspeed * KNOTS > (max8 ? MAX8.landingLimitKias : dc3 ? DC3.landingLimitKias : landingLimit) : s.speed >= 37 * this.speedMultiplier;
+          const tooFast = retractable ? s.indicatedAirspeed * KNOTS > (max8 || dc3 || c130 || gooney ? airframe.landingLimitKias : landingLimit) : s.speed >= 37 * this.speedMultiplier;
           const gearDown = this.floatplane ? s.floatGearPosition < 0.1 : !retractable || s.gearPosition < 0.1;
           const runways = runwaysFor(this.airframe);
           const runway = runways.find((candidate) => withinRunway(candidate, s.x, s.z, 2));
@@ -33593,17 +34025,17 @@ float windshieldSillZ(vec3 p){
             const speed2 = Math.hypot(s.vx, s.vz) / this.speedMultiplier;
             this._velocity = [Math.sin(s.heading) * speed2, 0, -Math.cos(s.heading) * speed2];
             this._rates = [0, 0, 0];
-            this._orientation = attitudeQuaternion(retractable ? clamp4(s.pitch, 0, 0.18) : 0, s.heading, 0);
+            this._orientation = attitudeQuaternion(retractable ? clamp5(s.pitch, 0, 0.18) : 0, s.heading, 0);
             s.stalled = false;
           }
         }
       }
-      s.distance += Math.hypot(s.x - oldX, s.z - oldZ);
+      s.distance += Math.hypot(s.x - oldX, s.z - oldZ - zWrap);
       s.maxRange = Math.max(s.maxRange, Math.hypot(s.x - AIRPORT.x, s.z - AIRPORT.z));
       if (s.airTime > 15 && s.maxRange > 650) s.explored = true;
       this._publish();
       if (![s.x, s.y, s.z, ...this._velocity, ...this._rates, ...this._orientation].every(Number.isFinite)) this.crash("The flight state became unstable. Restart at the runway.");
-      if (s.x < VALLEY_BOUNDS.minX || s.x > VALLEY_BOUNDS.maxX || s.z < VALLEY_BOUNDS.minZ || s.z > VALLEY_BOUNDS.maxZ) this.crash("You reached the edge of the valley.");
+      if (s.x < VALLEY_BOUNDS.minX || s.x > VALLEY_BOUNDS.maxX) this.crash(VALLEY_EDGE_MESSAGE);
     }
   };
 
@@ -33700,9 +34132,9 @@ float windshieldSillZ(vec3 p){
       const angle = i / arcSteps * Math.PI / 2;
       profile2.push([1 - Math.cos(angle), thickness / 2 * (1 - Math.sin(angle))]);
     }
-    return loftWing(planform, (chord) => {
-      const noseDepth = Math.min(leadingDepth, chord / 2);
-      return profile2.map(([fraction, y]) => [fraction === null ? chord : fraction * noseDepth, y]);
+    return loftWing(planform, (chord2) => {
+      const noseDepth = Math.min(leadingDepth, chord2 / 2);
+      return profile2.map(([fraction, y]) => [fraction === null ? chord2 : fraction * noseDepth, y]);
     });
   }
   var CESSNA_CONTROL_SECTION = Object.freeze({ hingeGap: 0.02, hingeCenter: 0.049 });
@@ -33739,21 +34171,21 @@ float windshieldSillZ(vec3 p){
       return before * after > 0 ? 2 * before * after / (before + after) : 0;
     });
   });
-  function cessnaSection(depth, chord) {
-    const t = MathUtils.clamp(depth / chord, 0, 1);
+  function cessnaSection(depth, chord2) {
+    const t = MathUtils.clamp(depth / chord2, 0, 1);
     const next = cessnaTrace.findIndex(([position]) => position >= t && position > 0);
     const a = cessnaTrace[next - 1], b = cessnaTrace[next], width = b[0] - a[0], u = (t - a[0]) / width;
     const blend = u * u * (3 - 2 * u);
-    const heights = [1, 2].map((j) => 0.07 + chord * CESSNA_WING_CHORD_SCALE * (MathUtils.lerp(a[j], b[j], blend) + width * u * (1 - u) * ((1 - u) * traceTangents[next - 1][j - 1] - u * traceTangents[next][j - 1])));
+    const heights = [1, 2].map((j) => 0.07 + chord2 * CESSNA_WING_CHORD_SCALE * (MathUtils.lerp(a[j], b[j], blend) + width * u * (1 - u) * ((1 - u) * traceTangents[next - 1][j - 1] - u * traceTangents[next][j - 1])));
     const center = (heights[0] + heights[1]) / 2;
     const half = Math.max((heights[0] - heights[1]) / 2, 6e-3 * MathUtils.smoothstep(t, 0.94, 1));
     return [center + half, center - half];
   }
   function cessnaWingGeometry(planform, trailingAt, outerEdge) {
-    return loftWing(planform, (chord, x, front2) => {
-      const end = trailingAt(Math.abs(x)) - front2, length = outerEdge ? end : chord;
+    return loftWing(planform, (chord2, x, front2) => {
+      const end = trailingAt(Math.abs(x)) - front2, length = outerEdge ? end : chord2;
       const depths = Array.from({ length: 65 }, (_, i) => length * (1 - Math.cos(Math.PI * i / 64)) / 2);
-      if (outerEdge) depths.push(chord / 2);
+      if (outerEdge) depths.push(chord2 / 2);
       depths.sort((a, b) => a - b);
       const upper2 = [], lower2 = [];
       for (const depth of depths) {
@@ -33766,7 +34198,7 @@ float windshieldSillZ(vec3 p){
   }
   function cessnaControlGeometry(planform, leadingAt) {
     const { hingeCenter } = CESSNA_CONTROL_SECTION;
-    return loftWing(planform, (chord, x, front2, back2) => {
+    return loftWing(planform, (chord2, x, front2, back2) => {
       const leading = leadingAt(Math.abs(x)), fullChord = back2 - leading;
       const hingeDepth = 0.052, upper2 = [], lower2 = [];
       for (let i = 0; i <= 10; i++) {
@@ -33776,7 +34208,7 @@ float windshieldSillZ(vec3 p){
         lower2.push([depth, MathUtils.lerp(hingeCenter, bottom2, rounding)]);
       }
       for (let i = 1; i <= 32; i++) {
-        const depth = MathUtils.lerp(hingeDepth, chord, i / 32);
+        const depth = MathUtils.lerp(hingeDepth, chord2, i / 32);
         const [top2, bottom2] = cessnaSection(front2 - leading + depth, fullChord);
         upper2.push([depth, top2]);
         lower2.push([depth, bottom2]);
@@ -33787,14 +34219,14 @@ float windshieldSillZ(vec3 p){
   function horizontalTailGeometry(stations2, isElevator = false, chordScale = 1, caps) {
     const steps = 24, hingeGap = 0.011, thicknessRatio = 0.088, edgeHalfHeight = 0.01;
     const rings2 = stations2.map(([x, leading, hinge, trailing, extension = 0]) => {
-      const chord = trailing - leading;
+      const chord2 = trailing - leading;
       const start = isElevator ? hinge + hingeGap : leading;
       const end = isElevator ? trailing : hinge - hingeGap;
       const upper2 = [];
       for (let i = 0; i <= steps; i++) {
         const spacing = (1 - Math.cos(Math.PI * i / steps)) / 2;
-        const z = start + (end - start) * spacing, t = (z - leading) / chord;
-        const half = edgeHalfHeight * t + 5 * thicknessRatio * chord * (0.2969 * Math.sqrt(t) - 0.126 * t - 0.3516 * t * t + 0.2843 * t * t * t - 0.1036 * t * t * t * t);
+        const z = start + (end - start) * spacing, t = (z - leading) / chord2;
+        const half = edgeHalfHeight * t + 5 * thicknessRatio * chord2 * (0.2969 * Math.sqrt(t) - 0.126 * t - 0.3516 * t * t + 0.2843 * t * t * t - 0.1036 * t * t * t * t);
         upper2.push([x, half, isElevator ? start + (z - start + extension * spacing) * chordScale : z]);
       }
       const lower2 = upper2.slice().reverse().map(([x2, y, z]) => [x2, -y, z]);
@@ -33811,11 +34243,11 @@ float windshieldSillZ(vec3 p){
       const [front2, back2] = chordBounds(planform, y);
       const trailing = isRudder ? back2 : back2 - 0.016;
       const leading = Math.min(front2, trailing);
-      const chord = trailing - leading;
-      const spanScale = (1 - 0.24 * Math.max(0, (y - 1.25) / 0.81)) * Math.min(chord / 0.18, 1);
+      const chord2 = trailing - leading;
+      const spanScale = (1 - 0.24 * Math.max(0, (y - 1.25) / 0.81)) * Math.min(chord2 / 0.18, 1);
       const crown = Math.min(1, Math.max(0, (y - 1.67) / 0.39));
       const crownBlend = crown * crown * (3 - 2 * crown);
-      const noseEnd = isRudder ? 0.16 : 0.34 + (Math.min(0.34, 0.09 / chord) - 0.34) * crown;
+      const noseEnd = isRudder ? 0.16 : 0.34 + (Math.min(0.34, 0.09 / chord2) - 0.34) * crown;
       const fullHalf = (0.057 + 0.036 * crownBlend) * spanScale;
       const taperStart = 0.5 - 0.25 * crownBlend;
       const upper2 = [];
@@ -33823,7 +34255,7 @@ float windshieldSillZ(vec3 p){
         const t = (1 - Math.cos(Math.PI * i / 24)) / 2;
         const taper = isRudder ? Math.max(0, (t - taperStart) / (1 - taperStart)) : 0;
         const half = t < noseEnd ? fullHalf * Math.sqrt(1 - (1 - t / noseEnd) ** 2) : fullHalf + (0.012 - fullHalf) * taper * taper * (2 - taper);
-        upper2.push([y, half, leading + chord * t]);
+        upper2.push([y, half, leading + chord2 * t]);
       }
       return [...upper2, ...upper2.slice().reverse().map(([y2, x, z]) => [y2, -x, z])];
     });
@@ -33853,15 +34285,15 @@ float windshieldSillZ(vec3 p){
   }
   function loftWing(planform, section, outerEdge) {
     const stations2 = [...new Set(planform.map((p) => p[0]))].sort((a, b) => a - b);
-    const span = Math.max(...stations2.map(Math.abs));
+    const span2 = Math.max(...stations2.map(Math.abs));
     const rings2 = stations2.map((x) => {
       const [front2, back2] = chordBounds(planform, x);
       return section(back2 - front2, x, front2, back2).map(([depth, y]) => {
         const z = front2 + depth;
-        return [outerEdge && Math.abs(x) === span ? Math.sign(x) * outerEdge(z) : x, y, z];
+        return [outerEdge && Math.abs(x) === span2 ? Math.sign(x) * outerEdge(z) : x, y, z];
       });
     });
-    const curvedCapSide = outerEdge ? Math.sign(stations2.find((x) => Math.abs(x) === span)) : 0;
+    const curvedCapSide = outerEdge ? Math.sign(stations2.find((x) => Math.abs(x) === span2)) : 0;
     return loftSections(rings2, { curvedCapSide });
   }
   function loftSections(rings2, { capStart = true, capEnd = true, weldLeading = false, curvedCapSide = 0 } = {}) {
@@ -33973,12 +34405,12 @@ float windshieldSillZ(vec3 p){
     }
     return texture;
   }
-  function addCessnaSceneryLighting(material2, tint) {
-    const compile = material2.onBeforeCompile, key = material2.customProgramCacheKey();
-    const coat = material2.userData.cessnaCoat;
-    const polished = material2.userData.cessnaEnvironment;
-    const neutralControlReflections = material2.userData.neutralCessnaControlReflections;
-    material2.onBeforeCompile = function(shader, renderer2) {
+  function addCessnaSceneryLighting(material4, tint) {
+    const compile = material4.onBeforeCompile, key = material4.customProgramCacheKey();
+    const coat = material4.userData.cessnaCoat;
+    const polished = material4.userData.cessnaEnvironment;
+    const neutralControlReflections = material4.userData.neutralCessnaControlReflections;
+    material4.onBeforeCompile = function(shader, renderer2) {
       compile.call(this, shader, renderer2);
       shader.uniforms.cessnaCoat = { value: coat };
       if (polished) {
@@ -34041,10 +34473,10 @@ if(cessnaAtmosphere>0.0 && gl_FrontFacing){
 }
 `);
     };
-    material2.customProgramCacheKey = () => key + (polished ? "-cessna-environment-coat" : "-cessna-scenery-coat") + (neutralControlReflections ? "-neutral-controls" : "");
-    material2.needsUpdate = true;
+    material4.customProgramCacheKey = () => key + (polished ? "-cessna-environment-coat" : "-cessna-scenery-coat") + (neutralControlReflections ? "-neutral-controls" : "");
+    material4.needsUpdate = true;
   }
-  function addControlSurfaceRibs(material2, geometry, planform) {
+  function addControlSurfaceRibs(material4, geometry, planform) {
     const { first, spacing, count, halfWidth } = controlRibLayout(geometry);
     const position = geometry.attributes.position;
     const coordinates = new Float32Array(position.count * 4);
@@ -34063,14 +34495,14 @@ if(cessnaAtmosphere>0.0 && gl_FrontFacing){
       let front2, back2;
       if (planform) {
         const [[rootX2, rootFront], [tipX, tipFront], [, tipBack], [, rootBack]] = planform;
-        const span = MathUtils.clamp((x - rootX2) / (tipX - rootX2), 0, 1);
-        front2 = MathUtils.lerp(rootFront, tipFront, span);
-        back2 = MathUtils.lerp(rootBack, tipBack, span);
+        const span2 = MathUtils.clamp((x - rootX2) / (tipX - rootX2), 0, 1);
+        front2 = MathUtils.lerp(rootFront, tipFront, span2);
+        back2 = MathUtils.lerp(rootBack, tipBack, span2);
       } else [front2, back2] = chordAtSpan.get(x);
       coordinates.set([x, z, front2, back2], i * 4);
     }
     geometry.setAttribute("controlRibPosition", new BufferAttribute(coordinates, 4));
-    material2.onBeforeCompile = (shader) => {
+    material4.onBeforeCompile = (shader) => {
       shader.uniforms.controlRibLayout = { value: new Vector4(first, spacing, count, halfWidth) };
       shader.vertexShader = "attribute vec4 controlRibPosition; varying vec4 vControlRibPosition;\n" + shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvControlRibPosition=controlRibPosition;");
       shader.fragmentShader = `varying vec4 vControlRibPosition;
@@ -34090,25 +34522,25 @@ uniform vec4 controlRibLayout;
   #include <opaque_fragment>
 `);
     };
-    material2.customProgramCacheKey = () => "cessna-control-surface-ribs";
+    material4.customProgramCacheKey = () => "cessna-control-surface-ribs";
   }
-  function applyPaintFinish(group, fuselage, hullMaterial) {
+  function applyPaintFinish(group, fuselage3, hullMaterial) {
     const records = [], materials = /* @__PURE__ */ new Set(), textures = /* @__PURE__ */ new Map();
     group.updateMatrixWorld(true);
-    group.traverse((part2) => {
-      if (part2.isMesh && [12392485, 13573673].includes(part2.material.color?.getHex())) {
-        records.push(part2);
-        materials.add(part2.material);
+    group.traverse((part3) => {
+      if (part3.isMesh && [12392485, 13573673].includes(part3.material.color?.getHex())) {
+        records.push(part3);
+        materials.add(part3.material);
       }
     });
-    for (const part2 of records) {
-      if (part2.name === "Red painted hood" || part2.userData.fittedPaintUV || part2.material.userData.solidPaint) continue;
-      const geometry = part2.geometry, positions = geometry.attributes.position, normals = geometry.attributes.normal, uv = [], strip = !geometry.attributes.uv;
-      const normalMatrix = new Matrix3().getNormalMatrix(part2.matrixWorld);
+    for (const part3 of records) {
+      if (part3.name === "Red painted hood" || part3.userData.fittedPaintUV || part3.material.userData.solidPaint) continue;
+      const geometry = part3.geometry, positions = geometry.attributes.position, normals = geometry.attributes.normal, uv = [], strip = !geometry.attributes.uv;
+      const normalMatrix = new Matrix3().getNormalMatrix(part3.matrixWorld);
       for (let i = 0; i < positions.count; i++) {
-        const point = new Vector3().fromBufferAttribute(positions, i).applyMatrix4(part2.matrixWorld);
+        const point = new Vector3().fromBufferAttribute(positions, i).applyMatrix4(part3.matrixWorld);
         if (strip) {
-          const side = Math.sign(point.x) || 1, hit = new Raycaster(new Vector3(side * 3, point.y, point.z), new Vector3(-side, 0, 0)).intersectObject(fuselage, false)[0];
+          const side = Math.sign(point.x) || 1, hit = new Raycaster(new Vector3(side * 3, point.y, point.z), new Vector3(-side, 0, 0)).intersectObject(fuselage3, false)[0];
           if (hit?.uv) {
             uv.push(hit.uv.x, hit.uv.y);
             continue;
@@ -34121,11 +34553,11 @@ uniform vec4 controlRibLayout;
       }
       geometry.setAttribute("uv", new Float32BufferAttribute(uv, 2));
     }
-    for (const material2 of materials) {
-      material2.userData.cessnaCoat = 0.65;
-      material2.userData.cessnaEnvironment = true;
-      if (!material2.userData.solidPaint) {
-        const color = material2.color.getHex();
+    for (const material4 of materials) {
+      material4.userData.cessnaCoat = 0.65;
+      material4.userData.cessnaEnvironment = true;
+      if (!material4.userData.solidPaint) {
+        const color = material4.color.getHex();
         let texture = textures.get(color);
         if (!texture) {
           texture = new Texture();
@@ -34136,16 +34568,16 @@ uniform vec4 controlRibLayout;
           texture.anisotropy = 8;
           textures.set(color, texture);
         }
-        material2.userData.paintColor = color;
-        material2.userData.paintOpacity = AIRCRAFT_PAINT_OPACITY;
-        material2.map = texture;
-        material2.color.set(16777215);
+        material4.userData.paintColor = color;
+        material4.userData.paintOpacity = AIRCRAFT_PAINT_OPACITY;
+        material4.map = texture;
+        material4.color.set(16777215);
       }
-      material2.transparent = !!material2.userData.paintEdgeBlend;
-      material2.opacity = 1;
-      material2.metalness = 0.4;
-      material2.roughness = 0.24;
-      material2.envMapIntensity = 1.05;
+      material4.transparent = !!material4.userData.paintEdgeBlend;
+      material4.opacity = 1;
+      material4.metalness = 0.4;
+      material4.roughness = 0.24;
+      material4.envMapIntensity = 1.05;
     }
     if (typeof Image !== "undefined") {
       const image = new Image();
@@ -34199,15 +34631,15 @@ uniform vec4 controlRibLayout;
     const positions = [], colors = [], grass = [], indices = [];
     const distantGround = new Color(preset.low).lerp(new Color(preset.rock), 0.55);
     const edgeColor = new Color(), tint = new Color();
-    const { clamp: clamp6, lerp: lerp5, smoothstep: smoothstep4 } = MathUtils;
+    const { clamp: clamp7, lerp: lerp5, smoothstep: smoothstep5 } = MathUtils;
     for (const amount of rings) {
       for (const i of perimeter) {
         const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
         const dx = (lerp5(outerWest, outerEast, (x - min.x) / (max.x - min.x)) - x) * amount;
         const dz = (lerp5(outerNorth, outerSouth, (z - min.z) / (max.z - min.z)) - z) * amount;
         const distance = Math.hypot(dx, dz);
-        const fade = smoothstep4(distance, 0, 4700);
-        const slope = clamp6(
+        const fade = smoothstep5(distance, 0, 4700);
+        const slope = clamp7(
           -(normal.getX(i) * dx + normal.getZ(i) * dz) / Math.max(0.2, normal.getY(i)),
           -distance * 0.5,
           distance * 0.5
@@ -34244,7 +34676,7 @@ uniform vec4 controlRibLayout;
   }
 
   // valley-plus.js
-  var { lerp: lerp4, smoothstep: smoothstep3 } = MathUtils;
+  var { lerp: lerp4, smoothstep: smoothstep4 } = MathUtils;
   function noise(x, z, period = 0) {
     const ix = Math.floor(x), iz = Math.floor(z);
     const u = x - ix, v = z - iz;
@@ -34272,13 +34704,13 @@ uniform vec4 controlRibLayout;
         const patches = noise(u * 10, v * 10, 10) - 0.5;
         const tufts = noise(u * 29, v * 29, 29) - 0.5;
         const grain = noise(u * 77, v * 77, 77) - 0.5;
-        const straw = smoothstep3(noise(u * 16, v * 16, 16), 0.57, 0.84);
+        const straw = smoothstep4(noise(u * 16, v * 16, 16), 0.57, 0.84);
         const tone = 0.36 * patches + 0.18 * tufts + 0.1 * grain;
         const i = (z * size + x) * 4;
         pixels[i] = Math.round(255 * (0.5 + tone + 0.05 * straw));
         pixels[i + 1] = Math.round(255 * (0.5 + tone - 0.013 * straw));
         pixels[i + 2] = Math.round(255 * (0.5 + tone - 0.045 * straw));
-        pixels[i + 3] = Math.round(255 * smoothstep3(patches + 0.32 * tufts, -0.22, 0.28));
+        pixels[i + 3] = Math.round(255 * smoothstep4(patches + 0.32 * tufts, -0.22, 0.28));
       }
     }
     const map = new DataTexture(pixels, size, size);
@@ -34291,13 +34723,13 @@ uniform vec4 controlRibLayout;
     map.needsUpdate = true;
     return map;
   }
-  function addValleyGrassDetail(material2, enabled, texture, terrain = false) {
-    const baseCompile = material2.onBeforeCompile;
-    const baseKey = material2.customProgramCacheKey();
+  function addValleyGrassDetail(material4, enabled, texture, terrain = false) {
+    const baseCompile = material4.onBeforeCompile;
+    const baseKey = material4.customProgramCacheKey();
     const airfields = LANDING_SITES.map(
       ({ x, z, width, length }) => `airfieldGrass(turfPosition.xz,vec4(${x.toFixed(1)},${z.toFixed(1)},${(width / 2).toFixed(1)},${(length / 2).toFixed(1)}))`
     ).join("+");
-    material2.onBeforeCompile = function(shader, renderer2) {
+    material4.onBeforeCompile = function(shader, renderer2) {
       baseCompile.call(this, shader, renderer2);
       shader.uniforms.valleyTurfEnabled = enabled;
       shader.uniforms.valleyTurfMap = { value: texture };
@@ -34340,14 +34772,14 @@ uniform vec4 controlRibLayout;
       }
     `);
     };
-    material2.customProgramCacheKey = () => `${baseKey}|valley-grass-${terrain}`;
-    material2.needsUpdate = true;
+    material4.customProgramCacheKey = () => `${baseKey}|valley-grass-${terrain}`;
+    material4.needsUpdate = true;
   }
   function groveCover(x, z, height) {
-    const mass = noise(x / 860 + 11, z / 1100 - 17);
+    const mass2 = noise(x / 860 + 11, z / 1100 - 17);
     const edge = noise(x / 290 - 5, z / 310 + 31);
     const treeLine = 1 - MathUtils.smoothstep(height, 1070, 1460);
-    return MathUtils.smoothstep(mass * 0.72 + edge * 0.28, 0.47, 0.72) * treeLine;
+    return MathUtils.smoothstep(mass2 * 0.72 + edge * 0.28, 0.47, 0.72) * treeLine;
   }
   function bakeValleyPlusTerrain(geometry, preset) {
     const positions = geometry.getAttribute("position");
@@ -34377,7 +34809,7 @@ uniform vec4 controlRibLayout;
       const gully = Math.max(0, (west + east) * 0.5 - y, (north + south) * 0.5 - y);
       const broad = noise(x / 1330, z / 1520);
       const detail = noise(x / 285 + 28, z / 340 + 19);
-      const meadow = smoothstep3(0.76 * broad + 0.24 * detail, 0.27, 0.73);
+      const meadow = smoothstep4(0.76 * broad + 0.24 * detail, 0.27, 0.73);
       const cover = groveCover(x, z, y);
       const color = grass.clone().lerp(dry, meadow * 0.72);
       const parcelX = (x + z * 0.23 + (detail - 0.5) * 250) / 630;
@@ -34385,30 +34817,30 @@ uniform vec4 controlRibLayout;
       const edgeX = Math.abs(parcelX - Math.round(parcelX));
       const edgeZ = Math.abs(parcelZ - Math.round(parcelZ));
       const parcel = noise(Math.round(parcelX) + 33, Math.round(parcelZ) - 17);
-      const fieldEdge = smoothstep3(edgeX, 0.08, 0.28) * smoothstep3(edgeZ, 0.07, 0.24);
-      const farmable = (1 - smoothstep3(y, 100, 330)) * (1 - smoothstep3(steepness, 0.014, 0.061));
-      color.lerp(pasture, fieldEdge * farmable * (1 - cover) * smoothstep3(parcel, 0.28, 0.75) * 0.78);
+      const fieldEdge = smoothstep4(edgeX, 0.08, 0.28) * smoothstep4(edgeZ, 0.07, 0.24);
+      const farmable = (1 - smoothstep4(y, 100, 330)) * (1 - smoothstep4(steepness, 0.014, 0.061));
+      color.lerp(pasture, fieldEdge * farmable * (1 - cover) * smoothstep4(parcel, 0.28, 0.75) * 0.78);
       const riverCenter = riverX(z);
       const riverDistance = x - riverCenter;
       const fromBank = Math.abs(riverDistance) - riverWidth(z) * 0.92;
-      const lowBank = 1 - smoothstep3(y, 25, 75);
-      const damp2 = lowBank * (1 - smoothstep3(fromBank, 5, 145 + 65 * detail));
+      const lowBank = 1 - smoothstep4(y, 25, 75);
+      const damp2 = lowBank * (1 - smoothstep4(fromBank, 5, 145 + 65 * detail));
       const bend = riverCenter - (riverX(z - 240) + riverX(z + 240)) * 0.5;
-      const insideBend = smoothstep3(-bend * Math.sign(riverDistance), 0.5, 7);
-      const gravelBar = lowBank * insideBend * smoothstep3(detail, 0.32, 0.7) * (1 - smoothstep3(Math.abs(fromBank), 18, 104));
+      const insideBend = smoothstep4(-bend * Math.sign(riverDistance), 0.5, 7);
+      const gravelBar = lowBank * insideBend * smoothstep4(detail, 0.32, 0.7) * (1 - smoothstep4(Math.abs(fromBank), 18, 104));
       color.lerp(bank, damp2 * 0.68).lerp(shingle, gravelBar * 0.72).lerp(woodland, cover * 0.55);
-      const outcrop = smoothstep3(steepness + detail * 0.082, 0.098, 0.24) * smoothstep3(y + (broad - 0.4) * 380, 250, 690);
-      const alpineRock = smoothstep3(y + (detail - 0.4) * 320, 800, 1430);
+      const outcrop = smoothstep4(steepness + detail * 0.082, 0.098, 0.24) * smoothstep4(y + (broad - 0.4) * 380, 250, 690);
+      const alpineRock = smoothstep4(y + (detail - 0.4) * 320, 800, 1430);
       rock.copy(slate).lerp(gravel, detail * 0.52);
       const rockCover = Math.max(outcrop, alpineRock);
       color.lerp(rock, rockCover);
-      const snowCover = smoothstep3(
+      const snowCover = smoothstep4(
         y + (broad - 0.5) * 350 + (detail - 0.5) * 145,
         preset.snowLine - 110,
         preset.snowLine + 155
       );
       const groveShade = Math.max(cover, groveCover(x + sun.x, z + sun.y, y) * 0.86);
-      const ambientShade = 1 - 0.22 * groveShade * (1 - alpineRock) - 0.16 * smoothstep3(gully, 2, 26);
+      const ambientShade = 1 - 0.22 * groveShade * (1 - alpineRock) - 0.16 * smoothstep4(gully, 2, 26);
       color.lerp(snow, snowCover).multiplyScalar((0.92 + 0.15 * detail) * lerp4(ambientShade, 1, snowCover * 0.75));
       const grassAmount = (1 - rockCover) * (1 - snowCover) * (1 - 0.55 * cover) * (1 - 0.73 * gravelBar);
       return { normal: normal2, color, grassAmount };
@@ -34422,7 +34854,7 @@ uniform vec4 controlRibLayout;
         vertices.set(key, vertex2);
       }
       face.fromBufferAttribute(faceNormals, i);
-      const retainRockEdges = 0.72 * smoothstep3(1 - face.y, 0.12, 0.38);
+      const retainRockEdges = 0.72 * smoothstep4(1 - face.y, 0.12, 0.38);
       normal.copy(vertex2.normal).lerp(face, retainRockEdges).normalize().toArray(normals, i * 3);
       vertex2.color.toArray(colors, i * 3);
       grassCoverage[i] = vertex2.grassAmount;
@@ -34565,13 +34997,13 @@ void main(){
     group.visible = false;
     return group;
   }
-  function applyLandscapeHaze(material2, strength, midgroundHaze, aerialHaze, valleyAtmosphere, coniferHaze) {
+  function applyLandscapeHaze(material4, strength, midgroundHaze, aerialHaze, valleyAtmosphere, coniferHaze) {
     const fogStrength = coniferHaze ? `mix(1.,${strength.toFixed(2)},step(.001,midgroundHaze))` : strength.toFixed(2);
     const coniferTint = coniferHaze ? `
         tint=mix(tint,vec3(.46,.55,.50),.22*step(.001,midgroundHaze));
         tint=mix(tint,tint*vec3(.50,.63,.56),coniferHaze);
   ` : "";
-    material2.onBeforeCompile = (shader) => {
+    material4.onBeforeCompile = (shader) => {
       shader.uniforms.midgroundHaze = midgroundHaze;
       shader.uniforms.aerialHaze = aerialHaze;
       shader.uniforms.valleyAtmosphere = valleyAtmosphere.enabled;
@@ -34607,8 +35039,8 @@ void main(){
       #endif
     `);
     };
-    material2.customProgramCacheKey = () => `landscape-haze-${strength}-${Boolean(coniferHaze)}`;
-    material2.needsUpdate = true;
+    material4.customProgramCacheKey = () => `landscape-haze-${strength}-${Boolean(coniferHaze)}`;
+    material4.needsUpdate = true;
   }
   function createSceneryEnvironment(renderer2, scene2, world2, hemi, peaks) {
     const capture = new Scene();
@@ -34722,23 +35154,23 @@ void main(){
         reflectionTint.sunDirection.copy(sunOffset).normalize();
       }
       let cessnaEnvironment;
-      scene2.traverse((part2) => {
-        for (const material2 of Array.isArray(part2.material) ? part2.material : [part2.material]) {
-          if (!material2) continue;
-          if (material2.userData.controlTowerMirror) {
-            material2.envMap = getSceneryEnvironment(current.id, true);
-          } else if (material2.userData.cessnaEnvironment) {
+      scene2.traverse((part3) => {
+        for (const material4 of Array.isArray(part3.material) ? part3.material : [part3.material]) {
+          if (!material4) continue;
+          if (material4.userData.controlTowerMirror) {
+            material4.envMap = getSceneryEnvironment(current.id, true);
+          } else if (material4.userData.cessnaEnvironment) {
             cessnaEnvironment ?? (cessnaEnvironment = getSceneryEnvironment(current.id));
-            material2.envMap = cessnaEnvironment;
-          } else if (material2.envMap) {
-            if (!environmentIntensities.has(material2)) environmentIntensities.set(material2, material2.envMapIntensity);
-            material2.envMapIntensity = environmentIntensities.get(material2) * (night ? 0.14 : 1);
+            material4.envMap = cessnaEnvironment;
+          } else if (material4.envMap) {
+            if (!environmentIntensities.has(material4)) environmentIntensities.set(material4, material4.envMapIntensity);
+            material4.envMapIntensity = environmentIntensities.get(material4) * (night ? 0.14 : 1);
           }
-          if (material2.userData.cessnaCoat && !tintedCessnaMaterials.has(material2)) {
-            let airframe = part2;
+          if (material4.userData.cessnaCoat && !tintedCessnaMaterials.has(material4)) {
+            let airframe = part3;
             while (airframe && !airframe.userData.livery) airframe = airframe.parent;
-            addCessnaSceneryLighting(material2, airframe?.userData.livery === "silver-red" ? silverRedTint : reflectionTint);
-            tintedCessnaMaterials.add(material2);
+            addCessnaSceneryLighting(material4, airframe?.userData.livery === "silver-red" ? silverRedTint : reflectionTint);
+            tintedCessnaMaterials.add(material4);
           }
         }
       });
@@ -34769,7 +35201,7 @@ void main(){
         terrainGeometry.setAttribute("valleyGrassCoverage", valleyTerrain.grassCoverage);
         const turf = makeValleyGrassTexture();
         addValleyGrassDetail(terrainMaterial, valleyTurfEnabled, turf, true);
-        for (const material2 of groundMaterials) addValleyGrassDetail(material2, valleyTurfEnabled, turf);
+        for (const material4 of groundMaterials) addValleyGrassDetail(material4, valleyTurfEnabled, turf);
       }
       if (terrainMaterial.flatShading === valleyPlus) {
         terrainGeometry.setAttribute("normal", valleyPlus ? valleyTerrain.normals : originalTerrainNormals);
@@ -34836,7 +35268,7 @@ void main(){
         scene2.fog.density = preset.fogDensity;
         renderer2.toneMappingExposure = preset.exposure;
         world2.water.material.color.set(preset.water);
-        for (const [material2] of original.grass) material2.color.set(preset.field);
+        for (const [material4] of original.grass) material4.color.set(preset.field);
         forests.forEach((p2, i) => {
           if (i > 0) p2.material.color.set(preset.forest[i - 1]);
         });
@@ -34965,9 +35397,9 @@ void main(){
     aircraft2.group.updateMatrixWorld(true);
     const wingMounts = wingStrobeMounts ?? tips.map((nav) => {
       const side = Math.sign(nav.x), label = side < 0 ? "Left" : "Right";
-      const wing3 = aircraft2.group.getObjectByName(label + " red wingtip") || aircraft2.group.getObjectByName(label + " swept jet wing");
-      const bounds2 = new Box3().setFromObject(wing3), y = (bounds2.min.y + bounds2.max.y) / 2;
-      const hit = new Raycaster(new Vector3(side * 10, y, nav.z), new Vector3(-side, 0, 0)).intersectObject(wing3, false)[0];
+      const wing4 = aircraft2.group.getObjectByName(label + " red wingtip") || aircraft2.group.getObjectByName(label + " swept jet wing");
+      const bounds2 = new Box3().setFromObject(wing4), y = (bounds2.min.y + bounds2.max.y) / 2;
+      const hit = new Raycaster(new Vector3(side * 10, y, nav.z), new Vector3(-side, 0, 0)).intersectObject(wing4, false)[0];
       if (!hit) throw new Error("Wing strobe does not meet the wing edge");
       return aircraft2.group.worldToLocal(hit.point).toArray();
     });
@@ -34976,8 +35408,8 @@ void main(){
     if (!underside) throw new Error("Tail strobe does not meet the fuselage underside");
     const mounts = [...wingMounts, aircraft2.group.worldToLocal(underside.point).toArray()];
     for (const [i, point] of mounts.entries()) {
-      const material2 = new MeshBasicMaterial({ color: unlitLensColor, toneMapped: false });
-      const lens = new Mesh(new SphereGeometry(0.045, 12, 8), material2);
+      const material4 = new MeshBasicMaterial({ color: unlitLensColor, toneMapped: false });
+      const lens = new Mesh(new SphereGeometry(0.045, 12, 8), material4);
       lens.name = i < 2 ? "Wingtip white strobe" : "Rear fuselage white strobe";
       lens.position.fromArray(point);
       aircraft2.group.add(lens);
@@ -35045,10 +35477,10 @@ void main(){
       lens.add(light);
       return { lens, glow, light, onColor: color };
     }
-    aircraft2.group.traverse((part2) => {
-      if (part2.name !== "Wingtip light") return;
-      const red = part2.position.x < 0, lamp = illuminate(part2, red ? 16724008 : 3735400, 0.24);
-      lamp.light.color.setHex(red ? 16711680 : 65280);
+    aircraft2.group.traverse((part3) => {
+      if (part3.name !== "Wingtip light") return;
+      const red2 = part3.position.x < 0, lamp = illuminate(part3, red2 ? 16724008 : 3735400, 0.24);
+      lamp.light.color.setHex(red2 ? 16711680 : 65280);
       lamp.light.distance = 0.6;
       lamp.light.intensity = 0.08;
       lamp.glow.material.color.copy(lamp.light.color);
@@ -35159,10 +35591,10 @@ void main(){
       beacon.glow.material.color.copy(beacon.light.color);
       beacon.glow.material.opacity = brightness;
       beacon.glow.visible = brightness > 0;
-      const material2 = beacon.lens.material;
-      material2.color.copy(beaconOff).lerp(beaconPeak, brightness);
-      material2.emissive.copy(beacon.light.color);
-      material2.emissiveIntensity = 0.4 * brightness;
+      const material4 = beacon.lens.material;
+      material4.color.copy(beaconOff).lerp(beaconPeak, brightness);
+      material4.emissive.copy(beacon.light.color);
+      material4.emissiveIntensity = 0.4 * brightness;
     };
     aircraft2.updateLights(0);
     return addStrobeLights(aircraft2, rearStrobeZ, wingStrobeMounts);
@@ -35240,7 +35672,7 @@ void main(){
   }
 
   // jet-intake-markings.js
-  function paintIntakeWarning(geometry, material2, side) {
+  function paintIntakeWarning(geometry, material4, side) {
     const positions = geometry.attributes.position, uv = new Float32Array(positions.count * 2);
     for (let i = 0; i < positions.count; i++) {
       const along = (positions.getZ(i) + 2.48) / 0.45;
@@ -35252,9 +35684,9 @@ void main(){
     const canvas = document.createElement("canvas");
     canvas.width = 272;
     canvas.height = 320;
-    const context = canvas.getContext("2d"), red = "#a91e24";
+    const context = canvas.getContext("2d"), red2 = "#a91e24";
     const towardIntake = (x) => side > 0 ? x : canvas.width - x;
-    context.fillStyle = red;
+    context.fillStyle = red2;
     context.beginPath();
     context.moveTo(towardIntake(12), 143);
     context.lineTo(towardIntake(canvas.width), 20);
@@ -35274,7 +35706,7 @@ void main(){
     context.font = 'bold 28px "Arial Narrow", Arial, sans-serif';
     context.fillText("INTAKE", 0, 0);
     context.restore();
-    context.fillStyle = red;
+    context.fillStyle = red2;
     context.font = 'bold 23px "Arial Narrow", Arial, sans-serif';
     context.textAlign = side > 0 ? "right" : "left";
     const dangerEdge = 225, dangerCenterY = 149;
@@ -35289,8 +35721,8 @@ void main(){
     warning.name = "Intake danger chevron";
     warning.colorSpace = SRGBColorSpace;
     warning.anisotropy = 8;
-    material2.map = warning;
-    material2.onBeforeCompile = (shader) => {
+    material4.map = warning;
+    material4.onBeforeCompile = (shader) => {
       shader.uniforms.intakePaintOpacity = { value: AIRCRAFT_PAINT_OPACITY };
       shader.fragmentShader = "uniform float intakePaintOpacity;\n" + shader.fragmentShader;
       shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", "").replace("#include <color_fragment>", `#include <color_fragment>
@@ -35331,6 +35763,52 @@ void main(){
     }
     context.restore();
   }
+  var JET_NOZZLE_RADIUS = 0.56;
+  var JET_NOZZLE_HALF_LENGTH = 0.24;
+  function createJetNozzleGeometry() {
+    const r = JET_NOZZLE_RADIUS, z = JET_NOZZLE_HALF_LENGTH;
+    const profile2 = [[r, -z], [0.54, z], [0.4, z], [0.42, -z], [r, -z]].map((point) => new Vector2(...point));
+    return new LatheGeometry(profile2, 64).rotateX(Math.PI / 2);
+  }
+  function createJetCoreMaterial() {
+    const coreMaterial = new MeshStandardMaterial({ color: 2230582, emissive: 8395007, emissiveIntensity: 1.4, side: DoubleSide });
+    coreMaterial.onBeforeCompile = (shader) => {
+      shader.vertexShader = "varying vec2 engineFacePoint;\n" + shader.vertexShader;
+      shader.vertexShader = shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nengineFacePoint=uv*2.-1.;"
+      );
+      shader.fragmentShader = "varying vec2 engineFacePoint;\n" + shader.fragmentShader;
+      shader.fragmentShader = shader.fragmentShader.replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+      float radius=length(engineFacePoint);
+      totalEmissiveRadiance*=mix(1.15,.30,smoothstep(0.,1.,radius));
+    `);
+    };
+    return coreMaterial;
+  }
+  function createJetCoreGlow() {
+    const coreGlowGeometry = new RingGeometry(0.19, 0.4, 64, 12);
+    const glowPositions = coreGlowGeometry.attributes.position;
+    const glowColors = new Float32Array(glowPositions.count * 4);
+    for (let i = 0; i < glowPositions.count; i++) {
+      const radius = Math.hypot(glowPositions.getX(i), glowPositions.getY(i));
+      const inner = MathUtils.smoothstep(radius, 0.19, 0.27);
+      const outer = 1 - MathUtils.smoothstep(radius, 0.27, 0.4);
+      glowColors.set([1, 1, 1, inner * outer], i * 4);
+    }
+    coreGlowGeometry.setAttribute("color", new BufferAttribute(glowColors, 4));
+    const coreGlow = new Mesh(coreGlowGeometry, new MeshBasicMaterial({
+      color: 10970367,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.36,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false
+    }));
+    coreGlow.name = "Purple jet engine ring glow";
+    return coreGlow;
+  }
   function makeJetAircraft() {
     const group = new Group();
     group.name = "Swept-wing jet";
@@ -35345,8 +35823,8 @@ void main(){
     const steel = new MeshStandardMaterial({ color: 6714234, roughness: 0.32, metalness: 0.8 });
     const black = new MeshStandardMaterial({ color: 1054489, roughness: 0.85 });
     const glass = new MeshStandardMaterial({ color: 1195051, roughness: 0.1, metalness: 0.25, side: DoubleSide });
-    const add = (parent, geometry, material2, name, position = [0, 0, 0]) => {
-      const mesh4 = new Mesh(geometry, material2);
+    const add = (parent, geometry, material4, name, position = [0, 0, 0]) => {
+      const mesh4 = new Mesh(geometry, material4);
       mesh4.name = name;
       mesh4.position.set(...position);
       mesh4.castShadow = true;
@@ -35354,7 +35832,7 @@ void main(){
       parent.add(mesh4);
       return mesh4;
     };
-    function loft3(stations2, material2, name, aftMaterial, aftStation = stations2.length - 2) {
+    function loft4(stations2, material4, name, aftMaterial, aftStation = stations2.length - 2) {
       const vertices = [], indices = [], uv = [], segments = 40;
       for (let i = 0; i < stations2.length; i++) {
         const [z, rx, ry, cy] = stations2[i];
@@ -35389,19 +35867,19 @@ void main(){
         geometry.addGroup(aftStart, frontCapStart - aftStart, 1);
         geometry.addGroup(frontCapStart, capCount, 0);
         geometry.addGroup(frontCapStart + capCount, capCount, 1);
-        return add(group, geometry, [material2, aftMaterial], name);
+        return add(group, geometry, [material4, aftMaterial], name);
       }
-      return add(group, geometry, material2, name);
+      return add(group, geometry, material4, name);
     }
     const noseMidTop = MathUtils.lerp(-0.242, 0.24, 0.9 / 2.2), noseMidBottom = -0.39;
     const noseFront = [-7.2, 6e-3, 8e-3, -0.25], noseMiddle = [-6.3, 0.22, (noseMidTop - noseMidBottom) / 2, (noseMidTop + noseMidBottom) / 2];
     const noseTipEnd = noseFront.map((coordinate, i) => MathUtils.lerp(coordinate, noseMiddle[i], 1 / 3));
-    loft3([noseFront, noseTipEnd, noseMiddle, [-5, 0.48, 0.4, -0.16]], plainDarkPaint, "Pointed jet nose", nosePaint, 1);
+    loft4([noseFront, noseTipEnd, noseMiddle, [-5, 0.48, 0.4, -0.16]], plainDarkPaint, "Pointed jet nose", nosePaint, 1);
     const probeProfile = [[0, -0.86], [5e-3, -0.85], [9e-3, -0.7], [0.016, -0.17], [0.026, 0.1], [0, 0.1]];
     const probe = new LatheGeometry(probeProfile.map(([radius, offset]) => new Vector2(radius, offset)), 16);
     probe.rotateX(Math.PI / 2);
     add(group, probe, steel, "Jet nose probe", [0, -0.25, -7.2]);
-    const hull = loft3([[-5, 0.48, 0.4, -0.16], [-4.2, 0.62, 0.48, -0.12], [-3.5, 0.75, 0.6, -0.12], [-2.5, 0.83, 0.72, -0.08], [-1.45, 0.9, 0.82, -0.06], [0, 0.94, 0.85, -0.09], [2.6, 0.815, 0.81, -0.09], [3.5, 0.78, 0.8, -0.09], [4.4, 0.65625, 0.665, -0.09], [5.1, 0.56, 0.56, -0.09]], paint, "Jet fuselage", plainPaint);
+    const hull = loft4([[-5, 0.48, 0.4, -0.16], [-4.2, 0.62, 0.48, -0.12], [-3.5, 0.75, 0.6, -0.12], [-2.5, 0.83, 0.72, -0.08], [-1.45, 0.9, 0.82, -0.06], [0, 0.94, 0.85, -0.09], [2.6, 0.815, 0.81, -0.09], [3.5, 0.78, 0.8, -0.09], [4.4, 0.65625, 0.665, -0.09], [5.1, 0.56, 0.56, -0.09]], paint, "Jet fuselage", plainPaint);
     const canopyProfile = [[-4.85, 0.015, 0.16, 0.18], [-4.81, 0.095, 0.163, 0.213], [-4.7, 0.172, 0.171, 0.284], [-4.53, 0.25, 0.184, 0.382], [-4.3, 0.33, 0.2, 0.5], [-3.65, 0.52, 0.24, 0.77], [-3.1, 0.59, 0.25, 0.83], [-2.25, 0.64, 0.27, 0.81], [-1.45, 0.67, 0.3, 0.77]];
     paint.userData.cabinView = { value: 0 };
     group.userData.cockpitShell = paint;
@@ -35466,7 +35944,7 @@ void main(){
       geometry.rotateX(-Math.PI / 2);
       return geometry;
     }
-    function hinged(name, outline, a, b, y, material2, target, thickness = 0.1, leadingDepth = 0) {
+    function hinged(name, outline, a, b, y, material4, target, thickness = 0.1, leadingDepth = 0) {
       if (a[0] > b[0]) [a, b] = [b, a];
       const hinge = new Group();
       hinge.rotation.order = "YXZ";
@@ -35478,7 +35956,7 @@ void main(){
       const geometry = leadingDepth ? roundedWingGeometry(outline, thickness, leadingDepth) : plateGeometry(outline, thickness);
       geometry.translate(0, y - thickness / 2, 0);
       geometry.applyMatrix4(hinge.matrixWorld.clone().invert());
-      add(hinge, geometry, material2, name + " skin");
+      add(hinge, geometry, material4, name + " skin");
       target.push(hinge);
       return hinge;
     }
@@ -35492,25 +35970,25 @@ void main(){
         const aileron = name === "aileron";
         const gap = aileron ? 0.024 : 0.048;
         const outline = [[side * x1, z1 + gap], [side * x2, z2 + gap], [side * x2, z2 + d2], [side * x1, z1 + d1]];
-        const control2 = hinged((side < 0 ? "Left" : "Right") + " jet " + name, outline, [side * x1, z1], [side * x2, z2], -0.225, controlPaint, target, aileron ? wingThickness : void 0);
-        control2.userData.side = side;
-        if (!aileron) add(control2, new BoxGeometry(Math.hypot(x2 - x1, z2 - z1) - 0.09, 0.014, 0.036), plainDarkPaint, "Jet flap hinge seal", [0, 0.05, 0.076]);
+        const control3 = hinged((side < 0 ? "Left" : "Right") + " jet " + name, outline, [side * x1, z1], [side * x2, z2], -0.225, controlPaint, target, aileron ? wingThickness : void 0);
+        control3.userData.side = side;
+        if (!aileron) add(control3, new BoxGeometry(Math.hypot(x2 - x1, z2 - z1) - 0.09, 0.014, 0.036), plainDarkPaint, "Jet flap hinge seal", [0, 0.05, 0.076]);
       }
       hinged((side < 0 ? "Left" : "Right") + " jet elevator", [[side * 0.62, 3.35], [side * 2.3, 4.45], [side * 2.3, 5.35], [side * 0.62, 4.8]], [side * 0.62, 4.08], [side * 2.3, 4.82], -0.1, controlPaint, elevators, 0.1, 0.135);
       add(group, new SphereGeometry(0.055, 12, 8), paint, "Wingtip light", [side * 4.6, -0.17, 1.8]);
     }
-    function vertical(points, material2, parent, name) {
+    function vertical(points, material4, parent, name) {
       const shape = new Shape();
       points.forEach(([z, y], i) => i ? shape.lineTo(-z, y) : shape.moveTo(-z, y));
       shape.closePath();
       const geometry = new ExtrudeGeometry(shape, { depth: 0.08, bevelEnabled: false });
       geometry.rotateY(Math.PI / 2);
       geometry.translate(-0.04, 0, 0);
-      return add(parent, geometry, material2, name);
+      return add(parent, geometry, material4, name);
     }
     const finSkin = roundedWingGeometry([[0.7, 1.5], [2.9, 3.85], [2.9, 4.65], [0.64, 3.95]], 0.08, 0.14);
     finSkin.translate(0, -0.04, 0).rotateZ(Math.PI / 2);
-    const fin2 = add(group, finSkin, finPaint2, "Swept jet fin");
+    const fin4 = add(group, finSkin, finPaint2, "Swept jet fin");
     const tailCode = "MN", registrationNumber = "89563";
     const tailDecal = new PlaneGeometry(2.34, 1.56);
     for (const side of [-1, 1]) {
@@ -35536,7 +36014,7 @@ void main(){
         tailTexture.needsUpdate = true;
       }
       const tailLettering = new MeshStandardMaterial({ map: tailTexture, roughness: 0.72, transparent: true, opacity: AIRCRAFT_PAINT_OPACITY, depthWrite: false });
-      const marking = add(fin2, tailDecal, tailLettering, (side < 0 ? "Left" : "Right") + " jet tail marking", [side * 0.042, 1.585, 3.6]);
+      const marking = add(fin4, tailDecal, tailLettering, (side < 0 ? "Left" : "Right") + " jet tail marking", [side * 0.042, 1.585, 3.6]);
       marking.rotation.y = side * Math.PI / 2;
       marking.castShadow = false;
     }
@@ -35581,47 +36059,13 @@ void main(){
       add(group, housing, housingPaint, (side < 0 ? "Left" : "Right") + " side intake housing");
     }
     const engineCenterY = -0.09;
-    const rimProfile = [[0.56, -0.24], [0.54, 0.24], [0.4, 0.24], [0.42, -0.24], [0.56, -0.24]].map((p) => new Vector2(...p));
-    const nozzleGeometry = new LatheGeometry(rimProfile, 64);
-    nozzleGeometry.rotateX(Math.PI / 2);
-    add(group, nozzleGeometry, steel, "Jet exhaust nozzle", [0, engineCenterY, 5.34]);
+    add(group, createJetNozzleGeometry(), steel, "Jet exhaust nozzle", [0, engineCenterY, 5.34]);
     add(group, new CircleGeometry(0.425, 40), new MeshBasicMaterial({ color: 527380, side: DoubleSide }), "Jet exhaust interior", [0, engineCenterY, 5.315]);
-    const coreMaterial = new MeshStandardMaterial({ color: 2230582, emissive: 8395007, emissiveIntensity: 1.4, side: DoubleSide });
-    coreMaterial.onBeforeCompile = (shader) => {
-      shader.vertexShader = "varying vec2 engineFacePoint;\n" + shader.vertexShader;
-      shader.vertexShader = shader.vertexShader.replace(
-        "#include <begin_vertex>",
-        "#include <begin_vertex>\nengineFacePoint=uv*2.-1.;"
-      );
-      shader.fragmentShader = "varying vec2 engineFacePoint;\n" + shader.fragmentShader;
-      shader.fragmentShader = shader.fragmentShader.replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
-      float radius=length(engineFacePoint);
-      totalEmissiveRadiance*=mix(1.15,.30,smoothstep(0.,1.,radius));
-    `);
-    };
+    const coreMaterial = createJetCoreMaterial();
     const ripplePhase = { value: 0 }, rippleStrength = { value: 0.1 };
     const ringProgress = { value: 0.5 }, ringSpacing = { value: 0.08 };
     add(group, new CircleGeometry(0.27, 40), coreMaterial, "Jet engine core", [0, engineCenterY, 5.36]);
-    const coreGlowGeometry = new RingGeometry(0.19, 0.4, 64, 12);
-    const glowPositions = coreGlowGeometry.attributes.position;
-    const glowColors = new Float32Array(glowPositions.count * 4);
-    for (let i = 0; i < glowPositions.count; i++) {
-      const radius = Math.hypot(glowPositions.getX(i), glowPositions.getY(i));
-      const inner = MathUtils.smoothstep(radius, 0.19, 0.27);
-      const outer = 1 - MathUtils.smoothstep(radius, 0.27, 0.4);
-      glowColors.set([1, 1, 1, inner * outer], i * 4);
-    }
-    coreGlowGeometry.setAttribute("color", new BufferAttribute(glowColors, 4));
-    const coreGlow = new Mesh(coreGlowGeometry, new MeshBasicMaterial({
-      color: 10970367,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.36,
-      blending: AdditiveBlending,
-      depthWrite: false,
-      toneMapped: false
-    }));
-    coreGlow.name = "Purple jet engine ring glow";
+    const coreGlow = createJetCoreGlow();
     coreGlow.position.set(0, engineCenterY, 5.37);
     group.add(coreGlow);
     const centerbodyProfile = [[0.145, 0], [0.141, 0.012], [0.014, 0.202], [8e-3, 0.209], [0, 0.211]];
@@ -35671,7 +36115,7 @@ void main(){
       [0.22, 0.91, 13868031, 0.65, true, false],
       [0.22, 0.91, 13540351, 0.16, false, true]
     ].map(([radius, length, color, strength, inner, rings2]) => {
-      const material2 = new ShaderMaterial({
+      const material4 = new ShaderMaterial({
         defines: rings2 ? { PLASMA_RINGS: 1 } : {},
         uniforms: { glowColor: { value: new Color(color) }, opacity: { value: 0 }, ripplePhase, rippleStrength, ringProgress, ringSpacing, innerCone: { value: inner ? 1 : 0 } },
         vertexShader: `#include <common>
@@ -35726,16 +36170,16 @@ void main(){
         depthWrite: false,
         toneMapped: false
       });
-      const shell = new Mesh(inner ? innerPlumeGeometry : plumeGeometry, material2);
+      const shell = new Mesh(inner ? innerPlumeGeometry : plumeGeometry, material4);
       shell.scale.set(radius, radius, length);
       plume.add(shell);
-      return { material: material2, strength };
+      return { material: material4, strength };
     });
-    for (const part2 of group.children) part2.position.y -= 0.4;
+    for (const part3 of group.children) part3.position.y -= 0.4;
     function rod2(a, b, radius) {
-      const start = new Vector3(...a), end = new Vector3(...b), delta = end.clone().sub(start), part2 = add(group, new CylinderGeometry(radius, radius, delta.length(), 10), steel, "Jet landing gear strut", start.clone().add(end).multiplyScalar(0.5).toArray());
-      part2.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), delta.normalize());
-      return part2;
+      const start = new Vector3(...a), end = new Vector3(...b), delta = end.clone().sub(start), part3 = add(group, new CylinderGeometry(radius, radius, delta.length(), 10), steel, "Jet landing gear strut", start.clone().add(end).multiplyScalar(0.5).toArray());
+      part3.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), delta.normalize());
+      return part3;
     }
     const gearLegs = [];
     for (const [x, y, z, radius] of [[0, -1.81, -3.2, 0.25], [-1.15, -1.7, 1.1, 0.36], [1.15, -1.7, 1.1, 0.36]]) {
@@ -35744,8 +36188,8 @@ void main(){
       pivot.position.set(x * 0.35, -1.05, z - 0.25);
       group.add(pivot);
       pivot.updateMatrixWorld(true);
-      const strut = rod2([x * 0.35, -1.05, z - 0.25], [x, y + 0.12, z], 0.055);
-      pivot.attach(strut);
+      const strut2 = rod2([x * 0.35, -1.05, z - 0.25], [x, y + 0.12, z], 0.055);
+      pivot.attach(strut2);
       const tire = add(group, new CylinderGeometry(radius, radius, 0.2, 20), black, "Jet landing wheel", [x, y, z]);
       tire.rotation.z = Math.PI / 2;
       wheels.push(tire);
@@ -35809,7 +36253,7 @@ void main(){
         plume.position.z = nozzleExitZ - idleConeInset;
         plume.scale.z = idleConeLength;
         plume.visible = true;
-        for (const { material: material2, strength } of plumeLayers) material2.uniforms.opacity.value = strength * 0.045;
+        for (const { material: material4, strength } of plumeLayers) material4.uniforms.opacity.value = strength * 0.045;
         return;
       }
       plume.position.z = nozzleExitZ;
@@ -35822,7 +36266,7 @@ void main(){
         plume.scale.z = 3.75 * plumeExtent;
         const ramp = MathUtils.smoothstep(plumeExtent, 0, 0.25);
         const coneOpacity = 0.5 * ramp * MathUtils.lerp(0.2, 1, power);
-        for (const { material: material2, strength } of plumeLayers) material2.uniforms.opacity.value = strength * coneOpacity;
+        for (const { material: material4, strength } of plumeLayers) material4.uniforms.opacity.value = strength * coneOpacity;
       }
     };
     let gearPosition = 0, manualGear = null;
@@ -36001,13 +36445,13 @@ void main(){
   var landingLightRadius = 0.121;
   var aileronHinge = (x) => -0.55 + 0.091 * (x - 7.05);
   var elevatorHinge = () => 9.14;
-  function mesh(parent, name, geometry, material2, position = [0, 0, 0]) {
-    const part2 = new Mesh(geometry, material2);
-    part2.name = name;
-    part2.position.fromArray(position);
-    part2.castShadow = part2.receiveShadow = true;
-    parent.add(part2);
-    return part2;
+  function mesh(parent, name, geometry, material4, position = [0, 0, 0]) {
+    const part3 = new Mesh(geometry, material4);
+    part3.name = name;
+    part3.position.fromArray(position);
+    part3.castShadow = part3.receiveShadow = true;
+    parent.add(part3);
+    return part3;
   }
   function surface(rows, columns, point) {
     const positions = [], uv = [], indices = [];
@@ -36042,10 +36486,10 @@ void main(){
   }
   function dorsalRise(z, x, crown) {
     if (z < spineStart.x || z >= 7.83) return 0;
-    const span = Math.abs(x);
+    const span2 = Math.abs(x);
     const fade = 1 - MathUtils.smoothstep(z, finMergeZ, 7.83);
     const width = MathUtils.lerp(0.07, 0.2, MathUtils.smoothstep(z, spineStart.x, finMergeZ)) * MathUtils.lerp(0.7, 1, fade);
-    if (span >= width) return 0;
+    if (span2 >= width) return 0;
     let height = finMergeY;
     if (z < spineToe.x) height = spineStart.y + (z - spineStart.x) * spineSlope;
     else if (z < finMergeZ) {
@@ -36053,7 +36497,7 @@ void main(){
       const a = spineProfile[Math.max(0, index - 1)], b = spineProfile[index];
       height = index === 0 ? a.y : MathUtils.lerp(a.y, b.y, (z - a.x) / (b.x - a.x));
     }
-    const lateral = 1 - MathUtils.smoothstep(span, 0, width);
+    const lateral = 1 - MathUtils.smoothstep(span2, 0, width);
     return Math.max(0, height - crown) * lateral * fade;
   }
   function skinPoint(z, angle, offset = 0) {
@@ -36080,12 +36524,12 @@ void main(){
     const x = (width + offset) * Math.cos(angle);
     return [x, y + rise + (sin > 0 ? dorsalRise(z, x, y + upper2) : 0), z];
   }
-  function patch(parent, name, material2, z0, z1, a0, a1, offset = 0.015) {
+  function patch(parent, name, material4, z0, z1, a0, a1, offset = 0.015) {
     return mesh(parent, name, surface(24, 8, (u, v) => skinPoint(
       MathUtils.lerp(z0, z1, u),
       MathUtils.lerp(a0, a1, v),
       offset
-    )), material2);
+    )), material4);
   }
   function angleAtHeight(z, height) {
     let low = -Math.PI / 2, high = Math.PI / 2;
@@ -36131,8 +36575,8 @@ void main(){
     });
     return surface(steps, rows, (u, v) => {
       const { height, frontZ, kneeHeight, aftHeight } = stations2[Math.round(v * rows)];
-      const span = side > 0 ? u : 1 - u;
-      const outboard = span > bend, t = outboard ? (span - bend) / (1 - bend) : span / bend;
+      const span2 = side > 0 ? u : 1 - u;
+      const outboard = span2 > bend, t = outboard ? (span2 - bend) / (1 - bend) : span2 / bend;
       const z = outboard ? MathUtils.lerp(sidePane.kneeZ, sidePane.aftZ + rim, t) : MathUtils.lerp(frontZ, sidePane.kneeZ, t);
       const y = outboard ? MathUtils.lerp(kneeHeight, aftHeight, t) : MathUtils.lerp(height, kneeHeight, t);
       const angle = angleAtHeight(z, y);
@@ -36188,11 +36632,11 @@ void main(){
     texture.colorSpace = SRGBColorSpace;
     return new MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, side: DoubleSide });
   }
-  function rod(parent, name, material2, start, end, radius) {
+  function rod(parent, name, material4, start, end, radius) {
     const a = new Vector3(...start), b = new Vector3(...end), axis = b.clone().sub(a);
-    const part2 = mesh(parent, name, new CylinderGeometry(radius, radius, axis.length(), 12), material2, a.addScaledVector(axis, 0.5).toArray());
-    part2.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), axis.normalize());
-    return part2;
+    const part3 = mesh(parent, name, new CylinderGeometry(radius, radius, axis.length(), 12), material4, a.addScaledVector(axis, 0.5).toArray());
+    part3.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), axis.normalize());
+    return part3;
   }
   function sectionHeight([, , leading, trailing, thickness], z) {
     const u = MathUtils.clamp((z - leading) / (trailing - leading), 0, 1);
@@ -36206,10 +36650,10 @@ void main(){
     return a.map((value, i) => MathUtils.lerp(value, b[i], t));
   }
   function wingLandingLamp(side, wingMesh) {
-    const span = 6.5, chordOffset = 0.085;
-    const [, , leading] = sectionAt(mainWing, span);
+    const span2 = 6.5, chordOffset = 0.085;
+    const [, , leading] = sectionAt(mainWing, span2);
     wingMesh.updateWorldMatrix(true, false);
-    const ray = new Raycaster(new Vector3(side * span, -5, leading + chordOffset), new Vector3(0, 1, 0));
+    const ray = new Raycaster(new Vector3(side * span2, -5, leading + chordOffset), new Vector3(0, 1, 0));
     const hit = ray.intersectObject(wingMesh, false)[0];
     const facing = hit.normal.clone().transformDirection(wingMesh.matrixWorld);
     const point = hit.point.clone().addScaledVector(facing, 8e-3);
@@ -36223,29 +36667,29 @@ void main(){
       power: 6500
     };
   }
-  function wing(parent, name, material2, stations2, { hinge, part: part2, origin = [0, 0, 0] } = {}) {
+  function wing(parent, name, material4, stations2, { hinge, part: part3, origin = [0, 0, 0] } = {}) {
     const geometry = loft(stations2, (station, angle) => {
       const [x, y, leading, trailing] = station;
       const u = (1 - Math.cos(angle)) * 0.5;
       const split = hinge?.(x);
-      const start = part2 === "control" ? split + 0.011 : leading, end = part2 === "fixed" ? split - 0.011 : trailing;
+      const start = part3 === "control" ? split + 0.011 : leading, end = part3 === "fixed" ? split - 0.011 : trailing;
       const z = MathUtils.lerp(start, end, u);
-      const edge = part2 === "control" ? u : part2 === "fixed" ? 1 - u : 1;
+      const edge = part3 === "control" ? u : part3 === "fixed" ? 1 - u : 1;
       const depth = sectionHeight(station, z) * MathUtils.smoothstep(edge, 0, 0.017);
       return [x - origin[0], y + Math.sign(Math.sin(angle)) * depth - origin[1], z - origin[2]];
     });
-    return mesh(parent, name, geometry, material2);
+    return mesh(parent, name, geometry, material4);
   }
-  function hingeControl(parent, name, material2, stations2, hinge) {
-    const control2 = new Group();
-    control2.name = name + " hinge";
+  function hingeControl(parent, name, material4, stations2, hinge) {
+    const control3 = new Group();
+    control3.name = name + " hinge";
     const [startX, startY] = stations2[0], [endX, endY] = stations2.at(-1);
     const origin = [startX, startY, hinge(startX)];
-    control2.position.fromArray(origin);
-    control2.userData.hingeAxis = new Vector3(endX - startX, endY - startY, hinge(endX) - hinge(startX)).normalize();
-    parent.add(control2);
-    wing(control2, name, material2, stations2, { hinge, part: "control", origin });
-    return control2;
+    control3.position.fromArray(origin);
+    control3.userData.hingeAxis = new Vector3(endX - startX, endY - startY, hinge(endX) - hinge(startX)).normalize();
+    parent.add(control3);
+    wing(control3, name, material4, stations2, { hinge, part: "control", origin });
+    return control3;
   }
   function panelMaterial(base, paths, { origin = [0, 0], topOnly = false, vertical = false } = {}) {
     const points = paths.flat();
@@ -36270,8 +36714,8 @@ void main(){
     const mask = new CanvasTexture(canvas);
     mask.flipY = false;
     mask.anisotropy = 4;
-    const material2 = base.clone();
-    material2.onBeforeCompile = (shader) => {
+    const material4 = base.clone();
+    material4.onBeforeCompile = (shader) => {
       shader.uniforms.dc3PanelMask = { value: mask };
       shader.uniforms.dc3PanelBounds = { value: new Vector4(minU - origin[0], minV - origin[1], width, height) };
       shader.vertexShader = "varying vec3 dc3PanelPosition;\n" + shader.vertexShader.replace(
@@ -36289,8 +36733,34 @@ void main(){
       #include <opaque_fragment>
     `);
     };
-    material2.customProgramCacheKey = () => `dc3-panel-${vertical}-${topOnly}`;
-    return material2;
+    material4.customProgramCacheKey = () => `dc3-panel-${vertical}-${topOnly}`;
+    return material4;
+  }
+  function addDC3Propeller(parent, name, position, finishes) {
+    const { bright, dark, yellow } = finishes ?? {
+      bright: new MeshStandardMaterial({ color: 15132903, metalness: 0.65, roughness: 0.27 }),
+      dark: new MeshStandardMaterial({ color: 2436147, metalness: 0.2, roughness: 0.65 }),
+      yellow: new MeshStandardMaterial({ color: 14857778, metalness: 0.1, roughness: 0.38 })
+    };
+    const propeller2 = new Group();
+    propeller2.name = name;
+    propeller2.position.fromArray(position);
+    parent.add(propeller2);
+    mesh(propeller2, "Propeller hub", new SphereGeometry(0.163, 24, 16), bright).scale.z = 1.48;
+    const bladeShape = new Shape();
+    bladeShape.moveTo(-0.07, 0.11);
+    bladeShape.bezierCurveTo(-0.065, 0.6, -0.185, 1.31, -0.085, 1.71);
+    bladeShape.quadraticCurveTo(0, 1.82, 0.095, 1.67);
+    bladeShape.bezierCurveTo(0.18, 1.28, 0.11, 0.54, 0.065, 0.11);
+    bladeShape.closePath();
+    for (let i = 0; i < 3; i++) {
+      const blade = new Group();
+      blade.rotation.z = i * tau / 3;
+      propeller2.add(blade);
+      mesh(blade, "Propeller blade", new ExtrudeGeometry(bladeShape, { depth: 0.025, bevelEnabled: false, curveSegments: 10 }), dark);
+      mesh(blade, "Yellow propeller tip", new SphereGeometry(1, 16, 10), yellow, [3e-3, 1.682, 0.014]).scale.set(0.085, 0.076, 0.025);
+    }
+    return propeller2;
   }
   function makeDC3Aircraft() {
     const group = new Group();
@@ -36417,7 +36887,7 @@ dc3SkinAngle=uv.y*${tau};`
       normals.setXYZ(a, normal.x, normal.y, normal.z);
       normals.setXYZ(b, normal.x, normal.y, normal.z);
     }
-    const fuselage = mesh(group, "Tapered fuselage", body2, shell);
+    const fuselage3 = mesh(group, "Tapered fuselage", body2, shell);
     const seams = paint(9608101, 0.48, 0.5);
     const addWindshieldPane = (project, grid) => {
       const glazing = project(0.024, 0, 0);
@@ -36560,25 +37030,7 @@ dc3SkinAngle=uv.y*${tau};`
         const angle = i / 14 * tau, x = Math.cos(angle), y = Math.sin(angle);
         rod(engine2, "Radial cylinder fins", steel, [x * 0.22, y * 0.22, -6.49], [x * 0.46, y * 0.46, -6.49], 0.05);
       }
-      const propeller2 = new Group();
-      propeller2.name = sideName + " three-blade propeller";
-      propeller2.position.z = -6.67;
-      engine2.add(propeller2);
-      propellers.push(propeller2);
-      mesh(propeller2, "Propeller hub", new SphereGeometry(0.163, 24, 16), bright).scale.z = 1.48;
-      const bladeShape = new Shape();
-      bladeShape.moveTo(-0.07, 0.11);
-      bladeShape.bezierCurveTo(-0.065, 0.6, -0.185, 1.31, -0.085, 1.71);
-      bladeShape.quadraticCurveTo(0, 1.82, 0.095, 1.67);
-      bladeShape.bezierCurveTo(0.18, 1.28, 0.11, 0.54, 0.065, 0.11);
-      bladeShape.closePath();
-      for (let i = 0; i < 3; i++) {
-        const blade = new Group();
-        blade.rotation.z = i * tau / 3;
-        propeller2.add(blade);
-        mesh(blade, "Propeller blade", new ExtrudeGeometry(bladeShape, { depth: 0.025, bevelEnabled: false, curveSegments: 10 }), dark);
-        mesh(blade, "Yellow propeller tip", new SphereGeometry(1, 16, 10), yellow, [3e-3, 1.682, 0.014]).scale.set(0.085, 0.076, 0.025);
-      }
+      propellers.push(addDC3Propeller(engine2, sideName + " three-blade propeller", [0, 0, -6.67], { bright, dark, yellow }));
       const gear = new Group();
       gear.name = sideName + " retractable main gear";
       gear.position.set(Math.abs(engineX), gearHingeY, -3.94);
@@ -36655,25 +37107,25 @@ dc3SkinAngle=uv.y*${tau};`
     group.add(rudder);
     const rudderRibs = [1.61, 1.92, 2.23, 2.54, 2.85, 3.16, 3.47, 3.78, 4.09, 4.34].map((y) => {
       const [a, b, t] = finSlice(y);
-      return [0.045, 0.965].map((chord) => {
-        const angle = Math.acos(1 - 2 * chord);
+      return [0.045, 0.965].map((chord2) => {
+        const angle = Math.acos(1 - 2 * chord2);
         return [y - rudderBaseY, MathUtils.lerp(finPoint2(a, angle, true)[2], finPoint2(b, angle, true)[2], t)];
       });
     });
     const rudderSkin = panelMaterial(controlMetal, rudderRibs, { vertical: true });
     mesh(rudder, "Rudder", loft(rudderStations, (station, angle) => finPoint2(station, angle, true)), rudderSkin);
-    const tail2 = [...DC3_TAIL_WHEEL], tailGear = new Group();
+    const tail3 = [...DC3_TAIL_WHEEL], tailGear = new Group();
     tailGear.name = "DC-3 tailwheel assembly";
     group.add(tailGear);
     wheelGear.push(tailGear);
     rod(tailGear, "Tailwheel oleo", steel, [0, 0.04, 7.3], [0, -0.57, 7.55], 0.074);
     for (const x of [-0.09, 0.09]) {
-      rod(tailGear, "Tailwheel fork", steel, [x, -0.57, 7.55], [x, tail2[1], tail2[2]], 0.04);
+      rod(tailGear, "Tailwheel fork", steel, [x, -0.57, 7.55], [x, tail3[1], tail3[2]], 0.04);
     }
-    const tailTire = mesh(tailGear, "Tailwheel", new CylinderGeometry(DC3_TAIL_TIRE_RADIUS, DC3_TAIL_TIRE_RADIUS, DC3_TAIL_TIRE_WIDTH, 24), rubber, tail2);
+    const tailTire = mesh(tailGear, "Tailwheel", new CylinderGeometry(DC3_TAIL_TIRE_RADIUS, DC3_TAIL_TIRE_RADIUS, DC3_TAIL_TIRE_WIDTH, 24), rubber, tail3);
     tailTire.rotation.z = Math.PI / 2;
     wheels.push(tailTire);
-    const tailHub = mesh(tailGear, "Tailwheel hub", new CylinderGeometry(0.113, 0.113, 0.184, 20), bright, tail2);
+    const tailHub = mesh(tailGear, "Tailwheel hub", new CylinderGeometry(0.113, 0.113, 0.184, 20), bright, tail3);
     tailHub.rotation.z = Math.PI / 2;
     const tailLabel = tailRegistrationMaterial();
     for (const side of [-1, 1]) {
@@ -36683,8 +37135,8 @@ dc3SkinAngle=uv.y*${tau};`
         const leading = MathUtils.lerp(a[1], b[1], t);
         const hinge = MathUtils.lerp(a[2], b[2], t) - 0.012;
         const z = MathUtils.lerp(7.56 + 0.13 * v, 8.35, side < 0 ? u : 1 - u);
-        const chord = (z - leading) / (hinge - leading);
-        const angle = Math.acos(1 - 2 * chord);
+        const chord2 = (z - leading) / (hinge - leading);
+        const angle = Math.acos(1 - 2 * chord2);
         const [lowerX] = finPoint2(a, angle, false), [upperX] = finPoint2(b, angle, false);
         const x = MathUtils.lerp(lowerX, upperX, t);
         return [side * (Math.abs(x) + 8e-3), y, z];
@@ -36712,7 +37164,8 @@ dc3SkinAngle=uv.y*${tau};`
       dashboardPose: { position: [0, -0.32, -7.44], scale: [1.37, 1.14, 0.77] },
       cameraSpan: DC3.span,
       chaseTargetHeight: -0.85,
-      chaseTargetZ: 0.75
+      chaseTargetZ: 0.75,
+      chaseFrameRadius: 14
     };
     addAircraftLights(aircraft2, {
       tailLights: false,
@@ -36721,7 +37174,7 @@ dc3SkinAngle=uv.y*${tau};`
     });
     const wingLamps = centerWings.map(({ side, centerWing }) => wingLandingLamp(side, centerWing));
     const noseRay = new Raycaster(new Vector3(0, -0.53, noseTip - 1), new Vector3(0, 0, 1));
-    const noseHit = noseRay.intersectObject(fuselage, false)[0];
+    const noseHit = noseRay.intersectObject(fuselage3, false)[0];
     const noseFacing = new Vector3(0, noseHit.normal.y, noseHit.normal.z).normalize();
     const nosePoint = noseHit.point.clone().addScaledVector(noseFacing, 8e-3);
     addLandingLights(aircraft2, "DC-3 landing light beams", [
@@ -36751,78 +37204,79 @@ dc3SkinAngle=uv.y*${tau};`
   }
 
   // max8-wing-flex.js
-  var flexRoot = 2.5;
-  var normalLoadTipRise = 0.64;
   var flexExponent = 2.25;
-  function addMax8WingFlex(aircraft2, wingGroups, mounts, halfSpan2) {
+  var liftLoad = (state) => state.aero?.lift / (state.mass * C150.gravity);
+  function addWingFlex(aircraft2, wingGroups, mounts, halfSpan2, { flexRoot = 2.5, normalLoadTipRise = 0.64, loadForState = liftLoad, maxDrop = 0.28, maxRise = 1.2 } = {}) {
     const uniforms = {
-      max8AircraftInverse: { value: new Matrix4() },
-      max8TipRise: { value: 0 }
+      wingAircraftInverse: { value: new Matrix4() },
+      wingTipRise: { value: 0 }
     };
     const spanLength = halfSpan2 - flexRoot;
     const definition = `
-    uniform mat4 max8AircraftInverse;
-    uniform float max8TipRise;
-    float max8FlexSpan(float x){
+    uniform mat4 wingAircraftInverse;
+    uniform float wingTipRise;
+    float wingFlexSpan(float x){
       return clamp((abs(x)-${flexRoot.toFixed(4)})/${spanLength.toFixed(4)},0.0,1.0);
     }
   `;
-    function bendMaterial(material2) {
-      material2.onBeforeCompile = (shader) => {
+    function bendMaterial(material4) {
+      material4.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, uniforms);
         shader.vertexShader = definition + shader.vertexShader.replace("#include <beginnormal_vertex>", `
           #include <beginnormal_vertex>
-          mat3 max8NormalFrame=mat3(max8AircraftInverse*modelMatrix);
-          float max8NormalX=(max8AircraftInverse*modelMatrix*vec4(position,1.0)).x;
-          float max8Slope=sign(max8NormalX)*max8TipRise*${flexExponent.toFixed(4)}
-            *pow(max8FlexSpan(max8NormalX),${(flexExponent - 1).toFixed(4)})/${spanLength.toFixed(4)};
-          vec3 max8Normal=transpose(inverse(max8NormalFrame))*objectNormal;
-          max8Normal.x-=max8Slope*max8Normal.y;
-          objectNormal=transpose(max8NormalFrame)*max8Normal;
+          mat3 wingNormalFrame=mat3(wingAircraftInverse*modelMatrix);
+          float wingNormalX=(wingAircraftInverse*modelMatrix*vec4(position,1.0)).x;
+          float wingSlope=sign(wingNormalX)*wingTipRise*${flexExponent.toFixed(4)}
+            *pow(wingFlexSpan(wingNormalX),${(flexExponent - 1).toFixed(4)})/${spanLength.toFixed(4)};
+          vec3 wingNormal=transpose(inverse(wingNormalFrame))*objectNormal;
+          wingNormal.x-=wingSlope*wingNormal.y;
+          objectNormal=transpose(wingNormalFrame)*wingNormal;
         `).replace("#include <begin_vertex>", `
           #include <begin_vertex>
-          mat4 max8MeshToAircraft=max8AircraftInverse*modelMatrix;
-          float max8SpanX=(max8MeshToAircraft*vec4(transformed,1.0)).x;
-          float max8Rise=max8TipRise*pow(max8FlexSpan(max8SpanX),${flexExponent.toFixed(4)});
-          transformed+=inverse(mat3(max8MeshToAircraft))*vec3(0.0,max8Rise,0.0);
+          mat4 wingMeshToAircraft=wingAircraftInverse*modelMatrix;
+          float wingSpanX=(wingMeshToAircraft*vec4(transformed,1.0)).x;
+          float wingRise=wingTipRise*pow(wingFlexSpan(wingSpanX),${flexExponent.toFixed(4)});
+          transformed+=inverse(mat3(wingMeshToAircraft))*vec3(0.0,wingRise,0.0);
         `);
       };
-      material2.customProgramCacheKey = () => definition;
-      return material2;
+      material4.customProgramCacheKey = () => definition;
+      return material4;
     }
     const materials = /* @__PURE__ */ new Map(), wingGeometries = /* @__PURE__ */ new Set();
     const depthMaterial = bendMaterial(new MeshDepthMaterial({ depthPacking: RGBADepthPacking }));
     const distanceMaterial = bendMaterial(new MeshDistanceMaterial());
-    const flexMaterial = (material2) => {
-      if (!materials.has(material2)) materials.set(material2, bendMaterial(material2.clone()));
-      return materials.get(material2);
+    const flexMaterial = (material4) => {
+      if (!materials.has(material4)) materials.set(material4, bendMaterial(material4.clone()));
+      return materials.get(material4);
     };
-    for (const wing3 of wingGroups) {
-      wing3.traverse((part2) => {
-        if (!part2.isMesh) return;
-        part2.material = Array.isArray(part2.material) ? part2.material.map(flexMaterial) : flexMaterial(part2.material);
-        part2.customDepthMaterial = depthMaterial;
-        part2.customDistanceMaterial = distanceMaterial;
-        if (!wingGeometries.has(part2.geometry)) {
-          if (!part2.geometry.boundingSphere) part2.geometry.computeBoundingSphere();
-          part2.geometry.boundingSphere.radius += 1.25;
-          wingGeometries.add(part2.geometry);
+    for (const wing4 of wingGroups) {
+      wing4.traverse((part3) => {
+        if (!part3.isMesh) return;
+        part3.material = Array.isArray(part3.material) ? part3.material.map(flexMaterial) : flexMaterial(part3.material);
+        part3.customDepthMaterial = depthMaterial;
+        part3.customDistanceMaterial = distanceMaterial;
+        if (!wingGeometries.has(part3.geometry)) {
+          if (!part3.geometry.boundingSphere) part3.geometry.computeBoundingSphere();
+          part3.geometry.boundingSphere.radius += 1.25;
+          wingGeometries.add(part3.geometry);
         }
       });
     }
-    const tipMounts = mounts.map((part2) => ({
-      part: part2,
-      restY: part2.position.y,
-      weight: Math.pow(MathUtils.clamp((Math.abs(part2.position.x) - flexRoot) / spanLength, 0, 1), flexExponent)
+    const tipMounts = mounts.map((part3) => ({
+      part: part3,
+      restY: part3.position.y,
+      weight: Math.pow(MathUtils.clamp((Math.abs(part3.position.x) - flexRoot) / spanLength, 0, 1), flexExponent)
     }));
+    const updateOtherSurfaces = aircraft2.updateWingFlex;
     aircraft2.updateWingFlex = (dt, state) => {
-      const load = state.aero?.lift / (state.mass * C150.gravity);
-      const target = state.onGround || !Number.isFinite(load) ? 0 : MathUtils.clamp(normalLoadTipRise * load, -0.28, 1.2);
-      const rise = MathUtils.damp(uniforms.max8TipRise.value, target, 2.7, dt);
-      uniforms.max8TipRise.value = Math.abs(rise) < 1e-3 ? 0 : rise;
+      updateOtherSurfaces?.(dt, state);
+      const load = loadForState(state);
+      const target = state.onGround || !Number.isFinite(load) ? 0 : MathUtils.clamp(normalLoadTipRise * load, -maxDrop, maxRise);
+      const rise = MathUtils.damp(uniforms.wingTipRise.value, target, 2.7, dt);
+      uniforms.wingTipRise.value = Math.abs(rise) < 1e-3 ? 0 : rise;
       aircraft2.group.updateWorldMatrix(true, false);
-      uniforms.max8AircraftInverse.value.copy(aircraft2.group.matrixWorld).invert();
-      for (const { part: part2, restY, weight } of tipMounts) part2.position.y = restY + weight * uniforms.max8TipRise.value;
+      uniforms.wingAircraftInverse.value.copy(aircraft2.group.matrixWorld).invert();
+      for (const { part: part3, restY, weight } of tipMounts) part3.position.y = restY + weight * uniforms.wingTipRise.value;
     };
   }
 
@@ -36835,14 +37289,19 @@ dc3SkinAngle=uv.y*${tau};`
   var tau2 = 2 * Math.PI;
   var cockpitRearStation = [-15.55, 1.82, 1.94, 0.04];
   var underbellyBlue = "#123148";
-  var body = [
-    [-halfLength, 0, 0, -0.46],
-    [-19.58, 0.37, 0.24, -0.44],
-    [-19.15, 0.78, 0.54, -0.37],
-    [-18.6, 1.09, 0.82, -0.27],
-    [-18.05, 1.31, 1.15, -0.16],
-    [-17.4, 1.54, 1.48, -0.05],
-    [-16.6, 1.72, 1.77, 0.02],
+  var bodyProfile = [
+    [-halfLength, 0, 0, -0.4],
+    [-19.69, 0.18, 0.16, -0.39],
+    [-19.58, 0.37, 0.3, -0.38],
+    [-19.36, 0.61, 0.46, -0.37],
+    [-19.04, 0.85, 0.61, -0.36],
+    [-18.6, 1.09, 0.81, -0.34],
+    [-18.08, 1.3, 1.04, -0.31],
+    [-17.76, 1.41, 1.24, -0.21],
+    [-17.4, 1.54, 1.4, -0.16],
+    [-16.96, 1.65, 1.57, -0.09],
+    [-16.6, 1.72, 1.69, -0.04],
+    [-16.12, 1.78, 1.82, 0],
     cockpitRearStation,
     [-14.3, 1.88, 2.01, 0.06],
     [-12, 1.88, 2.02, 0.07],
@@ -36851,17 +37310,20 @@ dc3SkinAngle=uv.y*${tau};`
     [6, 1.88, 2.02, 0.07],
     [10.6, 1.87, 1.99, 0.1],
     [13, 1.76, 1.73, 0.28],
-    [15.2, 1.44, 1.34, 0.55],
-    [17.1, 0.99, 0.86, 0.78],
-    [18.4, 0.57, 0.48, 1.02],
-    [19.3, 0.27, 0.27, 1.18],
-    [halfLength, 0.06, 0.08, 1.24]
+    [15.2, 1.44, 1.33, 0.55],
+    [17.1, 1, 0.86, 0.82],
+    [18.4, 0.57, 0.49, 1.07],
+    [19.3, 0.28, 0.23, 1.27],
+    [halfLength, 0.075, 0.12, 1.37]
   ];
   var windshield = [
-    { outline: [[0.055, 0.81], [0.66, 0.81], [0.66, 1.11], [0.055, 1.11]] },
-    { outline: [[0.715, 0.81], [1.1, 0.745], [1.068, 1.095], [0.715, 1.11]] },
-    { fromSide: true, outline: [[-17.63, 0.752], [-16.73, 0.8], [-16.86, 1.092], [-17.16, 1.1]] }
+    { outline: [[0.055, 0.72], [1.12, 0.68], [0.98, 0.98], [0.055, 0.98]] },
+    { fromSide: true, outline: [[-17.52, 0.66], [-17.1, 0.46], [-16.88, 0.98], [-17.32, 0.98]] },
+    { fromSide: true, outline: [[-17.04, 0.47], [-16.4, 0.7], [-16.46, 0.98], [-16.82, 0.98]] }
   ];
+  var MAX8_WINGTIP_STATION = Object.freeze([16.86, 0.57, 3.85, 8.75, 0.074]);
+  var MAX8_WINGTIP_LIGHT = Object.freeze([16.88, 0.59, 4.8]);
+  var MAX8_WINGTIP_STROBE = Object.freeze([16.79, 0.6, 4.61]);
   var wingPlanform = [
     [1.42, -1.04, -6.7, 4.13, 0.54],
     [3.1, -0.98, -5.8, 4.2, 0.48],
@@ -36869,14 +37331,19 @@ dc3SkinAngle=uv.y*${tau};`
     [7.6, -0.56, -2.52, 5.06, 0.27],
     [10.9, -0.18, -0.39, 6.32, 0.19],
     [14.9, 0.27, 2.36, 7.99, 0.115],
-    [16.86, 0.57, 3.85, 8.75, 0.074]
+    MAX8_WINGTIP_STATION
   ];
   var slatChord = 0.1;
+  var pylonSlatBlendSpan = 0.72;
   var controlGap = 0.025;
+  var foreFlapUnderlap = 0.52;
+  var foreFlapRecess = 0.12;
+  var foreFlapExposed = 0.09;
+  var midFlapUnderlap = 0.04;
   var flapSections = [
-    { name: "fore", start: 0, end: 0.22, aft: 0, down: 0, thickness: 0.065 },
-    { name: "mid", start: 0.22, end: 0.67, aft: 0.045, down: 0.032, thickness: 0.05 },
-    { name: "aft", start: 0.67, end: 1, aft: 0.095, down: 0.065, thickness: 0.035 }
+    { name: "fore", start: 0, end: 0.22, aft: 0, down: 0, pitch: 0, camber: 0.016, thickness: 0.065 },
+    { name: "mid", start: 0.22, end: 0.67, aft: 0.045, down: 0.032, pitch: 5, camber: 0.035, thickness: 0.05 },
+    { name: "aft", start: 0.67, end: 1, aft: 0.095, down: 0.085, pitch: 11, camber: 0.05, thickness: 0.035 }
   ];
   function foilStation(outline, x) {
     const index = outline.findIndex((station) => station[0] >= x);
@@ -36884,6 +37351,26 @@ dc3SkinAngle=uv.y*${tau};`
     const inner = outline[index - 1], outer = outline[index], t = (x - inner[0]) / (outer[0] - inner[0]);
     return inner.map((value, column) => MathUtils.lerp(value, outer[column], t));
   }
+  function blendNoseBelly(profile2, joinZ2) {
+    const [tipZ, , , tipY] = profile2[0];
+    const [, , joinRadius, joinCenter] = foilStation(profile2, joinZ2);
+    const joinY = joinCenter - joinRadius;
+    const belly = new CubicBezierCurve(
+      new Vector2(tipZ, tipY),
+      new Vector2(tipZ, -1.13),
+      new Vector2(-16.65, joinY),
+      new Vector2(joinZ2, joinY)
+    ).getPoints(64).map(({ x, y }) => [x, y]);
+    const forward = profile2.filter(([z]) => z < joinZ2);
+    const stations2 = [...new Set([...forward, ...belly.slice(0, -1)].map(([z]) => z))].sort((a, b) => a - b);
+    return [...stations2.map((z) => {
+      const [, width, radius, center] = foilStation(profile2, z);
+      const top2 = center + radius;
+      const [, bottom2] = foilStation(belly, z);
+      return [z, width, (top2 - bottom2) / 2, (top2 + bottom2) / 2];
+    }), ...profile2.slice(forward.length)];
+  }
+  var body = blendNoseBelly(bodyProfile, -14.3);
   function foilSection(outline, start, end) {
     return [foilStation(outline, start), ...outline.filter(([x]) => x > start && x < end), foilStation(outline, end)];
   }
@@ -36906,7 +37393,7 @@ dc3SkinAngle=uv.y*${tau};`
   var inboardFlapEnd = 4.96;
   var outboardFlapStart = 5.71;
   var flapTip = 11.88;
-  var hingeAt = ([, , leading, trailing], chord) => MathUtils.lerp(trailing, leading, chord);
+  var hingeAt = ([, , leading, trailing], chord2) => MathUtils.lerp(trailing, leading, chord2);
   var rootStation = foilStation(wingPlanform, flapRoot);
   var tipStation = foilStation(wing2, flapTip);
   var rootHinge = hingeAt(rootStation, 0.29);
@@ -36961,30 +37448,34 @@ dc3SkinAngle=uv.y*${tau};`
     elevatorTip[3],
     (x - elevatorRoot[0]) / (elevatorTip[0] - elevatorRoot[0])
   ) - 0.76;
-  var trailingEdgeBevel = { fixed: 4e-3, flap: 9e-3, elevator: 0.018 };
+  var trailingEdgeBevel = { fixed: 4e-3, elevator: 0.018 };
   var finRootY = 1.2;
-  var finTipY = MAX8.tailHeight - MAX8.groundClearance;
+  var finTipY = 9.2;
+  var finHeightFraction = (y) => (y - finRootY) / (finTipY - finRootY);
+  var finTrailing = (y) => MathUtils.lerp(17.5, 19.64, finHeightFraction(y));
   var fin = [
-    [finRootY, 8.86, 0.27],
-    [2.11, 12.05, 0.3],
-    [3.3, 13.87, 0.25],
-    [5.8, 15.89, 0.19],
-    [finTipY, 18.13, 0.07]
-  ].map(([y, leading, thickness]) => [y, leading, MathUtils.lerp(18.94, 19.25, (y - finRootY) / (finTipY - finRootY)), thickness]);
-  function mesh2(parent, name, geometry, material2, position = [0, 0, 0]) {
-    const part2 = new Mesh(geometry, material2);
-    part2.name = name;
-    part2.position.fromArray(position);
-    part2.castShadow = part2.receiveShadow = true;
-    parent.add(part2);
-    return part2;
+    [finRootY, 6.05, 0.23],
+    [2.1, 6.15, 0.25],
+    [2.18, 9.22, 0.29],
+    [2.65, 11.63, 0.3],
+    [3.33, 12.78, 0.25],
+    [5.8, 15, 0.19],
+    [finTipY, 18.08, 0.07]
+  ].map(([y, leading, thickness]) => [y, leading, finTrailing(y), thickness]);
+  function mesh2(parent, name, geometry, material4, position = [0, 0, 0]) {
+    const part3 = new Mesh(geometry, material4);
+    part3.name = name;
+    part3.position.fromArray(position);
+    part3.castShadow = part3.receiveShadow = true;
+    parent.add(part3);
+    return part3;
   }
   function addCockpitRearWall(parent) {
     const [z, halfWidth, radius, center] = cockpitRearStation;
     const floor = -0.5;
     const outline = new Shape();
     const floorAngle = Math.asin((floor - center) / radius);
-    outline.absellipse(0, center, halfWidth, radius, floorAngle, Math.PI - floorAngle);
+    outline.absellipse(0, center, halfWidth * 0.992, radius * 0.992, floorAngle, Math.PI - floorAngle);
     outline.closePath();
     const wall = new Mesh(
       new ShapeGeometry(outline, 32),
@@ -37023,15 +37514,19 @@ dc3SkinAngle=uv.y*${tau};`
     geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
     geometry.setAttribute("uv", new Float32BufferAttribute(uv, 2));
     geometry.setIndex(indices);
+    smoothLoftNormals(geometry, sides + 1);
+    return geometry;
+  }
+  function smoothLoftNormals(geometry, stride) {
     geometry.computeVertexNormals();
     const normals = geometry.attributes.normal;
-    for (let i = 0; i < stations2.length; i++) {
-      const start = i * (sides + 1), end = start + sides;
-      const normal = new Vector3().fromBufferAttribute(normals, start).add(new Vector3().fromBufferAttribute(normals, end)).normalize();
+    const normal = new Vector3(), last = new Vector3();
+    for (let start = 0; start < normals.count; start += stride) {
+      const end = start + stride - 1;
+      normal.fromBufferAttribute(normals, start).add(last.fromBufferAttribute(normals, end)).normalize();
       normals.setXYZ(start, normal.x, normal.y, normal.z);
       normals.setXYZ(end, normal.x, normal.y, normal.z);
     }
-    return geometry;
   }
   function windshieldContours(skin) {
     const ray = new Raycaster();
@@ -37076,46 +37571,114 @@ dc3SkinAngle=uv.y*${tau};`
     }
     ctx.stroke();
   }
+  var boeingLogoOutline = [
+    "M27,24.16a13.54,13.54,0,0,0-4.79-17c2.17-2.23,4.52-4.44,7-6.55A61,61,0,0,0,21,6.46,13.54,13.54,0,0,0,4.47,27.29c-2.59,5.61-3,10.11-.76,11.63,2.45,1.63,7.77-1.33,11-6.14,0,0-4.94,4.45-7.65,3.43-1.67-.63-1.67-3.19-.3-6.85a13.54,13.54,0,0,0,17.52-1.28l.48.9c5.9-.48,23.51-.95,23.51-.95C48.23,27.2,36.57,28,27,24.16ZM2.82,18.45A11.92,11.92,0,0,1,19.67,7.61,64.92,64.92,0,0,0,5.26,25.68,11.86,11.86,0,0,1,2.82,18.45ZM14.73,30.36a11.86,11.86,0,0,1-7.37-2.55c2.36-5.32,7.16-12.46,13.71-19.44a11.91,11.91,0,0,1,4.43,15.15,21.76,21.76,0,0,1-5.66-3.69l3.59,6.74A11.87,11.87,0,0,1,14.73,30.36Z",
+    "M107.76 17.21 109.96 14.28 102.28 14.28 104.17 11.77 111.86 11.77 114.07 8.84 98.73 8.84 88.18 22.84 103.52 22.84 105.72 19.91 98.04 19.91 100.07 17.21 107.76 17.21 107.76 17.21Z",
+    "M118.41 8.84 107.86 22.84 115.52 22.84 126.06 8.84 118.41 8.84 118.41 8.84Z",
+    "M143.91 8.84 138.56 15.94 136.92 8.84 130.94 8.84 120.39 22.84 125.45 22.84 130.75 15.81 132.38 22.84 138.42 22.84 148.97 8.84 143.91 8.84 143.91 8.84Z",
+    "M168.93,8.84h-12.3a6.43,6.43,0,0,0-5.15,2.57l-6.35,8.43a1.85,1.85,0,0,0-.38,1.13,1.88,1.88,0,0,0,1.87,1.88h12.3a6.44,6.44,0,0,0,5.16-2.57l1.53-2h1.78l2.22-3h-9.42l-3,3.95a1.67,1.67,0,0,1-1.34.67h-2.17a.49.49,0,0,1-.49-.49.46.46,0,0,1,.1-.29l5-6.7a1.66,1.66,0,0,1,1.34-.67h2.17a.49.49,0,0,1,.49.49.51.51,0,0,1-.1.29l-.82,1.09h7.64l1.35-1.8a1.87,1.87,0,0,0-1.5-3Z",
+    "M92.45,10.72a1.87,1.87,0,0,0-1.87-1.87H78.28a6.44,6.44,0,0,0-5.16,2.57l-6.35,8.43a1.88,1.88,0,0,0,1.5,3h12.3a6.44,6.44,0,0,0,5.16-2.57l6.35-8.43a1.86,1.86,0,0,0,.37-1.13ZM83.9,12.55l-5,6.69a1.66,1.66,0,0,1-1.34.67H75.35a.49.49,0,0,1-.39-.78l5-6.7a1.69,1.69,0,0,1,1.34-.67h2.17a.49.49,0,0,1,.49.49.51.51,0,0,1-.1.29Z",
+    "M63.52,16.18a6.43,6.43,0,0,0,3.72-2.41l1.46-1.93a1.87,1.87,0,0,0-1.5-3H51.68l-10.55,14H57.19a6.44,6.44,0,0,0,5.16-2.57l1.49-2a1.47,1.47,0,0,0,.3-.9,1.51,1.51,0,0,0-.61-1.21ZM56.42,18l-.95,1.26a1.67,1.67,0,0,1-1.34.67H51l2-2.7h3a.49.49,0,0,1,.49.49.47.47,0,0,1-.1.29Zm4.1-5.44-.81,1.07a1.68,1.68,0,0,1-1.34.66H55.24l1.89-2.51h3a.49.49,0,0,1,.49.49.51.51,0,0,1-.1.29Z"
+  ].join(" ");
   function bodyPaint(skin) {
     if (typeof document === "undefined") return null;
+    const boeingLogo = new Path2D(boeingLogoOutline);
     const canvas = document.createElement("canvas");
     canvas.width = 4096;
     canvas.height = 1024;
     const ctx = canvas.getContext("2d");
     const at = (z) => (z + halfLength) / MAX8.length * canvas.width;
     const y = (angle) => angle / tau2 * canvas.height;
+    const logoZ = -12, logoAngle = -0.3, logoTop = -43, logoScale = 2.55;
+    const [, , logoRadius, logoCenter] = foilStation(body, logoZ);
+    const wordmarkBaselineAngle = logoAngle - (logoTop + 22.84 * logoScale) * tau2 / canvas.height;
+    const wordmarkBaselineY = logoCenter + logoRadius * Math.sin(wordmarkBaselineAngle);
+    const baselineAngleAt = (z) => {
+      const [, , radius, center] = foilStation(body, z);
+      return Math.asin((wordmarkBaselineY - center) / radius);
+    };
     ctx.fillStyle = "#f2f4f3";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    const belly = (z) => -0.34 + 0.48 * Math.exp(-Math.pow((z + 11) / 7, 2)) - 0.23 * Math.exp(-Math.pow((z - 3) / 6, 2)) + 0.49 * MathUtils.smoothstep(z, 6, 18);
-    function belt(start, end, low, high, fill) {
+    const paintBoundary = new CubicInterpolant(
+      new Float32Array([-halfLength, -18.12, -16.45, -14.9, -13, -11.2, -8.8, -6.4, -3.8, -1.45, -0.25, 1.2, 5.5, 8, 9.6, 11.4, 13.7, 16, 18.5, halfLength]),
+      new Float32Array([-0.4, -0.1, 0.2, 0.39, 0.51, 0.45, 0.28, 0.04, -0.23, -0.412, -0.444, -0.365, 0.025, 0.27, 0.52, 0.78, 1.14, 1.19, 1.3, 1.36]),
+      1
+    );
+    const belly = (z) => angleAtHeight2(z, paintBoundary.evaluate(z)[0]);
+    function beltPath(start, end, low, high) {
+      ctx.beginPath();
+      const samples = Math.max(70, Math.ceil((end - start) / 0.14));
       for (const wrap3 of [-tau2, 0, tau2]) {
-        ctx.beginPath();
-        for (let i = 0; i <= 70; i++) {
-          const z = MathUtils.lerp(start, end, i / 70);
+        for (let i = 0; i <= samples; i++) {
+          const z = MathUtils.lerp(start, end, i / samples);
           ctx.lineTo(at(z), y(low(z) + wrap3));
         }
-        for (let i = 70; i >= 0; i--) {
-          const z = MathUtils.lerp(start, end, i / 70);
+        for (let i = samples; i >= 0; i--) {
+          const z = MathUtils.lerp(start, end, i / samples);
           ctx.lineTo(at(z), y(high(z) + wrap3));
         }
         ctx.closePath();
-        ctx.fillStyle = fill;
-        ctx.fill();
       }
     }
-    belt(-halfLength, halfLength, (z) => Math.PI - belly(z), (z) => tau2 + belly(z), underbellyBlue);
-    for (let stripe = 0; stripe < 13; stripe++) {
-      const aboveBelly = stripe < 6;
-      const offset = aboveBelly ? 0.35 - stripe * 0.049 : -0.09 - (stripe - 6) * 0.059;
-      const start = aboveBelly ? -8 + stripe * 0.8 : 3 + (stripe - 6) * 0.53;
-      for (const flip of [false, true]) {
-        const base = (z) => flip ? Math.PI - belly(z) - offset : belly(z) + offset;
-        belt(start, 14.8, (z) => base(z) - 9e-3, (z) => base(z) + 9e-3, aboveBelly ? "#b9c4ca" : "#1399c2");
-      }
+    function belt(start, end, low, high, fill) {
+      beltPath(start, end, low, high);
+      ctx.fillStyle = fill;
+      ctx.fill();
     }
-    const tailRoot = (z) => 1.51 - 1.3 * MathUtils.smoothstep(z, 9.7, 18.9);
-    belt(9.7, halfLength, tailRoot, (z) => Math.PI - tailRoot(z), "#0a9dc4");
-    const edge = (z) => belly(z) + 0.023;
+    function angleAtHeight2(z, height) {
+      const [, , radius, center] = foilStation(body, z);
+      return radius === 0 ? 0 : Math.asin(MathUtils.clamp((height - center) / radius, -1, 1));
+    }
+    const edge = (z) => {
+      const angle = belly(z);
+      if (z <= 8.3) return angle + 0.023;
+      const [, , radius, center] = foilStation(body, z);
+      const level = center + radius * Math.sin(angle);
+      const separator = angleAtHeight2(z, level + Math.min(0.145, radius * 0.45));
+      return MathUtils.lerp(angle + 0.023, separator, MathUtils.smoothstep(z, 8.3, 10.6));
+    };
+    const darkSide = (z) => Math.PI - belly(z), darkFloor = (z) => tau2 + belly(z);
+    belt(-halfLength, halfLength, darkSide, darkFloor, underbellyBlue);
+    function levelStripe(start, end, height, thickness, fill) {
+      const low = (z) => angleAtHeight2(z, height - thickness / 2);
+      const high = (z) => angleAtHeight2(z, height + thickness / 2);
+      belt(start, end, low, high, fill);
+      belt(start, end, (z) => Math.PI - high(z), (z) => Math.PI - low(z), fill);
+    }
+    ctx.save();
+    beltPath(-halfLength, halfLength, edge, (z) => Math.PI - edge(z));
+    ctx.clip();
+    for (let i = 0; i < 10; i++) {
+      const start = -5.4 + i * 0.42, end = 12.45;
+      const gray = ctx.createLinearGradient(at(start), 0, at(end), 0);
+      gray.addColorStop(0, "rgba(129,143,151,0)");
+      gray.addColorStop(0.28, "rgba(129,143,151,.28)");
+      gray.addColorStop(0.76, "rgba(115,132,142,.64)");
+      gray.addColorStop(1, "rgba(115,132,142,0)");
+      levelStripe(start, end, 1.25 - i * 0.15, 0.06, gray);
+    }
+    ctx.restore();
+    ctx.save();
+    beltPath(-halfLength, halfLength, darkSide, darkFloor);
+    ctx.clip();
+    for (let i = 0; i < 15; i++) {
+      const height = 0.86 - i * 0.15;
+      const start = 1.4 + Math.max(0, i - 5) * 0.24, end = 13.65 + height * 0.7;
+      const cyan = ctx.createLinearGradient(at(start), 0, at(end), 0);
+      const strength = 0.84 - 0.39 * MathUtils.smoothstep(-height, 0.58, 1.32);
+      for (let sample = 0; sample <= 40; sample++) {
+        const progress = sample / 40;
+        const z = MathUtils.lerp(start, end, progress);
+        const belowDivider = paintBoundary.evaluate(z)[0] - height;
+        const nearDivider = MathUtils.smoothstep(belowDivider, 0.045, 0.24);
+        const fadeIn = MathUtils.smoothstep(z, start, start + 1.9);
+        const fadeOut = 1 - MathUtils.smoothstep(z, end - 2.65, end);
+        cyan.addColorStop(progress, "rgba(42,180,216," + strength * nearDivider * fadeIn * fadeOut + ")");
+      }
+      levelStripe(start, end, height, 0.041, cyan);
+    }
+    ctx.restore();
+    paintFuselageTail(ctx, canvas, at, edge);
     belt(-halfLength, halfLength, belly, edge, "#f4f5f6");
     belt(-halfLength, halfLength, (z) => Math.PI - edge(z), (z) => Math.PI - belly(z), "#f4f5f6");
     ctx.save();
@@ -37139,9 +37702,28 @@ dc3SkinAngle=uv.y*${tau};`
     }
     strokePanelLines(ctx, bodySeams);
     ctx.restore();
+    const frontHatchZ = -14.75, aftHatchZ = 12.16;
+    const [, , frontHatchRadius, frontHatchCenter] = foilStation(body, frontHatchZ);
+    const hatchHeight = frontHatchCenter + frontHatchRadius * Math.sin(0.28);
+    const hatchTop = hatchHeight + 0.43, hatchBottom = hatchHeight - 0.43, hatchCorner = 0.08;
+    const cabinHatches = [[frontHatchZ, 0.82], [aftHatchZ, 0.79]].map(([z, width]) => {
+      const left = z - width / 2, right = z + width / 2;
+      const outline = new Shape();
+      outline.moveTo(left + hatchCorner, hatchTop);
+      outline.lineTo(right - hatchCorner, hatchTop);
+      outline.quadraticCurveTo(right, hatchTop, right, hatchTop - hatchCorner);
+      outline.lineTo(right, hatchBottom + hatchCorner);
+      outline.quadraticCurveTo(right, hatchBottom, right - hatchCorner, hatchBottom);
+      outline.lineTo(left + hatchCorner, hatchBottom);
+      outline.quadraticCurveTo(left, hatchBottom, left, hatchBottom + hatchCorner);
+      outline.lineTo(left, hatchTop - hatchCorner);
+      outline.quadraticCurveTo(left, hatchTop, left + hatchCorner, hatchTop);
+      return { z, outline: outline.getSpacedPoints(64) };
+    });
     for (const side of [-1, 1]) {
       const angle = (a) => side === 1 ? a : Math.PI - a;
-      for (let z = -13.8; z < 13; z += 0.59) {
+      for (let window2 = 0; window2 < 43; window2++) {
+        const z = -13.8 + window2 * 0.59;
         if ([-0.9, 0.06].some((exit) => Math.abs(z - exit) < 0.22)) continue;
         const x = at(z), center = y(angle(0.27));
         ctx.fillStyle = "#2a3c49";
@@ -37157,7 +37739,19 @@ dc3SkinAngle=uv.y*${tau};`
       }
       ctx.strokeStyle = "#8b9ca2";
       ctx.lineWidth = 2;
-      for (const [z, w, h] of [[-14.75, 0.82, 0.86], [-0.9, 0.67, 0.5], [0.06, 0.67, 0.5], [14, 0.79, 0.86]]) {
+      for (const { z, outline } of cabinHatches) {
+        ctx.beginPath();
+        for (const wrap3 of [-tau2, 0, tau2]) {
+          ctx.moveTo(at(outline[0].x), y(angle(angleAtHeight2(outline[0].x, outline[0].y)) + wrap3));
+          for (const { x, y: height } of outline.slice(1)) ctx.lineTo(at(x), y(angle(angleAtHeight2(x, height)) + wrap3));
+          ctx.closePath();
+        }
+        ctx.stroke();
+        ctx.fillStyle = "#607482";
+        ctx.fillRect(at(z) - 3, y(angle(angleAtHeight2(z, hatchHeight))) - 1, 10, 3);
+      }
+      for (const z of [-0.9, 0.06]) {
+        const w = 0.67, h = 0.5;
         ctx.beginPath();
         ctx.roundRect(at(z - w / 2), y(angle(0.28)) - h * 42, at(w) - at(0), h * 84, 9);
         ctx.stroke();
@@ -37173,21 +37767,20 @@ dc3SkinAngle=uv.y*${tau};`
         draw();
         ctx.restore();
       };
-      lettering(-10.5, -0.29, () => {
+      const alignedLettering = (z, draw) => {
+        lettering(z, baselineAngleAt(z), () => {
+          const left = z - 0.55, right = z + 0.55;
+          const slope = side * y(baselineAngleAt(right) - baselineAngleAt(left)) / (at(right) - at(left));
+          ctx.transform(1, slope, 0, 1, 0, 0);
+          ctx.textBaseline = "alphabetic";
+          draw();
+        });
+      };
+      lettering(logoZ, logoAngle, () => {
+        ctx.translate(-197, logoTop);
+        ctx.scale(logoScale, logoScale);
         ctx.fillStyle = "#f3f5f7";
-        ctx.font = "italic 900 54px Arial";
-        ctx.fillText("BOEING", 21, 0);
-        ctx.strokeStyle = "#f3f5f7";
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.ellipse(-125, -1, 15, 19, -0.7, 0, tau2);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(-151, 19);
-        ctx.quadraticCurveTo(-125, -14, -100, -24);
-        ctx.moveTo(-140, 10);
-        ctx.lineTo(-98, 13);
-        ctx.stroke();
+        ctx.fill(boeingLogo);
       });
       lettering(-5.5, 0.46, () => {
         ctx.fillStyle = "#afb6ba";
@@ -37196,14 +37789,19 @@ dc3SkinAngle=uv.y*${tau};`
         ctx.font = "30px Arial";
         ctx.fillText("737", -111, -20);
       });
-      lettering(-17.25, -0.54, () => {
+      alignedLettering(-16.85, () => {
+        ctx.scale(1.3, 1);
         ctx.fillStyle = "#f4f6f7";
         ctx.font = "italic 800 23px Arial";
         ctx.fillText("737 MAX", 0, 0);
       });
-      lettering(10.54, -0.31, () => {
+      alignedLettering(11.45, () => {
+        ctx.font = "600 33px Arial";
+        ctx.strokeStyle = underbellyBlue;
+        ctx.lineWidth = 2;
+        ctx.lineJoin = "round";
+        ctx.strokeText("N8704Q", 0, 0);
         ctx.fillStyle = "#f4f6f7";
-        ctx.font = "700 31px Arial";
         ctx.fillText("N8704Q", 0, 0);
       });
     }
@@ -37227,39 +37825,127 @@ dc3SkinAngle=uv.y*${tau};`
     texture.anisotropy = 8;
     return texture;
   }
-  function paintBlueCircles(ctx) {
-    const gradient = ctx.createLinearGradient(35, 512, 460, 0);
-    gradient.addColorStop(0, "#087aaf");
-    gradient.addColorStop(1, "#16b7d4");
+  var tailPatternZ = 5.95;
+  var tailPatternBottom = -1.5;
+  var tailPatternTop = finTipY + 0.15;
+  var tailPatternScale = 64;
+  var finPaintBottom = 1;
+  var finPaintEnd = halfLength;
+  var tailSweepTop = (z) => 0.46 + 0.86 * (z - 9.48);
+  var tailSweepZ = (y) => 9.48 + (y - 0.46) / 0.86;
+  var tailPatternX = (z) => (z - tailPatternZ) * tailPatternScale;
+  var tailPatternY = (y) => (tailPatternTop - y) * tailPatternScale;
+  var tailPatternCanvas;
+  function tailPattern() {
+    if (tailPatternCanvas) return tailPatternCanvas;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(tailPatternX(halfLength));
+    canvas.height = Math.ceil(tailPatternY(tailPatternBottom));
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const gradient = ctx.createLinearGradient(0, canvas.height, canvas.width * 0.8, 0);
+    gradient.addColorStop(0, "#0879aa");
+    gradient.addColorStop(0.44, "#079cc6");
+    gradient.addColorStop(1, "#10b5d1");
     ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, 512, 512);
-    for (let row = 0; row < 19; row++) for (let col = 0; col < 22; col++) {
-      ctx.fillStyle = (row + col) % 3 === 0 ? "#128cb6" : "#4bd2e4";
-      ctx.globalAlpha = 0.45 + row % 3 * 0.09;
-      ctx.beginPath();
-      ctx.ellipse(col * 25 + row % 2 * 11, row * 28, 9, 15, 0.66, 0, tau2);
-      ctx.fill();
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    for (let row = 0; row * 31 < canvas.height + 18; row++) {
+      for (let col = 0; col * 30 < canvas.width + 18; col++) {
+        const x = col * 30 + row % 2 * 14, y = row * 31;
+        ctx.fillStyle = (row + col) % 4 === 0 ? "#087caa" : "#61dced";
+        ctx.globalAlpha = 0.49 + row % 3 * 0.07;
+        ctx.beginPath();
+        ctx.ellipse(x, y, 10.8, 16, 0.6, 0, tau2);
+        ctx.fill();
+      }
     }
-    ctx.globalAlpha = 1;
+    tailPatternCanvas = canvas;
+    return canvas;
   }
+  function paintFuselageTail(ctx, canvas, at, edge) {
+    const pattern = tailPattern();
+    const pixels = pattern.getContext("2d").getImageData(0, 0, pattern.width, pattern.height).data;
+    const firstX = Math.floor(at(8.5)), width = canvas.width - firstX;
+    const paint = ctx.getImageData(firstX, 0, width, canvas.height), output = paint.data;
+    const sinAngles = Float64Array.from({ length: canvas.height }, (_, row) => Math.sin((row + 0.5) * tau2 / canvas.height));
+    for (let x = 0; x < width; x++) {
+      const z = (firstX + x + 0.5) / canvas.width * MAX8.length - halfLength;
+      const [, , radius, center] = foilStation(body, z);
+      const lower2 = center + radius * Math.sin(edge(z));
+      const upper2 = tailSweepTop(z);
+      if (upper2 <= lower2) continue;
+      const column = MathUtils.clamp(Math.floor(tailPatternX(z)), 0, pattern.width - 1);
+      for (let row = 0; row < canvas.height; row++) {
+        const height = center + radius * sinAngles[row];
+        const opacity = MathUtils.clamp(0.5 + 75 * Math.min(height - lower2, upper2 - height), 0, 1);
+        if (opacity === 0) continue;
+        const sampleRow = MathUtils.clamp(Math.floor(tailPatternY(height)), 0, pattern.height - 1);
+        const from = (sampleRow * pattern.width + column) * 4, to = (row * width + x) * 4;
+        for (let channel = 0; channel < 3; channel++) {
+          output[to + channel] = MathUtils.lerp(output[to + channel], pixels[from + channel], opacity);
+        }
+      }
+    }
+    ctx.putImageData(paint, firstX, 0);
+  }
+  var tailEightOutline = [
+    "M164 0 C225 0 264 38 264 88 C264 118 244 143 212 155",
+    "C253 174 270 204 270 244 C270 305 221 345 142 345",
+    "C61 345 16 305 16 249 C16 210 36 177 77 157 C44 145 28 116 28 87 C28 36 80 0 164 0Z",
+    "M154 42 C113 42 87 61 87 90 C87 120 114 139 153 139 C193 139 217 119 217 91 C217 61 193 42 154 42Z",
+    "M142 183 C95 183 68 209 68 248 C68 287 96 308 143 308 C190 308 219 283 219 246 C219 209 190 183 142 183Z"
+  ].join(" ");
+  var finPaintU = (z) => (z - tailPatternZ) / (finPaintEnd - tailPatternZ);
+  var finPaintV = (y) => (tailPatternTop - y) / (tailPatternTop - finPaintBottom);
   function finPaint() {
     if (typeof document === "undefined") return null;
     const canvas = document.createElement("canvas");
     canvas.width = 1024;
     canvas.height = 512;
     const ctx = canvas.getContext("2d");
+    const pattern = tailPattern(), eight = new Path2D(tailEightOutline);
+    const point = (y, z) => [finPaintU(z) * 512, finPaintV(y) * 512];
     for (const side of [-1, 1]) {
       ctx.save();
       ctx.translate(side === 1 ? 512 : 0, 0);
       ctx.beginPath();
       ctx.rect(0, 0, 512, 512);
       ctx.clip();
-      paintBlueCircles(ctx);
+      ctx.drawImage(pattern, 0, 0, tailPatternX(finPaintEnd), tailPatternY(finPaintBottom), 0, 0, 512, 512);
+      ctx.fillStyle = "#f2f4f3";
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(...point(tailPatternTop, tailSweepZ(3.33)));
+      ctx.lineTo(...point(3.33, tailSweepZ(3.33)));
+      ctx.lineTo(...point(finPaintBottom, tailSweepZ(finPaintBottom)));
+      ctx.lineTo(0, 512);
+      ctx.closePath();
+      ctx.fill();
       ctx.save();
+      const [eightX, eightY] = point(8, 13.95);
+      const [eightRight, eightBottom] = point(1.96, 19.38);
+      const shear = -0.9 * 512 / (finPaintEnd - tailPatternZ) / 345;
+      ctx.transform((eightRight - eightX) / 270, 0, shear, (eightBottom - eightY) / 345, eightX, eightY);
+      ctx.fillStyle = "#c8d1d5";
+      ctx.fill(eight, "evenodd");
+      ctx.restore();
+      ctx.save();
+      const [labelX, labelY] = point(2.18, 15.27);
+      ctx.translate(labelX, labelY);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "alphabetic";
+      ctx.font = "italic 900 83px Arial";
+      const labelWidth = 4.05 * 512 / (finPaintEnd - tailPatternZ);
+      ctx.scale(-side * labelWidth / ctx.measureText("737").width, 1);
+      ctx.strokeStyle = "rgba(28,88,110,.30)";
+      ctx.lineWidth = 1.3;
+      ctx.lineJoin = "round";
+      ctx.strokeText("737", 0, 0);
+      ctx.fillStyle = "#fff";
+      ctx.fillText("737", 0, 0);
+      ctx.restore();
       ctx.globalCompositeOperation = "multiply";
       ctx.strokeStyle = "rgba(38,63,76,.24)";
       ctx.lineWidth = 1.3;
-      const point = (y, z) => [(z - 8.5) / 22 * 1024, (1 - (y - 1) / 7.8) * 512];
       strokePanelLines(ctx, [
         fin.map(([y, leading, trailing]) => point(y, MathUtils.lerp(leading, trailing, 0.32))),
         fin.map(([y, leading, trailing]) => point(y, MathUtils.lerp(leading, trailing, 0.58))),
@@ -37268,17 +37954,6 @@ dc3SkinAngle=uv.y*${tau};`
           point(y, MathUtils.lerp(leading, trailing, 0.69))
         ])
       ]);
-      ctx.restore();
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.translate(425, 271);
-      ctx.scale(side === 1 ? -1 : 1, 1);
-      ctx.font = "700 375px Arial";
-      ctx.fillStyle = "#d9e3e5";
-      ctx.fillText("8", 0, 0);
-      ctx.font = "italic 900 78px Arial";
-      ctx.fillStyle = "#f8faf8";
-      ctx.fillText("737", side === 1 ? 22 : -22, 149);
       ctx.restore();
     }
     const texture = new CanvasTexture(canvas);
@@ -37292,13 +37967,13 @@ dc3SkinAngle=uv.y*${tau};`
     const sides = new Float32Array(position.count);
     for (let i = 0; i < position.count; i++) {
       sides[i] = position.getX(i);
-      uv.setXY(i, (position.getZ(i) - 8.5) / 22, 1 - (position.getY(i) - 1) / 7.8);
+      uv.setXY(i, finPaintU(position.getZ(i)) / 2, finPaintV(position.getY(i)));
     }
     geometry.setAttribute("finSide", new BufferAttribute(sides, 1));
     return geometry;
   }
-  function foilPaint(material2, outline, { panelOutlines = [], sectionSeams = [], spanSeams = outline.slice(1, -1) } = {}) {
-    if (typeof document === "undefined") return material2;
+  function foilPaint(material4, outline, { panelOutlines = [], sectionSeams = [], spanSeams = outline.slice(1, -1) } = {}) {
+    if (typeof document === "undefined") return material4;
     const canvas = document.createElement("canvas");
     const minX = outline[0][0] - 0.1, lastX = outline.at(-1)[0] + 0.1;
     const minZ = Math.min(...outline.map((station) => station[2])) - 0.1;
@@ -37313,9 +37988,9 @@ dc3SkinAngle=uv.y*${tau};`
     ctx.translate(-minX, -minZ);
     ctx.strokeStyle = "rgba(47,61,70,.28)";
     ctx.lineWidth = 0.019;
-    const panelPoint = ([x, , leading, trailing], chord) => [x, MathUtils.lerp(leading, trailing, chord)];
+    const panelPoint = ([x, , leading, trailing], chord2) => [x, MathUtils.lerp(leading, trailing, chord2)];
     strokePanelLines(ctx, [
-      ...[0.17, 0.39, 0.64].map((chord) => outline.map((station) => panelPoint(station, chord))),
+      ...[0.17, 0.39, 0.64].map((chord2) => outline.map((station) => panelPoint(station, chord2))),
       ...spanSeams.map((station) => [panelPoint(station, 0.17), panelPoint(station, 0.64)]),
       ...panelOutlines
     ]);
@@ -37326,13 +38001,13 @@ dc3SkinAngle=uv.y*${tau};`
     map.colorSpace = SRGBColorSpace;
     map.flipY = false;
     map.anisotropy = 8;
-    const paint = material2.clone();
+    const paint = material4.clone();
     paint.map = map;
     paint.userData.foilPaintBounds = { minX, minZ, width, height };
     return paint;
   }
-  function mapFoilPaint(geometry, material2, x = 0, z = 0) {
-    const bounds2 = material2.userData.foilPaintBounds;
+  function mapFoilPaint(geometry, material4, x = 0, z = 0) {
+    const bounds2 = material4.userData.foilPaintBounds;
     if (!bounds2) return geometry;
     const { minX, minZ, width, height } = bounds2;
     const { position, uv } = geometry.attributes;
@@ -37341,23 +38016,50 @@ dc3SkinAngle=uv.y*${tau};`
     }
     return geometry;
   }
-  function foil(parent, name, stations2, material2, { hinge, move = false, pivot = [0, 0, 0], noseCut = 0, hingeBevel = 0.12 } = {}) {
-    const sides = hingeBevel <= trailingEdgeBevel.flap ? 80 : 40;
+  function foil(parent, name, stations2, material4, { hinge, move = false, pivot = [0, 0, 0], noseCut = 0, hingeBevel = 0.12 } = {}) {
+    const sides = hingeBevel <= trailingEdgeBevel.fixed ? 80 : 40;
     const geometry = loft2(stations2, ([x, y, leading, trailing, depth], angle) => {
-      const chord = (1 - Math.cos(angle)) / 2;
+      const chord2 = (1 - Math.cos(angle)) / 2;
       const split = hinge?.(x);
       const first = move ? split + controlGap : MathUtils.lerp(leading, trailing, noseCut);
-      const z = MathUtils.lerp(first, hinge && !move ? split - controlGap : trailing, chord);
+      const z = MathUtils.lerp(first, hinge && !move ? split - controlGap : trailing, chord2);
       const u = (z - leading) / (trailing - leading);
-      const edge = hinge ? MathUtils.smoothstep(move ? chord : 1 - chord, 0, hingeBevel) : 1;
-      const nose = noseCut ? MathUtils.smoothstep(chord, 0, 8e-3) : 1;
-      return [x - pivot[0], y + Math.sign(Math.sin(angle)) * Math.sqrt(Math.max(0, 4 * u * (1 - u))) * depth * edge * nose - pivot[1], z - pivot[2]];
+      const edge = hinge ? MathUtils.smoothstep(move ? chord2 : 1 - chord2, 0, hingeBevel) : 1;
+      const nose3 = noseCut ? MathUtils.smoothstep(chord2, 0, 8e-3) : 1;
+      return [x - pivot[0], y + Math.sign(Math.sin(angle)) * Math.sqrt(Math.max(0, 4 * u * (1 - u))) * depth * edge * nose3 - pivot[1], z - pivot[2]];
     }, sides);
-    return mesh2(parent, name, mapFoilPaint(geometry, material2, pivot[0], pivot[2]), material2);
+    return mesh2(parent, name, mapFoilPaint(geometry, material4, pivot[0], pivot[2]), material4);
+  }
+  function flapWingSkin(parent, name, stations2, material4, hinge, noseCut) {
+    const geometry = loft2(stations2, ([x, y, leading, trailing, depth], _angle, turn) => {
+      const sample = Math.round(turn * 70);
+      const front2 = MathUtils.lerp(leading, trailing, noseCut);
+      const spar = hinge(x) - controlGap;
+      const lip = MathUtils.lerp(hinge(x) + controlGap, trailing, flapSections[0].end) - foreFlapExposed;
+      const sectionHeight2 = (z2) => {
+        const u = (z2 - leading) / (trailing - leading);
+        return depth * Math.sqrt(4 * u * (1 - u));
+      };
+      const upperY = (z2, chord3) => y + sectionHeight2(z2) * (noseCut ? MathUtils.smoothstep(chord3, 0, 8e-3) : 1);
+      if (sample <= 32) {
+        const chord3 = (1 - Math.cos(Math.PI * sample / 32)) / 2;
+        const z2 = MathUtils.lerp(front2, lip, chord3);
+        return [x, upperY(z2, chord3), z2];
+      }
+      const lipThickness = 0.025 + 0.05 * (1 - MathUtils.smoothstep(x, flapRoot, inboardFlapEnd));
+      if (sample === 33) return [x, upperY(lip, 1) - lipThickness, lip];
+      if (sample === 34) return [x, upperY(spar, 1) - lipThickness - 0.01, spar];
+      const chord2 = (1 + Math.cos(Math.PI * (sample - 35) / 35)) / 2;
+      const z = MathUtils.lerp(front2, spar, chord2);
+      const nose3 = noseCut ? MathUtils.smoothstep(chord2, 0, 8e-3) : 1;
+      return [x, y - sectionHeight2(z) * nose3, z];
+    }, 70);
+    return mesh2(parent, name, mapFoilPaint(geometry, material4), material4);
   }
   function addWinglet(parent, name, stations2, inside, outside) {
-    const part2 = foil(parent, name, stations2, inside);
-    const { geometry } = part2;
+    const part3 = foil(parent, name, stations2, inside);
+    if (inside === outside) return;
+    const { geometry } = part3;
     const indices = geometry.index.array, inner = [], outer = [];
     const sides = geometry.attributes.position.count / stations2.length - 1;
     const rises = stations2.at(-1)[1] > stations2[0][1];
@@ -37368,7 +38070,23 @@ dc3SkinAngle=uv.y*${tau};`
     geometry.setIndex([...inner, ...outer]);
     geometry.addGroup(0, inner.length, 0);
     geometry.addGroup(inner.length, outer.length, 1);
-    part2.material = [inside, outside];
+    part3.material = [inside, outside];
+  }
+  function addMax8UpperWinglet(parent, inside, outside = inside, name = "Upper winglet") {
+    addWinglet(parent, name, [
+      [16.82, 0.56, 3.83, 8.75, 0.085],
+      [17.39, 1.48, 5.8, 8.58, 0.084],
+      [17.78, 2.51, 7.36, 8.79, 0.054],
+      [halfSpan, 3.62, 8.84, 9.17, 0.017]
+    ], inside, outside);
+  }
+  function addMax8SplitWinglets(parent, inside, outside, prefix) {
+    addMax8UpperWinglet(parent, inside, outside, prefix + " upper split winglet");
+    addWinglet(parent, prefix + " lower split winglet", [
+      [16.79, 0.57, 5.48, 8.7, 0.073],
+      [17.45, -0.19, 7.3, 8.68, 0.062],
+      [halfSpan, -1.01, 8.7, 8.96, 0.018]
+    ], inside, outside);
   }
   function hingedControl(parent, stations2, hinge, hingeHeight) {
     const group = new Group();
@@ -37379,38 +38097,46 @@ dc3SkinAngle=uv.y*${tau};`
     group.userData.hingeAxis = new Vector3(tipX - rootX2, (hingeHeight?.(tipX) ?? tipY) - pivot[1], hinge(tipX) - pivot[2]).normalize();
     return { group, pivot };
   }
-  function control(parent, name, stations2, material2, hinge, hingeBevel) {
+  function control(parent, name, stations2, material4, hinge, hingeBevel) {
     const { group, pivot } = hingedControl(parent, stations2, hinge);
-    foil(group, name, stations2, material2, { hinge, move: true, pivot, hingeBevel });
+    foil(group, name, stations2, material4, { hinge, move: true, pivot, hingeBevel });
     return group;
   }
-  function segmentedFlap(parent, name, stations2, material2, hinge) {
+  function segmentedFlap(parent, name, stations2, material4, hinge) {
     const { group, pivot } = hingedControl(parent, stations2, hinge, flapHingeHeight);
     group.name = name;
     group.userData.trackOrigin = group.position.clone();
-    for (const { name: section, start, end, aft, down, thickness } of flapSections) {
-      const first = start === 0 ? 0 : start - 0.13;
+    for (const { name: section, start, end, aft, down, pitch, camber, thickness } of flapSections) {
+      const fore = section === "fore", mid = section === "mid";
       const geometry = loft2(stations2, ([x, y, leading, trailing, depth], _angle, turn) => {
         const sample = Math.round(turn * 64);
         const upper2 = sample < 32 || sample === 64;
         const step = sample === 64 ? 0 : upper2 ? sample : 63 - sample;
-        const chord = MathUtils.lerp(first, end, (1 - Math.cos(Math.PI * step / 31)) * 0.5);
-        const z = MathUtils.lerp(hinge(x) + controlGap, trailing, chord);
+        const root = hinge(x) + controlGap;
+        const chordLength = trailing - root;
+        const leadingChord = fore ? -foreFlapUnderlap / chordLength : mid ? start - midFlapUnderlap / chordLength : start - 0.13;
+        const progress = (1 - Math.cos(Math.PI * step / 31)) * 0.5;
+        const chord2 = MathUtils.lerp(leadingChord, end, progress);
+        const z = MathUtils.lerp(root, trailing, chord2);
         const u = (z - leading) / (trailing - leading);
-        const lip = MathUtils.smoothstep(chord, 0, trailingEdgeBevel.flap);
-        const height = Math.sqrt(Math.max(0, 4 * u * (1 - u))) * depth * lip;
-        const recess = start === 0 ? 0 : 0.082 * (1 - MathUtils.smoothstep(chord, start, start + 0.036));
-        const nose = MathUtils.smoothstep(chord, first, first + 0.025);
-        const taper = 1 - 0.86 * MathUtils.smoothstep(chord, end - 0.11, end);
-        const skin = thickness * nose * taper;
+        const height = Math.sqrt(Math.max(0, 4 * u * (1 - u))) * depth + 4 * camber * progress * (1 - progress);
+        const lipRecess = mid ? foreFlapRecess + 0.03 : 0.082;
+        const noseRecess = 0.13 * (1 - MathUtils.smoothstep(progress, 0, 0.55));
+        const recess = fore ? foreFlapRecess + noseRecess : lipRecess * (1 - MathUtils.smoothstep(chord2, start, start + 0.036));
+        const nose3 = MathUtils.smoothstep(chord2, leadingChord, leadingChord + 0.025);
+        const taper = 1 - 0.86 * MathUtils.smoothstep(chord2, end - 0.11, end);
+        const skin = thickness * nose3 * taper;
         return [x - pivot[0], y + height - recess - (upper2 ? 0 : skin) - pivot[1], z - pivot[2]];
       }, 64);
-      const panel = mesh2(group, name + " " + section + " section", mapFoilPaint(geometry, material2, pivot[0], pivot[2]), material2);
-      panel.userData.flapTravel = { aft: aft * flapChordAtSplit, down: down * flapChordAtSplit };
+      const panel = mesh2(group, name + " " + section + " section", mapFoilPaint(geometry, material4, pivot[0], pivot[2]), material4);
+      const position = geometry.attributes.position;
+      const leadingEdge = new Vector3().fromBufferAttribute(position, 0);
+      const axis = new Vector3().fromBufferAttribute(position, position.count - 65).sub(leadingEdge).normalize();
+      panel.userData.flapTravel = { aft: aft * flapChordAtSplit, down: down * flapChordAtSplit, pitch: pitch * Math.PI / 180, leadingEdge, axis };
     }
     return group;
   }
-  function addSlat(parent, name, stations2, material2, guideMaterial) {
+  function addSlat(parent, name, stations2, material4, guideMaterial, blendSpan = 0) {
     const hingePoint = ([x, y, leading2, trailing2]) => new Vector3(x, y, MathUtils.lerp(leading2, trailing2, slatChord));
     const rest = hingePoint(stations2[0]);
     const axis = hingePoint(stations2.at(-1)).sub(rest).normalize();
@@ -37418,34 +38144,42 @@ dc3SkinAngle=uv.y*${tau};`
     track.name = name + " track";
     track.position.copy(rest);
     parent.add(track);
+    const sides = 64;
     const skin = loft2(stations2, ([x, y, leading2, trailing2, depth2], angle) => {
-      const chord = (1 - Math.cos(angle)) / 2;
-      const u = chord * slatChord;
+      const chord2 = (1 - Math.cos(angle)) / 2;
+      const u = chord2 * slatChord;
       const overlap = (trailing2 - leading2) * slatChord * MAX8_SLAT_TUNING.rearOverlap;
-      const z = MathUtils.lerp(leading2, trailing2, u) + (overlap - 8e-3) * chord;
-      const bevel = MathUtils.smoothstep(1 - chord, 0, 7e-3);
+      const z = MathUtils.lerp(leading2, trailing2, u) + (overlap - 8e-3) * chord2;
+      const bevel = MathUtils.smoothstep(1 - chord2, 0, 7e-3);
       const height = Math.sign(Math.sin(angle)) * Math.sqrt(4 * u * (1 - u)) * depth2 * bevel;
       return [x - rest.x, y + height - rest.y, z - rest.z];
-    }, 64);
-    mesh2(track, name, mapFoilPaint(skin, material2, rest.x, rest.z), material2);
-    for (const span of [0.27, 0.73]) {
-      const x = MathUtils.lerp(stations2[0][0], stations2.at(-1)[0], span);
+    }, sides);
+    mesh2(track, name, mapFoilPaint(skin, material4, rest.x, rest.z), material4);
+    for (const span2 of [0.27, 0.73]) {
+      const x = MathUtils.lerp(stations2[0][0], stations2.at(-1)[0], span2);
       const station = foilStation(stations2, x);
       const seam = hingePoint(station).sub(rest);
-      const chord = (station[3] - station[2]) * slatChord;
+      const chord2 = (station[3] - station[2]) * slatChord;
       const guide2 = new QuadraticBezierCurve3(
-        new Vector3(seam.x, seam.y - 0.06 * chord, seam.z - 0.12 * chord),
-        new Vector3(seam.x, seam.y - 0.05 * chord, seam.z + 0.19 * chord),
-        new Vector3(seam.x, seam.y + 0.07 * chord, seam.z + 0.51 * chord)
+        new Vector3(seam.x, seam.y - 0.06 * chord2, seam.z - 0.12 * chord2),
+        new Vector3(seam.x, seam.y - 0.05 * chord2, seam.z + 0.19 * chord2),
+        new Vector3(seam.x, seam.y + 0.07 * chord2, seam.z + 0.51 * chord2)
       );
-      mesh2(track, name + " curved guide", new TubeGeometry(guide2, 8, chord * 0.026, 8), guideMaterial);
+      mesh2(track, name + " curved guide", new TubeGeometry(guide2, 8, chord2 * 0.026, 8), guideMaterial);
     }
     const [, , leading, trailing] = stations2[0];
     const depth = (trailing - leading) * slatChord;
     const radius = new Vector3(0, depth * MAX8_SLAT_TUNING.trackCenterBelow, -depth * MAX8_SLAT_TUNING.trackCenterAft);
-    return { track, rest, axis, radius };
+    const rootBlend = blendSpan ? {
+      skin,
+      stride: sides + 1,
+      deployment: 0,
+      original: skin.attributes.position.clone(),
+      weights: stations2.map(([x]) => 1 - MathUtils.smoothstep(x, rest.x, rest.x + blendSpan))
+    } : null;
+    return { track, rest, axis, radius, rootBlend };
   }
-  function addKruegerFlap(parent, name, stations2, material2) {
+  function addKruegerFlap(parent, name, stations2, material4) {
     const hingePoint = ([x, y, leading, trailing, depth]) => new Vector3(
       x,
       y - depth * 0.6,
@@ -37458,15 +38192,15 @@ dc3SkinAngle=uv.y*${tau};`
     hinge.visible = false;
     parent.add(hinge);
     const skin = loft2(stations2, ([x, y, leading, trailing, depth], angle) => {
-      const chord = 0.1 + 0.08 * (1 - Math.cos(angle)) * 0.5;
-      const z = MathUtils.lerp(leading, trailing, chord);
-      const height = y - depth * Math.sqrt(4 * chord * (1 - chord)) + 0.018 * Math.sin(angle);
+      const chord2 = 0.1 + 0.08 * (1 - Math.cos(angle)) * 0.5;
+      const z = MathUtils.lerp(leading, trailing, chord2);
+      const height = y - depth * Math.sqrt(4 * chord2 * (1 - chord2)) + 0.018 * Math.sin(angle);
       return [x - rest.x, height - rest.y, z - rest.z];
     });
-    mesh2(hinge, name, mapFoilPaint(skin, material2, rest.x, rest.z), material2);
+    mesh2(hinge, name, mapFoilPaint(skin, material4, rest.x, rest.z), material4);
     return { hinge, axis };
   }
-  function addSpoiler(parent, name, wingSkin, material2, { start, end, front: front2, back: back2 }, hardware) {
+  function addSpoiler(parent, name, wingSkin, material4, { start, end, front: front2, back: back2 }, hardware) {
     const ray = new Raycaster(new Vector3(), new Vector3(0, -1, 0));
     const height = (x, z) => {
       ray.ray.origin.set(x, 3, z);
@@ -37485,24 +38219,24 @@ dc3SkinAngle=uv.y*${tau};`
       const y = height(x, z) + 8e-3 + 0.022 * Math.sin(angle);
       return [x - pivot.x, y - pivot.y, z - pivot.z];
     }, 20);
-    mesh2(hinge, name, mapFoilPaint(skin, material2, pivot.x, pivot.z), material2);
+    mesh2(hinge, name, mapFoilPaint(skin, material4, pivot.x, pivot.z), material4);
     const mechanism = new Group();
     mechanism.name = name + " mechanism";
     mechanism.visible = false;
     parent.add(mechanism);
     const bayStations = samples.map((_, i) => MathUtils.lerp(start + 0.035, end - 0.035, i / 6));
     const bay = loft2(bayStations, (x, angle) => {
-      const chord = 0.055 + 0.88 * (1 - Math.cos(angle)) * 0.5;
-      const z = MathUtils.lerp(front2(x), back2(x), chord);
+      const chord2 = 0.055 + 0.88 * (1 - Math.cos(angle)) * 0.5;
+      const z = MathUtils.lerp(front2(x), back2(x), chord2);
       return [x, height(x, z) + 5e-3 + 3e-3 * Math.sin(angle), z];
     }, 20);
     mesh2(mechanism, name + " dark bay", bay, hardware.dark).castShadow = false;
-    const point = (span, chord, offset) => {
-      const x = MathUtils.lerp(start, end, span), z = MathUtils.lerp(front2(x), back2(x), chord);
+    const point = (span2, chord2, offset) => {
+      const x = MathUtils.lerp(start, end, span2), z = MathUtils.lerp(front2(x), back2(x), chord2);
       return new Vector3(x, height(x, z) + offset, z);
     };
-    for (const span of [0.23, 0.77]) {
-      mesh2(mechanism, name + " hinge mount", hardware.mount, hardware.steel, point(span, 0.13, 0.017).toArray());
+    for (const span2 of [0.23, 0.77]) {
+      mesh2(mechanism, name + " hinge mount", hardware.mount, hardware.steel, point(span2, 0.13, 0.017).toArray());
     }
     const base = point(0.5, 0.72, 0.021), lug = point(0.5, 0.47, -7e-3).sub(pivot);
     const barrel = mesh2(mechanism, name + " hydraulic cylinder", hardware.barrel, hardware.dark);
@@ -37532,7 +38266,7 @@ dc3SkinAngle=uv.y*${tau};`
     ]));
     const flapSeams = trailingPanels.filter(({ name }) => name !== "aileron").flatMap(({ stations: stations2, hinge }) => flapSections.slice(1).map(({ start }) => stations2.map(([x, , , trailing]) => [x, MathUtils.lerp(hinge(x) + controlGap, trailing, start)])));
     const spanSeams = wingPlanform.slice(1, -1).map(([x]) => foilStation(wing2, x));
-    const wingPaint = foilPaint(silver, wing2, { panelOutlines: spoilerOutlines, sectionSeams: flapSeams, spanSeams }), tailPaint = foilPaint(silver, tail);
+    const wingPaint2 = foilPaint(silver, wing2, { panelOutlines: spoilerOutlines, sectionSeams: flapSeams, spanSeams }), tailPaint2 = foilPaint(silver, tail);
     const finFinish = finish(16777215, 0.18, 0.38), steel = finish(9214627, 0.68, 0.3);
     const wingletFinish = finish(underbellyBlue, 0.14, 0.38);
     const spoilerHardware = {
@@ -37573,8 +38307,24 @@ dc3SkinAngle=uv.y*${tau};`
     body.forEach(([z], station) => {
       for (let j = 0; j <= 80; j++) uv.setX(station * 81 + j, (z + halfLength) / MAX8.length);
     });
-    const fuselage = mesh2(group, "Tapered fuselage", skin, shell);
-    shell.map = bodyPaint(fuselage);
+    const fuselage3 = mesh2(group, "Tapered fuselage", skin, shell);
+    shell.map = bodyPaint(fuselage3);
+    const bellyBlade = new Shape();
+    bellyBlade.moveTo(-0.3, 0.035);
+    bellyBlade.lineTo(0.12, 0.035);
+    bellyBlade.lineTo(0.25, -0.39);
+    bellyBlade.quadraticCurveTo(0.26, -0.43, 0.21, -0.42);
+    bellyBlade.lineTo(0.15, -0.41);
+    bellyBlade.quadraticCurveTo(0.12, -0.4, 0.09, -0.36);
+    bellyBlade.closePath();
+    const bladeGeometry = new ExtrudeGeometry(bellyBlade, { depth: 0.028, bevelEnabled: false });
+    bladeGeometry.rotateY(-Math.PI / 2).translate(0.014, 0, 0);
+    mesh2(group, "Forward belly blade", bladeGeometry, silver, [0, -1.95, -11.24]);
+    const dorsalBladeGeometry = bladeGeometry.clone().rotateZ(Math.PI);
+    const forwardDorsalBlade = mesh2(group, "Forward dorsal blade", dorsalBladeGeometry, white, [0, 2.09, -3.52]);
+    forwardDorsalBlade.scale.set(1, 0.82, 0.86);
+    const aftDorsalBlade = mesh2(group, "Aft dorsal blade", dorsalBladeGeometry, white, [0, 2.09, 4.97]);
+    aftDorsalBlade.scale.set(1, 0.58, 0.74);
     if (shell.map) {
       const glass = new MeshPhysicalMaterial({
         map: shell.map,
@@ -37621,7 +38371,7 @@ dc3SkinAngle=uv.y*${tau};`
       group.add(seats);
       mesh2(group, "737 cabin floor", new BoxGeometry(3.15, 0.1, 26.6), finish(6450291, 0, 0.8), [0, -0.57, -0.55]).castShadow = false;
     }
-    mesh2(group, "Flight deck glareshield", new BoxGeometry(1.68, 0.13, 0.3), dark, [0, 0.68, -17.79]);
+    mesh2(group, "Flight deck glareshield", new BoxGeometry(1.68, 0.13, 0.3), dark, [0, 0.68, -17.55]);
     mesh2(group, "Flight deck floor", new BoxGeometry(2.25, 0.14, 2.25), dark, [0, -0.84, -15.72]);
     const stabilizer = new Group();
     stabilizer.name = "Trimmable horizontal stabilizer";
@@ -37633,6 +38383,8 @@ dc3SkinAngle=uv.y*${tau};`
     const aftFairing = fairingShell([fairingSeam, 0.2, 0.52, 0.83, 1.12, 1.37, 1.56, 1.66], fairingSeam);
     const fairingSleeve = loft2([-0.5, -0.37, 0.37, 0.5], (z, angle) => [0.12 * Math.cos(angle), 0.15 * Math.sin(angle), z], 24);
     const sleeveAxis = new Vector3(0, 0, 1), sleeveDirection = new Vector3();
+    const rotatedFlapPivot = new Vector3();
+    const slatInverse = new Quaternion(), slatOffset = new Vector3(), slatVertex = new Vector3(), slatSeatedVertex = new Vector3();
     const actuatorAxis = new Vector3(0, 1, 0), actuatorDirection = new Vector3();
     const flapLink = new CylinderGeometry(0.027, 0.027, 1, 10);
     const exhaustPoint = ([z, radius], angle) => [radius * Math.cos(angle), radius * Math.sin(angle), z];
@@ -37654,6 +38406,22 @@ dc3SkinAngle=uv.y*${tau};`
       [3.17, 0]
     ], exhaustPoint, 72);
     const exhaustConeFinish = finish(7431259, 0.66, 0.47);
+    const pylonSkin = loft2([
+      [-6.06, 0, -0.43, -0.43],
+      [-5.98, 0.16, -0.59, -0.39],
+      [-5.83, 0.26, -0.81, -0.34],
+      [-5.58, 0.32, -1.1, -0.29],
+      [-5.16, 0.36, -1.4, -0.25],
+      [-4.55, 0.36, -1.51, -0.27],
+      [-4.13, 0.34, -1.34, -0.35],
+      [-3.81, 0.28, -1.1, -0.45],
+      [-3.56, 0.17, -0.89, -0.56],
+      [-3.39, 0, -0.68, -0.68]
+    ], ([z, width, bottom2, top2], angle) => [
+      width * Math.cos(angle),
+      MathUtils.lerp(bottom2, top2, (1 + Math.sin(angle)) / 2),
+      z
+    ]);
     for (const side of [-1, 1]) {
       const name = side < 0 ? "Left" : "Right", mirror = new Group();
       const wingSide = side < 0 ? "left" : "right";
@@ -37662,27 +38430,34 @@ dc3SkinAngle=uv.y*${tau};`
       wingGroups.push(mirror);
       const slatSpans = [[outboardFlapStart, 8.66], [8.685, flapTip], [12.13, 14.4], [14.425, wing2.at(-1)[0]]];
       slatSpans.forEach(([start, end], i) => {
-        slats.push({ ...addSlat(mirror, name + " slat " + (i + 1), foilSection(wing2, start, end), wingPaint, steel), wingSide });
+        const blendSpan = i === 0 ? pylonSlatBlendSpan : 0;
+        const stations2 = foilSection(wing2, start, end);
+        if (blendSpan) {
+          for (let step = 1; step <= 12; step++) stations2.push(foilStation(wing2, start + blendSpan * step / 12));
+          stations2.sort((a, b) => a[0] - b[0]);
+        }
+        slats.push({ ...addSlat(mirror, name + " slat " + (i + 1), stations2, wingPaint2, steel, blendSpan), wingSide });
       });
-      kruegerFlaps.push({ ...addKruegerFlap(mirror, name + " Krueger flap", foilSection(wing2, 2, 2.8), wingPaint), wingSide });
-      let span = wing2[0][0];
+      kruegerFlaps.push({ ...addKruegerFlap(mirror, name + " Krueger flap", foilSection(wing2, 2, 2.8), wingPaint2), wingSide });
+      let span2 = wing2[0][0];
       for (const panel of trailingPanels) {
         const { name: label, start, end, stations: stations2, hinge, fairings, spoilers: panelSpoilers } = panel;
         const noseCut = start >= slatSpans[0][0] ? slatChord : 0;
         const isFlap = label !== "aileron";
-        const wingSkin = foil(mirror, name + " wing ahead of " + label, stations2, wingPaint, { hinge, noseCut, hingeBevel: isFlap ? trailingEdgeBevel.fixed : void 0 });
-        if (start > span) {
-          const fixedStations = foilSection(wing2, span, start);
+        const skinName = name + " wing ahead of " + label;
+        const wingSkin = isFlap ? flapWingSkin(mirror, skinName, stations2, wingPaint2, hinge, noseCut) : foil(mirror, skinName, stations2, wingPaint2, { hinge, noseCut });
+        if (start > span2) {
+          const fixedStations = foilSection(wing2, span2, start);
           const closeout = start === outboardFlapStart ? { hinge: (x) => foilStation(fixedStations, x)[3] - 0.3, hingeBevel: trailingEdgeBevel.fixed } : {};
-          foil(mirror, name + " fixed wing inboard of " + label, fixedStations, wingPaint, closeout);
+          foil(mirror, name + " fixed wing inboard of " + label, fixedStations, wingPaint2, closeout);
         }
         for (const panel2 of panelSpoilers) {
-          const spoiler = addSpoiler(mirror, name + " " + panel2.kind + " spoiler", wingSkin, wingPaint, panel2, spoilerHardware);
+          const spoiler = addSpoiler(mirror, name + " " + panel2.kind + " spoiler", wingSkin, wingPaint2, panel2, spoilerHardware);
           spoilers.push({ ...spoiler, side, kind: panel2.kind });
         }
         const flapStart = start === outboardFlapStart ? start + flapJoinClearance : start;
         const flapEnd = end === inboardFlapEnd ? end - flapJoinClearance : end;
-        const surface2 = isFlap ? segmentedFlap(mirror, name + " " + label, foilSection(wing2, flapStart, flapEnd), wingPaint, hinge) : control(mirror, name + " " + label, stations2, wingPaint, hinge);
+        const surface2 = isFlap ? segmentedFlap(mirror, name + " " + label, foilSection(wing2, flapStart, flapEnd), wingPaint2, hinge) : control(mirror, name + " " + label, stations2, wingPaint2, hinge);
         if (isFlap) {
           surface2.userData.wingSide = wingSide;
           flaps.push(surface2);
@@ -37721,29 +38496,19 @@ dc3SkinAngle=uv.y*${tau};`
           const sleeve = mesh2(mirror, name + " flap-track fairing sleeve", fairingSleeve, silver, fixedEnd.toArray());
           fairingLinks.push({ flap: surface2, aftPanel, cover, sleeve, fixedEnd, mount });
         }
-        span = end;
+        span2 = end;
       }
-      foil(mirror, name + " fixed wingtip", foilSection(wing2, span, wing2.at(-1)[0]), wingPaint, { noseCut: slatChord });
-      addWinglet(mirror, name + " upper split winglet", [
-        [16.82, 0.56, 3.83, 8.75, 0.085],
-        [17.39, 1.48, 5.8, 8.58, 0.084],
-        [17.78, 2.51, 7.36, 8.79, 0.054],
-        [halfSpan, 3.62, 8.84, 9.17, 0.017]
-      ], white, wingletFinish);
-      addWinglet(mirror, name + " lower split winglet", [
-        [16.79, 0.57, 5.48, 8.7, 0.073],
-        [17.45, -0.19, 7.3, 8.68, 0.062],
-        [halfSpan, -1.01, 8.7, 8.96, 0.018]
-      ], white, wingletFinish);
+      foil(mirror, name + " fixed wingtip", foilSection(wing2, span2, wing2.at(-1)[0]), wingPaint2, { noseCut: slatChord });
+      addMax8SplitWinglets(mirror, white, wingletFinish, name + " ");
       const tailSide = new Group();
       tailSide.scale.x = side;
       tailSide.position.copy(stabilizer.position).negate();
       stabilizer.add(tailSide);
-      foil(tailSide, name + " horizontal stabilizer", elevatorBay, tailPaint, { hinge: elevatorHinge2, hingeBevel: trailingEdgeBevel.fixed });
-      foil(tailSide, name + " stabilizer root", tail.slice(0, 2), tailPaint);
-      foil(tailSide, name + " fixed stabilizer tip", tail.slice(-2), tailPaint);
-      elevators.push(control(tailSide, name + " elevator", elevatorStations, tailPaint, elevatorHinge2, trailingEdgeBevel.elevator));
-      wingMounts.push(mesh2(group, "Wingtip light", new SphereGeometry(0.097, 12, 8), white, [side * 16.88, 0.59, 4.8]));
+      foil(tailSide, name + " horizontal stabilizer", elevatorBay, tailPaint2, { hinge: elevatorHinge2, hingeBevel: trailingEdgeBevel.fixed });
+      foil(tailSide, name + " stabilizer root", tail.slice(0, 2), tailPaint2);
+      foil(tailSide, name + " fixed stabilizer tip", tail.slice(-2), tailPaint2);
+      elevators.push(control(tailSide, name + " elevator", elevatorStations, tailPaint2, elevatorHinge2, trailingEdgeBevel.elevator));
+      wingMounts.push(mesh2(group, "Wingtip light", new SphereGeometry(0.097, 12, 8), white, [side * MAX8_WINGTIP_LIGHT[0], ...MAX8_WINGTIP_LIGHT.slice(1)]));
       const engine2 = new Group();
       engine2.position.set(side * enginePylonX, -1.9, -5.56);
       group.add(engine2);
@@ -37792,13 +38557,11 @@ dc3SkinAngle=uv.y*${tau};`
       const exitLiner = nacelle.slice(-2).reverse().map(([z, rx, ry]) => [z, rx - 0.025, ry - 0.025]);
       mesh2(engine2, name + " inner exhaust liner", loft2(exitLiner, nacellePoint, 72), dark);
       mesh2(engine2, name + " exhaust rim", loft2([nacelle.at(-1), exitLiner[0]], nacellePoint, 72), dark);
-      const pylon = mesh2(group, name + " engine pylon", new SphereGeometry(1, 22, 16), silver, [side * enginePylonX, -0.95, -4.35]);
-      pylon.scale.set(0.45, 0.67, 2.16);
-      wingMounts.push(pylon);
+      wingMounts.push(mesh2(group, name + " engine pylon", pylonSkin, silver, [side * enginePylonX, 0, 0]));
     }
     const rudder = new Group();
-    const rudderHingeSlope2 = (18.37 - 17.66) / (finTipY - finRootY);
-    const rudderHinge = (y) => 17.66 + (y - finRootY) * rudderHingeSlope2;
+    const rudderHinge = (y) => finTrailing(y) - MathUtils.lerp(0.98, 0.63, finHeightFraction(y));
+    const rudderHingeSlope2 = (rudderHinge(finTipY) - rudderHinge(finRootY)) / (finTipY - finRootY);
     const capBase = finTipY - 0.19, rudderTop = capBase - 0.026;
     const rudderSeam = (y) => rudderHinge(y) - 0.22 * MathUtils.smoothstep(y, finTipY - 0.66, finTipY - 0.36);
     const notchStations = [finTipY - 0.66, finTipY - 0.58, finTipY - 0.49, finTipY - 0.41, finTipY - 0.36, rudderTop];
@@ -37809,9 +38572,9 @@ dc3SkinAngle=uv.y*${tau};`
       const skin2 = loft2(stations2, (station, angle) => {
         const [y, leading, trailing, depth] = station, [start, end] = getEdges(station);
         const z = MathUtils.lerp(start, end, (1 - Math.cos(angle)) / 2);
-        const chord = (z - leading) / (trailing - leading);
+        const chord2 = (z - leading) / (trailing - leading);
         const bevel = MathUtils.smoothstep(Math.min(z - start, end - z), 0, 0.069);
-        const thickness = depth * Math.sqrt(Math.max(0, 4 * chord * (1 - chord))) * bevel;
+        const thickness = depth * Math.sqrt(Math.max(0, 4 * chord2 * (1 - chord2))) * bevel;
         return [-Math.sign(Math.sin(angle)) * thickness, y, z];
       }, sides);
       const top2 = skin2.attributes.position.count - sides - 1;
@@ -37871,15 +38634,16 @@ dc3SkinAngle=uv.y*${tau};`
       dashboardPose: { position: [0, 0.025, -16.54], scale: [1.37, 0.84, 0.83] },
       cameraSpan: MAX8.span,
       chaseTargetHeight: -1.55,
-      chaseTargetZ: 1
+      chaseTargetZ: 1,
+      chaseFrameRadius: 17
     };
     addAircraftLights(aircraft2, {
       tailLights: false,
       rearStrobeZ: 19.16,
-      wingStrobeMounts: [[-16.79, 0.6, 4.61], [16.79, 0.6, 4.61]]
+      wingStrobeMounts: [-1, 1].map((side) => [side * MAX8_WINGTIP_STROBE[0], ...MAX8_WINGTIP_STROBE.slice(1)])
     });
     const wingStrobes = aircraft2.strobes.slice(0, 2).map(({ lens }) => lens);
-    addMax8WingFlex(aircraft2, wingGroups, [...wingMounts, ...wingStrobes], halfSpan);
+    addWingFlex(aircraft2, wingGroups, [...wingMounts, ...wingStrobes], halfSpan);
     const landingLightX = 2.46;
     const landingLightZ = foilStation(wing2, landingLightX)[2] + 0.043;
     addLandingLights(aircraft2, "MAX 8 landing light beams", [-1, 1].map((side) => ({
@@ -37940,12 +38704,20 @@ dc3SkinAngle=uv.y*${tau};`
       for (const flap of flaps) {
         const extension = extensionFor(flap);
         const progress = Math.pow(extension, 0.72);
+        const lift = 0.2 * extension * (1 - extension);
         const rest = flap.userData.trackOrigin;
         if (actual) flap.setRotationFromAxisAngle(flap.userData.hingeAxis, extension * 40 * Math.PI / 180);
-        flap.position.set(rest.x, rest.y - 0.065 * progress, rest.z + 0.5 * progress);
+        const drop = 0.09 * progress + 0.06 * extension ** 2;
+        flap.position.set(rest.x, rest.y + lift - drop, rest.z + 0.5 * progress);
         for (const panel of flap.children) {
           const travel = panel.userData.flapTravel;
-          if (travel) panel.position.set(0, -travel.down * extension, travel.aft * extension);
+          if (!travel) continue;
+          const { leadingEdge, axis, pitch, aft, down } = travel;
+          panel.quaternion.setFromAxisAngle(axis, pitch * extension);
+          rotatedFlapPivot.copy(leadingEdge).applyQuaternion(panel.quaternion);
+          panel.position.copy(leadingEdge).sub(rotatedFlapPivot);
+          panel.position.y -= down * extension;
+          panel.position.z += aft * extension;
         }
       }
       for (const { flap, slot, links } of flapSlots) {
@@ -37961,18 +38733,37 @@ dc3SkinAngle=uv.y*${tau};`
         }
       }
       for (const { flap, aftPanel, cover, sleeve, fixedEnd, mount } of fairingLinks) {
-        cover.position.copy(mount).add(aftPanel.position);
+        cover.quaternion.copy(aftPanel.quaternion);
+        cover.position.copy(mount).applyQuaternion(aftPanel.quaternion).add(aftPanel.position);
         sleeveDirection.copy(cover.position).applyQuaternion(flap.quaternion).add(flap.position).sub(fixedEnd);
         const gap = sleeveDirection.length();
         sleeve.position.copy(fixedEnd).addScaledVector(sleeveDirection, 0.5);
         sleeve.quaternion.setFromUnitVectors(sleeveAxis, gap > 1e-6 ? sleeveDirection.multiplyScalar(1 / gap) : sleeveAxis);
         sleeve.scale.z = gap + 0.32;
       }
-      for (const { track, rest, axis, radius, wingSide } of slats) {
+      for (const { track, rest, axis, radius, rootBlend, wingSide } of slats) {
         const deployment = actual?.[wingSide].slatDeployment ?? Math.pow(fallback, 0.64);
         const slatAngle = MAX8_SLAT_TUNING.pitchDegrees * deployment * Math.PI / 180;
         track.setRotationFromAxisAngle(axis, -slatAngle);
         track.position.copy(radius).applyQuaternion(track.quaternion).sub(radius).add(rest);
+        if (rootBlend && rootBlend.deployment !== deployment) {
+          rootBlend.deployment = deployment;
+          const { skin: skin2, stride, original, weights } = rootBlend;
+          const position = skin2.attributes.position;
+          slatInverse.copy(track.quaternion).invert();
+          slatOffset.copy(rest).sub(track.position);
+          for (let row = 0; row < weights.length && weights[row] > 0; row++) {
+            for (let j = 0; j < stride; j++) {
+              const i = row * stride + j;
+              slatVertex.fromBufferAttribute(original, i);
+              slatSeatedVertex.copy(slatVertex).add(slatOffset).applyQuaternion(slatInverse);
+              slatVertex.lerp(slatSeatedVertex, weights[row]);
+              position.setXYZ(i, slatVertex.x, slatVertex.y, slatVertex.z);
+            }
+          }
+          position.needsUpdate = true;
+          smoothLoftNormals(skin2, stride);
+        }
       }
       for (const { hinge, axis, wingSide } of kruegerFlaps) {
         const angle2 = actual?.[wingSide].krueger ?? 0;
@@ -37982,6 +38773,2104 @@ dc3SkinAngle=uv.y*${tau};`
     };
     aircraft2.updateStabilizer = (trim) => {
       stabilizer.rotation.x = -trim * 0.68;
+    };
+    return aircraft2;
+  }
+
+  // assets/c130-cabin-photo.js
+  var C130_CABIN_PHOTO = "data:image/jpeg;base64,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";
+
+  // c130-aircraft.js
+  var tau3 = 2 * Math.PI;
+  var skinColor = "#92979c";
+  var wingColor = "#9ba0a5";
+  var ink = "#272c32";
+  var fuselage = [
+    [-14.76, 0, -0.52, -0.52],
+    [-14.64, 0.37, -0.9, -0.16],
+    [-14.44, 0.64, -1.06, 0.03],
+    [-14.08, 0.92, -1.24, 0.21],
+    [-13.54, 1.23, -1.47, 0.43],
+    [-12.92, 1.48, -1.63, 1],
+    [-12.3, 1.71, -1.79, 1.52],
+    [-11.6, 1.91, -1.93, 1.72],
+    [-10.55, 2.07, -1.99, 1.9],
+    [-9.35, 2.16, -2, 2],
+    [-7.4, 2.18, -2, 2.02],
+    [-4, 2.18, -2, 2.02],
+    [0, 2.18, -2, 2.02],
+    [1.68, 2.18, -1.98, 2.02],
+    [2.96, 2.18, -1.78, 2.02],
+    [4.54, 2.17, -1.2, 1.97],
+    [5.84, 2.13, -0.56, 1.92],
+    [7.44, 2.03, 0.15, 1.87],
+    [9.42, 1.78, 0.93, 1.83],
+    [10.9, 1.25, 1.28, 1.89],
+    [11.55, 1.13, 1.38, 1.93],
+    [12.1, 1, 1.47, 1.96],
+    [12.55, 0.92, 1.55, 1.99],
+    [13.1, 0.84, 1.65, 2.02],
+    [13.72, 0.73, 1.76, 2.06],
+    [14.18, 0.6, 1.81, 2.1],
+    [14.57, 0.46, 1.84, 2.11],
+    [14.86, 0.31, 1.88, 2.1],
+    [15.02, 0.17, 1.93, 2.05],
+    [15.1, 0, 1.98, 1.98]
+  ];
+  var wing3 = [
+    [0, 1.91, -3.55, 1.43, 0.39],
+    [2.2, 1.91, -3.54, 1.43, 0.36],
+    [5.1, 1.98, -3.49, 1.43, 0.33],
+    [5.7, 2.03, -3.48, 1.39, 0.31],
+    [10.15, 2.22, -3.27, 0.92, 0.25],
+    [14, 2.41, -3.1, 0.38, 0.19],
+    [18.25, 2.64, -2.94, -0.17, 0.13],
+    [19.75, 2.72, -2.87, -0.31, 0.088],
+    [20.05, 2.73, -2.68, -0.42, 0.055],
+    [20.2, 2.73, -2.27, -0.69, 0.012]
+  ];
+  var tail2 = [
+    [0.28, 1.82, 9.15, 13.83, 0.23],
+    [1.35, 1.82, 9.25, 13.78, 0.23],
+    [2.3, 1.86, 9.47, 13.69, 0.2],
+    [6.45, 2.08, 10.78, 12.93, 0.12],
+    [7.55, 2.14, 11.08, 12.77, 0.075],
+    [7.93, 2.14, 11.5, 12.45, 0.012]
+  ];
+  var flapPanel = [5, 13.2, 0.72, 0.72];
+  var aileronPanel = [13.25, 20.02, 0.735, 0.76];
+  var elevatorPanel = [1.16, 7.57, 0.69, 0.66];
+  var fin2 = [
+    [1.84, 3, 14, 0.27],
+    [2.25, 4.75, 14.16, 0.27],
+    [2.95, 7.9, 14.08, 0.24],
+    [3.47, 8.48, 13.99, 0.23],
+    [5.27, 9.47, 13.72, 0.19],
+    [7.35, 10.55, 13.42, 0.14],
+    [8.55, 11.16, 13.15, 0.11],
+    [8.85, 11.55, 13.01, 0.07],
+    [8.9, 11.84, 12.67, 0.012]
+  ];
+  var nose = fuselage[0][0];
+  var tailEnd = fuselage.at(-1)[0];
+  var radomeAftZ = -13.5;
+  var mix = MathUtils.lerp;
+  var material = (color, metalness = 0.16, roughness = 0.48) => new MeshStandardMaterial({ color, metalness, roughness });
+  function part2(parent, name, geometry, finish, position = [0, 0, 0]) {
+    const mesh4 = new Mesh(geometry, finish);
+    mesh4.name = name;
+    mesh4.castShadow = mesh4.receiveShadow = true;
+    mesh4.position.fromArray(position);
+    parent.add(mesh4);
+    return mesh4;
+  }
+  function loft3(stations2, point, uv, sides = 56, reverse = false, capEnds = false, splitFaces = false) {
+    const positions = [], texcoords = [], indices = [], lowerIndices = [];
+    stations2.forEach((station, i) => {
+      for (let j = 0; j <= sides; j++) {
+        const turn = j / sides, angle = turn * tau3, vertex2 = point(station, angle);
+        positions.push(...vertex2);
+        texcoords.push(...uv(vertex2, turn));
+        if (i === stations2.length - 1 || j === sides) continue;
+        const a = i * (sides + 1) + j, b = a + sides + 1;
+        const faces = splitFaces && j >= sides / 2 ? lowerIndices : indices;
+        faces.push(...reverse ? [a, b, a + 1, b, b + 1, a + 1] : [a, a + 1, b, b, a + 1, b + 1]);
+      }
+    });
+    const surfaceVertexCount = positions.length / 3;
+    if (capEnds) {
+      for (const start of [0, surfaceVertexCount - sides - 1]) {
+        const cap = positions.length / 3;
+        const center = new Vector3();
+        const vertex2 = new Vector3();
+        for (let j = 0; j < sides; j++) {
+          center.add(vertex2.fromArray(positions, (start + j) * 3));
+          positions.push(...vertex2.toArray());
+          texcoords.push(...texcoords.slice((start + j) * 2, (start + j) * 2 + 2));
+        }
+        center.multiplyScalar(1 / sides);
+        positions.push(...center.toArray());
+        texcoords.push(...uv(center.toArray(), 0.5));
+        for (let j = 0; j < sides; j++) {
+          const a = cap + j, b = cap + (j + 1) % sides;
+          indices.push(...start === 0 !== reverse ? [cap + sides, b, a] : [cap + sides, a, b]);
+        }
+      }
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("uv", new Float32BufferAttribute(texcoords, 2));
+    if (splitFaces) {
+      geometry.addGroup(0, indices.length, 0);
+      geometry.addGroup(indices.length, lowerIndices.length, 1);
+    }
+    geometry.setIndex(indices.concat(lowerIndices));
+    geometry.computeVertexNormals();
+    const normals = geometry.attributes.normal, average2 = new Vector3(), second = new Vector3();
+    for (let i = 0; i < surfaceVertexCount; i += sides + 1) {
+      average2.fromBufferAttribute(normals, i).add(second.fromBufferAttribute(normals, i + sides)).normalize();
+      normals.setXYZ(i, average2.x, average2.y, average2.z);
+      normals.setXYZ(i + sides, average2.x, average2.y, average2.z);
+    }
+    return geometry;
+  }
+  function stationAt(stations2, value) {
+    const index = stations2.findIndex(([station]) => station >= value);
+    if (index <= 0) return index === 0 ? stations2[0] : stations2.at(-1);
+    const start = stations2[index - 1], end = stations2[index], t = (value - start[0]) / (end[0] - start[0]);
+    return start.map((coordinate, i) => mix(coordinate, end[i], t));
+  }
+  function paintTexture(width, height, draw) {
+    if (typeof document === "undefined") return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    draw(canvas.getContext("2d"));
+    const map = new CanvasTexture(canvas);
+    map.flipY = false;
+    map.colorSpace = SRGBColorSpace;
+    map.anisotropy = 8;
+    return map;
+  }
+  var fuselagePoint = ([z, width, bottom2, top2], angle) => [
+    width * Math.cos(angle),
+    mix(bottom2, top2, (1 + Math.sin(angle)) / 2),
+    z
+  ];
+  var bodyUV = ([, , z], turn) => [(z - nose) / (tailEnd - nose), turn];
+  var flightDeckRows = [
+    {
+      top: 1.12,
+      bottom: 0.69,
+      gap: 0.16,
+      center: [0.384, 0.509],
+      start: [0.529, 0.654],
+      topWidths: [0.427, 0.417, 0.772, 0.605],
+      bottomWidths: [0.556, 0.482, 0.79, 0.663]
+    },
+    {
+      top: 1.47,
+      bottom: 1.195,
+      gap: 0.16,
+      start: [1.109, 1.244],
+      topWidths: [0.306, 0.564, 0.315],
+      bottomWidths: [0.432, 0.577, 0.552]
+    }
+  ];
+  var lowerSidePanes = [
+    [[-12.8, 0.573], [-13.03, 0.617], [-13.23, 0.333], [-12.95, 0.287]],
+    // The rectangular panes retain their upper-forward corners in side elevation.
+    [[-12.4849, 0.15], [-12.1336, 0.15], [-12.121, -0.41], [-12.4851, -0.41]],
+    [[-11.8871, 0.15], [-11.5218, 0.15], [-11.4832, -0.41], [-11.8744, -0.41]]
+  ];
+  function windowSection(body2, ray, altitude) {
+    ray.ray.origin.set(0, altitude, nose - 1);
+    ray.ray.direction.set(0, 0, 1);
+    const first = ray.intersectObject(body2, false)[0].point.z;
+    let previousX = 0, previousZ = first, distance = 0;
+    const section = Array.from({ length: 161 }, (_, i) => {
+      const z = mix(first, -9.6, (i / 160) ** 2);
+      const [, width, bottom2, top2] = stationAt(fuselage, z);
+      const sine = (2 * altitude - top2 - bottom2) / (top2 - bottom2);
+      const x = i === 0 ? 0 : width * Math.sqrt(Math.max(0, 1 - sine * sine));
+      distance += Math.hypot(x - previousX, z - previousZ);
+      previousX = x;
+      previousZ = z;
+      return [distance, x, z];
+    });
+    const locate = (along) => stationAt(section, Math.abs(along));
+    const fromFront = (x) => {
+      ray.ray.origin.set(x, altitude, nose - 1);
+      ray.ray.direction.set(0, 0, 1);
+      return ray.intersectObject(body2, false)[0]?.uv;
+    };
+    const fromSide = (side, z) => {
+      ray.ray.origin.set(side * 5, altitude, z);
+      ray.ray.direction.set(-side, 0, 0);
+      return ray.intersectObject(body2, false)[0]?.uv;
+    };
+    const point = (along) => {
+      const [, x, z] = locate(along);
+      const side = Math.sign(along);
+      return Math.abs(along) < 0.18 ? fromFront(side * x) : fromSide(side, z);
+    };
+    return { locate, fromFront, fromSide, point };
+  }
+  function paintFlightDeckWindows(ctx, body2) {
+    const ray = new Raycaster();
+    const { width, height } = ctx.canvas;
+    const paths = new Path2D(), steps = 18;
+    const append = (points) => {
+      const contour = [];
+      for (const point of points) {
+        if (!point) continue;
+        const previous = contour.at(-1);
+        const turn = previous ? point.y + Math.round(previous[1] - point.y) : point.y;
+        contour.push([point.x, turn]);
+      }
+      if (contour.length < 3) return;
+      for (const wrap3 of [-1, 0, 1]) {
+        const [u, v] = contour[0];
+        paths.moveTo(u * width, (v + wrap3) * height);
+        for (const [x, y] of contour.slice(1)) paths.lineTo(x * width, (y + wrap3) * height);
+        paths.closePath();
+      }
+    };
+    for (const row of flightDeckRows) {
+      const sections = Array.from({ length: steps + 1 }, (_, i) => windowSection(body2, ray, mix(row.top, row.bottom, i / steps)));
+      const topSection = sections[0], bottomSection = sections[steps];
+      const pane = (topFrom, topTo, bottomFrom, bottomTo, center = false) => {
+        const top2 = [], outer = [], bottom2 = [], inner = [];
+        const edge = (atTop, atBottom) => {
+          const [, topX, topZ] = topSection.locate(atTop);
+          const [, bottomX, bottomZ] = bottomSection.locate(atBottom);
+          const side = Math.sign(atTop);
+          return (section, t) => center ? section.fromFront(side * mix(topX, bottomX, t)) : section.fromSide(side, mix(topZ, bottomZ, t));
+        };
+        const outerEdge = edge(topTo, bottomTo), innerEdge = edge(topFrom, bottomFrom);
+        for (let i = 0; i < steps; i++) {
+          const t = i / steps;
+          top2.push(topSection.point(mix(topFrom, topTo, t)));
+          outer.push(outerEdge(sections[i], t));
+          bottom2.push(bottomSection.point(mix(bottomTo, bottomFrom, t)));
+          inner.push(innerEdge(sections[steps - i], 1 - t));
+        }
+        append([...top2, ...outer, ...bottom2, ...inner]);
+      };
+      let [topStart, bottomStart] = row.start;
+      if (row.center) {
+        const [top2, bottom2] = row.center;
+        pane(-top2, top2, -bottom2, bottom2, true);
+      }
+      row.topWidths.forEach((topWidth, index) => {
+        const topEnd = topStart + topWidth, bottomEnd = bottomStart + row.bottomWidths[index];
+        pane(topStart, topEnd, bottomStart, bottomEnd);
+        pane(-topStart, -topEnd, -bottomStart, -bottomEnd);
+        topStart = topEnd + row.gap;
+        bottomStart = bottomEnd + row.gap;
+      });
+    }
+    for (const side of [-1, 1]) {
+      ray.ray.direction.set(-side, 0, 0);
+      for (const pane of lowerSidePanes) {
+        const contour = pane.flatMap(([z, y], index) => {
+          const [nextZ, nextY] = pane[(index + 1) % pane.length];
+          return Array.from({ length: steps }, (_, i) => {
+            const t = i / steps;
+            ray.ray.origin.set(side * 5, mix(y, nextY, t), mix(z, nextZ, t));
+            return ray.intersectObject(body2, false)[0]?.uv;
+          });
+        });
+        append(contour);
+      }
+    }
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "#5e666b";
+    ctx.lineWidth = 5;
+    ctx.stroke(paths);
+    ctx.strokeStyle = "#c2c5c3";
+    ctx.lineWidth = 2.5;
+    ctx.stroke(paths);
+    ctx.save();
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.fillStyle = "#000";
+    ctx.fill(paths);
+    ctx.restore();
+  }
+  function starAndBars(ctx, x, y, size) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(size, size);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 0.055;
+    ctx.strokeRect(-0.78, -0.115, 1.56, 0.23);
+    ctx.beginPath();
+    ctx.arc(0, 0, 0.36, 0, tau3);
+    ctx.fillStyle = skinColor;
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const theta = i * Math.PI / 5 - Math.PI / 2, r = i % 2 ? 0.149 : 0.32;
+      ctx.lineTo(r * Math.cos(theta), r * Math.sin(theta));
+    }
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+  }
+  function paintHullInsignia(ctx, side) {
+    const { width, height } = ctx.canvas;
+    const insigniaZ = 4.8, insigniaY = -0.37, scale = 0.93;
+    const paths = new Path2D();
+    function trace(outline) {
+      for (const wrap3 of [-1, 0, 1]) {
+        outline.forEach(([x, y], index) => {
+          const [nextX, nextY] = outline[(index + 1) % outline.length];
+          for (let step = 0; step < 6; step++) {
+            const t = step / 6;
+            const z = insigniaZ + scale * mix(x, nextX, t);
+            const altitude = insigniaY + scale * mix(y, nextY, t);
+            const [, , bottom2, top2] = stationAt(fuselage, z);
+            const angle = Math.asin(MathUtils.clamp((2 * altitude - bottom2 - top2) / (top2 - bottom2), -1, 1));
+            const v = (side < 0 ? Math.PI - angle : angle) / tau3 + wrap3;
+            const u = (z - nose) / (tailEnd - nose);
+            if (index === 0 && step === 0) paths.moveTo(u * width, v * height);
+            else paths.lineTo(u * width, v * height);
+          }
+        });
+        paths.closePath();
+      }
+    }
+    trace(Array.from({ length: 48 }, (_, i) => [0.38 * Math.cos(i * tau3 / 48), 0.38 * Math.sin(i * tau3 / 48)]));
+    trace(Array.from({ length: 10 }, (_, i) => {
+      const angle = Math.PI / 2 - i * Math.PI / 5, radius = i % 2 ? 0.135 : 0.317;
+      return [radius * Math.cos(angle), radius * Math.sin(angle)];
+    }));
+    for (const sign2 of [-1, 1]) {
+      trace([[sign2 * 0.37, -0.13], [sign2 * 0.81, -0.13], [sign2 * 0.81, 0.13], [sign2 * 0.37, 0.13]]);
+      trace([[sign2 * 0.45, -0.035], [sign2 * 0.72, -0.035], [sign2 * 0.72, 0.035], [sign2 * 0.45, 0.035]]);
+    }
+    ctx.strokeStyle = ink;
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 3.1;
+    ctx.stroke(paths);
+  }
+  var bodyPanelStations = [radomeAftZ, -12.18, -11.45, -9.42, -7.45, -5.2, -3.18, -1.05, 1.6, 2.9, 4.55, 5.85, 7.45, 9.35, 11, 12.6, 13.85];
+  var bodyPanelRows = [
+    [0.1, -11.45, 11],
+    [0.4, -11.45, 11],
+    [0.54, -9.42, 9.35],
+    [0.91, -9.42, 9.35],
+    [0.63, -8.8, 4.55],
+    [0.86, -8.8, 4.55],
+    [0.23, -8.4, 12.6],
+    [0.28, -8.4, 12.6]
+  ];
+  function paintBodyJoints(ctx, relief = false) {
+    const { width, height } = ctx.canvas;
+    const u = (z) => (z - nose) / (tailEnd - nose) * width;
+    const weight = width / 4096;
+    ctx.strokeStyle = relief ? "#676767" : "#4f53563b";
+    ctx.lineWidth = 1.6 * weight;
+    ctx.beginPath();
+    for (const z of bodyPanelStations) {
+      const x = u(z);
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, height);
+    }
+    for (const [turn, start, end] of bodyPanelRows) {
+      ctx.moveTo(u(start), turn * height);
+      ctx.lineTo(u(end), turn * height);
+    }
+    ctx.stroke();
+    ctx.fillStyle = relief ? "#999999" : "#4d555b44";
+    const dot = 1.55 * weight;
+    for (const z of bodyPanelStations.slice(2, -1)) {
+      const x = u(z) + 2.8 * weight;
+      for (let i = 1; i < 58; i++) ctx.fillRect(x, i * height / 58, dot, dot);
+    }
+    for (const [turn, start, end] of bodyPanelRows) {
+      const y = turn * height + 2.8 * weight;
+      for (let z = start + 0.1; z < end; z += 0.23) ctx.fillRect(u(z), y, dot, dot);
+    }
+  }
+  function paintBodyFinish(ctx) {
+    const { width, height } = ctx.canvas;
+    const u = (z) => (z - nose) / (tailEnd - nose) * width;
+    const gradient = ctx.createLinearGradient(0, 0, 0, height);
+    for (const [turn, color] of [
+      [0, "#949596"],
+      [0.16, "#9fa09f"],
+      [0.25, "#a5a5a2"],
+      [0.34, "#9fa09f"],
+      [0.5, "#949596"],
+      [0.6, "#8c8f90"],
+      [0.75, "#83878a"],
+      [0.9, "#8c8f90"],
+      [1, "#949596"]
+    ]) gradient.addColorStop(turn, color);
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, width, height);
+    const radome = ctx.createLinearGradient(0, 0, u(radomeAftZ), 0);
+    radome.addColorStop(0, "#898b8d");
+    radome.addColorStop(1, "#929393");
+    ctx.fillStyle = radome;
+    ctx.fillRect(0, 0, u(radomeAftZ), height);
+    for (const [start, end, turnLow, turnHigh, tint] of [
+      [-13.5, -11.45, 0.028, 0.1, "#c2c0ba22"],
+      [-11.45, -9.42, 0.1, 0.18, "#bbb9b21b"],
+      [-9.42, -5.2, 0.17, 0.235, "#b9b7b119"],
+      [-7.45, -3.18, 0.07, 0.112, "#62676e13"],
+      [-3.18, 1.6, 0.065, 0.12, "#74777a16"],
+      [2.9, 5.85, 0.11, 0.177, "#c2bfb923"],
+      [5.85, 9.35, 0.06, 0.113, "#b6b2ac16"],
+      [9.35, 12.6, 0.1, 0.172, "#bbb8b31a"]
+    ]) {
+      ctx.fillStyle = tint;
+      ctx.fillRect(u(start), height * turnLow, u(end) - u(start), height * (turnHigh - turnLow));
+      ctx.fillRect(u(start), height * (0.5 - turnHigh), u(end) - u(start), height * (turnHigh - turnLow));
+    }
+    for (const [z, turn, length, depth, opacity] of [
+      [-11.5, 0.04, 2.1, 0.065, 0.11],
+      [-11.5, 0.46, 2.1, 0.065, 0.11],
+      [-4.9, 0.14, 2.4, 0.075, 0.12],
+      [-4.9, 0.36, 2.4, 0.075, 0.12],
+      [-0.8, 0.08, 3.2, 0.058, 0.17],
+      [-0.8, 0.42, 3.2, 0.058, 0.17],
+      [3.1, 0.62, 3.3, 0.1, 0.12],
+      [3.1, 0.88, 3.3, 0.1, 0.12],
+      [7.9, 0.52, 2.2, 0.052, 0.09],
+      [7.9, 0.98, 2.2, 0.052, 0.09]
+    ]) {
+      for (const wrap3 of [-1, 0, 1]) {
+        ctx.save();
+        ctx.translate(u(z), (turn + wrap3) * height);
+        ctx.scale(u(z + length) - u(z), height * depth);
+        const wear = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+        wear.addColorStop(0, "rgba(64,67,68," + opacity + ")");
+        wear.addColorStop(1, "rgba(64,67,68,0)");
+        ctx.fillStyle = wear;
+        ctx.fillRect(-1, -1, 2, 2);
+        ctx.restore();
+      }
+    }
+    const grain = document.createElement("canvas");
+    grain.width = 1536;
+    grain.height = 384;
+    const grainCtx = grain.getContext("2d"), pixels = grainCtx.createImageData(grain.width, grain.height);
+    let state = 13071351;
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      state = 1664525 * state + 1013904223 >>> 0;
+      const value = state >>> 24;
+      pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = value;
+      pixels.data[i + 3] = 5;
+    }
+    grainCtx.putImageData(pixels, 0, 0);
+    ctx.drawImage(grain, 0, 0, width, height);
+    paintBodyJoints(ctx);
+  }
+  function fuselagePaint(body2) {
+    return paintTexture(4096, 1024, (ctx) => {
+      const { width, height } = ctx.canvas;
+      const u = (z) => (z - nose) / (tailEnd - nose) * width;
+      paintBodyFinish(ctx);
+      for (const side of [-1, 1]) {
+        const mark = (z, altitude, draw) => {
+          const [, , bottom2, top2] = stationAt(fuselage, z);
+          const a = Math.asin(MathUtils.clamp((2 * altitude - top2 - bottom2) / (top2 - bottom2), -1, 1));
+          const v = (side < 0 ? Math.PI - a : a) / tau3;
+          for (const wrap3 of [-1, 0, 1]) {
+            ctx.save();
+            ctx.translate(u(z), (v + wrap3) * height);
+            if (side > 0) ctx.rotate(Math.PI);
+            ctx.scale(width / C130.length, height / (tau3 * (top2 - bottom2) / 2));
+            draw();
+            ctx.restore();
+          }
+        };
+        mark(-8.02, 0.39, () => {
+          ctx.fillStyle = ink;
+          ctx.font = "600 .62px Arial";
+          ctx.textAlign = "center";
+          ctx.fillText("U.S. AIR FORCE", 0, 0.2);
+        });
+        mark(-11.1, -0.78, () => {
+          ctx.fillStyle = ink;
+          ctx.font = "bold .205px Arial";
+          ["1351", "175 WG", "135 AG"].forEach((label, i) => ctx.fillText(label, -0.33, i * 0.24));
+        });
+        paintHullInsignia(ctx, side);
+        for (const [z, altitude, w, h] of [[-10.65, 0.64, 0.47, 0.31], [-8.5, -0.18, 0.43, 0.31], [-6.1, 0.38, 0.66, 0.48], [-3.4, -0.25, 0.52, 0.36], [5.9, 0.83, 0.45, 0.32], [8, 1.15, 0.46, 0.24]]) {
+          mark(z, altitude, () => {
+            ctx.fillStyle = "#a3a7aa67";
+            ctx.strokeStyle = "#59616a84";
+            ctx.lineWidth = 0.022;
+            ctx.beginPath();
+            ctx.roundRect(-w / 2, -h / 2, w, h, 0.045);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#39444c89";
+            for (const x of [-w * 0.36, w * 0.36]) for (const y of [-h * 0.33, h * 0.33]) ctx.fillRect(x, y, 0.026, 0.026);
+          });
+        }
+        for (const [z, altitude, w, h] of [[-10.49, -0.67, 0.83, 1.48], [2.35, -0.65, 1.07, 2.05], [0.89, -0.67, 0.67, 0.52]]) {
+          mark(z, altitude, () => {
+            ctx.beginPath();
+            ctx.roundRect(-w / 2, -h / 2, w, h, 0.1);
+            ctx.strokeStyle = "#56595d";
+            ctx.lineWidth = 0.035;
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.roundRect(-w / 2 + 0.027, -h / 2 + 0.027, w - 0.054, h - 0.054, 0.082);
+            ctx.strokeStyle = "#d0cebf9e";
+            ctx.lineWidth = 0.017;
+            ctx.stroke();
+            ctx.fillStyle = ink;
+            ctx.fillRect(w * 0.17, -0.065, 0.15, 0.041);
+          });
+        }
+        for (const [z, altitude, length] of [[-9.43, -0.46, 1.1], [3.69, -0.82, 1.42]]) {
+          mark(z, altitude, () => {
+            ctx.fillStyle = "#55585b";
+            ctx.fillRect(-length / 2 - 0.045, -0.065, length + 0.09, 0.13);
+            ctx.fillStyle = "#d4d0b9";
+            ctx.fillRect(-length / 2, -0.031, length, 0.061);
+          });
+        }
+        for (const [z, altitude] of [[-8.72, -0.68], [-7.62, -0.68], [-6.55, -0.68], [0.3, 0.2], [1.22, 0.2], [2.05, 0.2]]) {
+          mark(z, altitude, () => {
+            ctx.beginPath();
+            ctx.arc(0, 0, 0.115, 0, tau3);
+            ctx.fillStyle = "#343d45";
+            ctx.fill();
+            ctx.strokeStyle = "#a6adb1";
+            ctx.lineWidth = 0.025;
+            ctx.stroke();
+          });
+        }
+      }
+      paintFlightDeckWindows(ctx, body2);
+    });
+  }
+  function wingPaint(side, upper2 = false) {
+    return paintTexture(1024, 512, (ctx) => {
+      ctx.fillStyle = wingColor;
+      ctx.fillRect(0, 0, 1024, 512);
+      ctx.strokeStyle = "#636c736c";
+      ctx.lineWidth = 2;
+      for (const x of [108, 242, 354, 517, 698, 824, 946]) {
+        ctx.beginPath();
+        ctx.moveTo(x, 10);
+        ctx.lineTo(x, 505);
+        ctx.stroke();
+      }
+      for (const y of [104, 366, 424]) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(1024, y);
+        ctx.stroke();
+      }
+      if (upper2) {
+        ctx.fillStyle = "#30373d";
+        ctx.fillRect(973, 34, 37, 33);
+        ctx.save();
+        if (side > 0) paintWingLettering(ctx);
+        else paintWingInsignia(ctx);
+        ctx.restore();
+        return;
+      }
+      ctx.fillStyle = "#272c32";
+      ctx.fillRect(970, 8, 52, 30);
+      ctx.save();
+      ctx.translate(721, 243);
+      if (side > 0) {
+        ctx.rotate(-0.07);
+        ctx.fillStyle = ink;
+        ctx.font = "bold 108px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText("USAF", 0, 38);
+      } else starAndBars(ctx, 0, 0, 145);
+      ctx.restore();
+    });
+  }
+  function paintWingLettering(ctx) {
+    const letters = [
+      "M0 0H.16V.72Q.16 .86 .39 .86Q.61 .86 .61 .72V0H.77V.72Q.77 1 .39 1Q0 1 0 .72Z",
+      "M.76 .13 .66 .25Q.53 .13 .37 .13Q.16 .13 .16 .26Q.16 .35 .4 .42Q.79 .51 .79 .73Q.79 1 .39 1Q.14 1 0 .84L.105 .725Q.25 .86 .41 .86Q.63 .86 .63 .73Q.63 .63 .36 .56Q0 .46 0 .26Q0 0 .37 0Q.62 0 .76 .13Z",
+      "M.32 0H.49L.83 1H.66L.577 .746H.229L.145 1H-.02ZM.274 .606H.532L.405 .178Z",
+      "M0 0H.73V.146H.16V.45H.65V.592H.16V1H0Z"
+    ];
+    ctx.translate(598, 254);
+    ctx.scale(58, 114);
+    ctx.translate(-1.88, -0.5);
+    ctx.fillStyle = "#30373d";
+    for (const letter of letters) {
+      ctx.fill(new Path2D(letter), "evenodd");
+      ctx.translate(0.99, 0);
+    }
+  }
+  function paintWingInsignia(ctx) {
+    ctx.translate(599, 254);
+    ctx.scale(143, 246);
+    ctx.lineWidth = 0.032;
+    ctx.strokeStyle = "#30373d";
+    ctx.lineJoin = "round";
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(side * 0.25, -0.104);
+      ctx.lineTo(side * 0.77, -0.104);
+      ctx.lineTo(side * 0.77, 0.104);
+      ctx.lineTo(side * 0.25, 0.104);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(side * 0.345, 0);
+      ctx.lineTo(side * 0.77, 0);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, 0.34, 0, tau3);
+    ctx.fillStyle = wingColor;
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const angle = i * Math.PI / 5 - Math.PI / 2, radius = i % 2 ? 0.121 : 0.3;
+      ctx.lineTo(radius * Math.cos(angle), radius * Math.sin(angle));
+    }
+    ctx.closePath();
+    ctx.stroke();
+  }
+  function tailPaint(side) {
+    return paintTexture(768, 512, (ctx) => {
+      ctx.fillStyle = skinColor;
+      ctx.fillRect(0, 0, 768, 512);
+      const patch2 = [[7.02, 2.43], [7.14, 2.74], [7.8, 3.02], [8.72, 4.23], [10.19, 3.64], [9.59, 2.67]];
+      ctx.beginPath();
+      for (const [z, y] of patch2) {
+        const u = (z - 3) / 11.3;
+        ctx.lineTo(768 * (side < 0 ? u : 1 - u), 512 * (8.9 - y) / 7.06);
+      }
+      ctx.closePath();
+      ctx.fillStyle = "#232528";
+      ctx.fill();
+      const stripeY = 295;
+      ctx.fillStyle = "#242629";
+      ctx.fillRect(0, stripeY, 768, 27);
+      for (let row = 0; row < 3; row++) for (let column = 0; column < 13; column++) {
+        const start = side < 0 ? 418 : 207;
+        ctx.fillStyle = (row + column) % 2 ? "#272224" : "#f2bf40";
+        ctx.fillRect(start + column * 11, row * 9 + stripeY, 11, 9);
+      }
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#eec451";
+      ctx.font = "italic bold 21px Georgia";
+      ctx.fillText("Baltimore", side < 0 ? 607 : 161, stripeY + 21);
+      ctx.fillStyle = ink;
+      ctx.font = "bold 25px Arial";
+      const center = side < 0 ? 588 : 180;
+      ctx.fillText("ANG", center, stripeY - 15);
+      ctx.font = "25px Arial";
+      ctx.fillText("71351", center, stripeY + 58);
+      for (let row = 0; row < 13; row++) {
+        ctx.fillStyle = row % 2 ? "#d8d4cf" : "#a15152";
+        ctx.fillRect(center - 46, 181 + row * 2.4, 92, 2.4);
+      }
+      ctx.fillStyle = "#3c465d";
+      ctx.fillRect(side < 0 ? center - 46 : center + 8, 181, 38, 16.8);
+      ctx.fillStyle = "#e8e6df";
+      for (let row = 0; row < 4; row++) for (let column = 0; column < 6; column++) ctx.fillRect((side < 0 ? center - 43 : center + 11) + column * 6, 183 + row * 3.7, 1.4, 1.4);
+    });
+  }
+  function spanSection(profile2, start, end) {
+    return [stationAt(profile2, start), ...profile2.filter(([x]) => x > start && x < end), stationAt(profile2, end)];
+  }
+  function symmetricFoilSection(chord2, depth) {
+    const half = depth * Math.sqrt(Math.max(0, 4 * chord2 * (1 - chord2)));
+    return [half, -half];
+  }
+  function foilSectionAt(section, leading, trailing, depth, z) {
+    return section((z - leading) / (trailing - leading), depth);
+  }
+  function foilUV(profile2, [x, , z]) {
+    const [, , leading, trailing] = stationAt(profile2, x);
+    return [x / (C130.span / 2), (z - leading) / (trailing - leading)];
+  }
+  function fixedFoil(parent, name, profile2, stations2, finish, hingeZ, section = symmetricFoilSection) {
+    const geometry = loft3(stations2, ([x, y, leading, trailing, depth], angle) => {
+      const end = hingeZ ? hingeZ(x) + 0.014 : trailing;
+      const z = mix(leading, end, (1 - Math.cos(angle)) / 2);
+      const [upper2, lower2] = foilSectionAt(section, leading, trailing, depth, z);
+      return [x, y + Math.sign(Math.sin(angle)) * (Math.sin(angle) >= 0 ? upper2 : -lower2), z];
+    }, (vertex2) => foilUV(profile2, vertex2), 80, false, true, Array.isArray(finish));
+    return part2(parent, name, geometry, finish);
+  }
+  function addHingeSeam(parent, name, stations2, hinge, finish, section) {
+    const positions = [], indices = [];
+    for (const [side, offsets] of [[1, [0.065, 0.02]], [-1, [0.02, 0.065]]]) {
+      const start = positions.length / 3;
+      stations2.forEach(([x, y, leading, trailing, depth], index) => {
+        const hingeZ = hinge(x).z;
+        for (const offset of offsets) {
+          const z = hingeZ - offset;
+          const [upper2, lower2] = foilSectionAt(section, leading, trailing, depth, z);
+          positions.push(x, y + (side > 0 ? upper2 : lower2) + side * 4e-3, z);
+        }
+        if (index > 0) {
+          const a = start + (index - 1) * 2, b = a + 2;
+          indices.push(a, a + 1, b, b, a + 1, b + 1);
+        }
+      });
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    part2(parent, name + " hinge seam", geometry, finish).castShadow = false;
+  }
+  function control2(parent, name, profile2, panel, finish, side, fixedName, seamFinish, section = symmetricFoilSection) {
+    const [start, end, innerChord, outerChord] = panel;
+    const stations2 = spanSection(profile2, start, end);
+    const hingePoint = ([x, y, leading, trailing, depth], chord2) => {
+      const [upper2, lower2] = section(chord2, depth);
+      return new Vector3(x, y + (upper2 + lower2) / 2, mix(leading, trailing, chord2));
+    };
+    const pivot = hingePoint(stations2[0], innerChord);
+    const tip = hingePoint(stations2.at(-1), outerChord);
+    const axis = tip.clone().sub(pivot).normalize();
+    const hinge = (x) => pivot.clone().lerp(tip, (x - start) / (end - start));
+    const up = new Vector3(0, 1, 0).addScaledVector(axis, -axis.y).normalize();
+    const rear = axis.clone().cross(up);
+    const vertical = new Vector3(0, 1, 0);
+    fixedFoil(parent, fixedName, profile2, stations2, finish, (x) => hinge(x).z, section);
+    if (seamFinish) addHingeSeam(parent, name, stations2, hinge, seamFinish, section);
+    const geometry = loft3(stations2, ([x, y, leading, trailing, depth], angle) => {
+      const center = hinge(x);
+      const [hingeUpper, hingeLower] = foilSectionAt(section, leading, trailing, depth, center.z);
+      const radius = (hingeUpper - hingeLower) * 0.45;
+      const z = mix(center.z - radius, trailing, (1 - Math.cos(angle)) / 2);
+      const offset = z - center.z, sign2 = Math.sign(Math.sin(angle));
+      if (offset < 0) {
+        const height2 = Math.sqrt(Math.max(0, radius * radius - offset * offset));
+        return center.addScaledVector(rear, offset).addScaledVector(up, sign2 * height2).sub(pivot).toArray();
+      }
+      const progress = offset / (trailing - center.z);
+      const [upper2, lower2] = foilSectionAt(section, leading, trailing, depth, z);
+      const camber = (upper2 + lower2) / 2;
+      const height = (upper2 - lower2) / 2 * mix(0.9, 1, progress);
+      const normal = up.clone().lerp(vertical, progress);
+      center.set(x, mix(center.y, y + camber, progress), z).addScaledVector(normal, sign2 * height);
+      return center.sub(pivot).toArray();
+    }, (vertex2) => foilUV(profile2, [vertex2[0] + pivot.x, vertex2[1] + pivot.y, vertex2[2] + pivot.z]), 80, false, true, Array.isArray(finish));
+    const surface2 = part2(parent, name, geometry, finish, pivot.toArray());
+    surface2.userData.hingeAxis = axis;
+    surface2.userData.side = side;
+    return surface2;
+  }
+  function pod(parent, name, stations2, finish, position, uv = (_vertex, turn) => [0, turn]) {
+    return part2(parent, name, loft3(
+      stations2,
+      ([z, x, y, center], a) => [x * Math.cos(a), center + y * Math.sin(a), z],
+      uv,
+      48
+    ), finish, position);
+  }
+  var fuelTankStations = [
+    [-4.96, 0, 0, 0.04],
+    [-4.89, 0.2, 0.21, 0.05],
+    [-4.76, 0.37, 0.36, 0.045],
+    [-4.52, 0.52, 0.49, 0.035],
+    [-4.2, 0.6, 0.57, 0.015],
+    [-3.77, 0.64, 0.615, 0],
+    [-3.06, C130_FUEL_TANK_RADIUS, 0.64, 0],
+    [-1.78, C130_FUEL_TANK_RADIUS, 0.64, 0],
+    [-0.6, 0.645, 0.625, 0],
+    [0.34, 0.61, 0.575, 0.01],
+    [1.07, 0.52, 0.49, 0.025],
+    [1.76, 0.39, 0.35, 0.04],
+    [2.34, 0.265, 0.23, 0.055],
+    [2.78, 0.164, 0.132, 0.07],
+    [3.09, 0.087, 0.071, 0.079],
+    [3.19, 0.062, 0.056, 0.08],
+    [3.25, 0, 0, 0.08]
+  ];
+  var fuelTankU = (z) => (z - fuelTankStations[0][0]) / (fuelTankStations.at(-1)[0] - fuelTankStations[0][0]);
+  function fuelTankFinish(paintTrim, baseColor) {
+    const finish = material(baseColor ?? "#96979a", 0.15, 0.49);
+    finish.map = paintTexture(1024, 256, (ctx) => {
+      const { width, height } = ctx.canvas;
+      if (baseColor) ctx.fillStyle = baseColor;
+      else {
+        const paint = ctx.createLinearGradient(0, 0, 0, height);
+        for (const [turn, color] of [[0, "#969797"], [0.25, "#a3a3a1"], [0.5, "#969797"], [0.75, "#85898b"], [1, "#969797"]]) paint.addColorStop(turn, color);
+        ctx.fillStyle = paint;
+      }
+      ctx.fillRect(0, 0, width, height);
+      paintTrim?.(ctx);
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = "#555a6155";
+      for (const z of [-4.2, -2.39, 0.34, 1.76, 3.09]) {
+        const x = fuelTankU(z) * width;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, height);
+        ctx.stroke();
+      }
+      ctx.fillStyle = baseColor ?? "#777b80";
+      ctx.fillRect(fuelTankU(3.09) * width, 0, width - fuelTankU(3.09) * width, height);
+    });
+    if (finish.map) finish.color.set(16777215);
+    return finish;
+  }
+  function addWingFuelTank(parent, tankFinish, pylonFinish, span2 = 7.55, { tankLift = 0, pylonProfileFor } = {}) {
+    const tankCenter = 0.56 + tankLift;
+    pod(
+      parent,
+      "External wing fuel tank",
+      fuelTankStations,
+      tankFinish,
+      [span2, tankCenter, 0],
+      ([, , z], turn) => [fuelTankU(z), turn]
+    );
+    const tankRoof = (z) => {
+      const [, , height, y] = stationAt(fuelTankStations, z);
+      return tankCenter + y + height;
+    };
+    const pylonStations = pylonProfileFor ? pylonProfileFor(tankRoof) : [
+      [-3.66, 0, 0, 1.42],
+      [-3.46, 0.13, 0.24, 1.55],
+      [-3.18, 0.22, 0.39, 1.6],
+      [-2.57, 0.27, 0.46, 1.6],
+      [-1.64, 0.27, 0.46, 1.6],
+      [-0.94, 0.21, 0.37, 1.54],
+      [-0.46, 0.07, 0.17, 1.35],
+      [-0.36, 0, 0, 1.2]
+    ];
+    const roundedSide = (value) => Math.sign(value) * Math.abs(value) ** 0.55;
+    const pylon = loft3(pylonStations, ([z, width, height, center], angle) => [
+      width * roundedSide(Math.cos(angle)),
+      center + height * roundedSide(Math.sin(angle)),
+      z
+    ], (_vertex, turn) => [0, turn], 48, false, Boolean(pylonProfileFor));
+    part2(parent, "External fuel tank pylon", pylon, pylonFinish, [span2, 0, 0]);
+  }
+  function makePropeller(parent, finish, tip, metal, x, y, z) {
+    const prop = new Group();
+    prop.name = "Six-blade propeller";
+    prop.position.set(x, y, z);
+    parent.add(prop);
+    const blade = new Shape();
+    blade.moveTo(-0.075, 0.17);
+    blade.quadraticCurveTo(-0.28, 1.07, -0.41, 1.76);
+    blade.quadraticCurveTo(-0.39, 2.06, -0.25, 2.06);
+    blade.quadraticCurveTo(-0.03, 1.89, 0.02, 1.6);
+    blade.lineTo(0.2, 0.62);
+    blade.lineTo(0.075, 0.17);
+    blade.closePath();
+    const shape = new ExtrudeGeometry(blade, { depth: 0.045, bevelEnabled: true, bevelSegments: 2, bevelSize: 0.025, bevelThickness: 0.014, curveSegments: 6 });
+    for (let i = 0; i < 6; i++) {
+      const group = new Group();
+      group.rotation.z = i * tau3 / 6;
+      prop.add(group);
+      part2(group, "Scimitar blade", shape, finish);
+      const marking = part2(group, "Propeller safety marking", new BoxGeometry(0.19, 0.065, 0.055), tip, [-0.24, 1.86, 0.015]);
+      marking.rotation.z = -0.26;
+    }
+    pod(prop, "Propeller spinner", [[-0.52, 0, 0, 0], [-0.39, 0.19, 0.19, 0], [-0.18, 0.29, 0.29, 0], [0.08, 0.34, 0.34, 0], [0.2, 0.27, 0.27, 0]], finish, [0, 0, 0]);
+    const hub = part2(prop, "Propeller hub", new CylinderGeometry(0.23, 0.23, 0.17, 24), metal, [0, 0, 0.13]);
+    hub.rotation.x = Math.PI / 2;
+    return prop;
+  }
+  var wheelPodStations = [
+    [-5.55, 0, 0, -1.31],
+    [-5.22, 0.29, 0.26, -1.37],
+    [-4.35, 0.52, 0.54, -1.42],
+    [-3.3, 0.62, 0.58, -1.43],
+    [-1.2, 0.63, 0.57, -1.42],
+    [0.85, 0.55, 0.49, -1.38],
+    [1.65, 0.35, 0.31, -1.29],
+    [2.22, 0, 0, -1.18]
+  ];
+  var wheelPodU = (z) => (z - wheelPodStations[0][0]) / (wheelPodStations.at(-1)[0] - wheelPodStations[0][0]);
+  function wheelPodPaint(side) {
+    return paintTexture(1024, 256, (ctx) => {
+      const { width, height } = ctx.canvas;
+      ctx.fillStyle = skinColor;
+      ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = ink;
+      ctx.font = "600 38.4px Arial";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (const y of [0, height]) {
+        ctx.save();
+        ctx.translate(wheelPodU(-1.62) * width, y);
+        ctx.scale(-side, -1);
+        ctx.fillText("MARYLAND AIR GUARD", 0, 0);
+        ctx.restore();
+      }
+    });
+  }
+  function addCockpitBulkhead(parent) {
+    const z = -9.98;
+    const [, halfWidth, bottom2, top2] = stationAt(fuselage, z);
+    const center = (top2 + bottom2) / 2;
+    const width = halfWidth - 0.04, radius = (top2 - bottom2) / 2 - 0.04;
+    const outline = new Shape();
+    outline.absellipse(0, center, width, radius, 0, tau3);
+    outline.closePath();
+    const wall = part2(
+      parent,
+      "Hercules cockpit bulkhead",
+      new ShapeGeometry(outline, 56),
+      new MeshBasicMaterial({ color: 2566955, toneMapped: false }),
+      [0, 0, z]
+    );
+    wall.rotation.y = Math.PI;
+    wall.castShadow = wall.receiveShadow = false;
+    if (typeof document === "undefined") return;
+    new TextureLoader().load(C130_CABIN_PHOTO, (map) => {
+      map.colorSpace = SRGBColorSpace;
+      map.anisotropy = 8;
+      const aspect2 = map.image.width / map.image.height;
+      const photoWidth = Math.max(width * 2, radius * 2 * aspect2);
+      const photoHeight = photoWidth / aspect2;
+      const position = wall.geometry.attributes.position, uv = wall.geometry.attributes.uv;
+      for (let i = 0; i < position.count; i++) {
+        uv.setXY(i, 0.5 + position.getX(i) / photoWidth, 0.5 + (position.getY(i) - center) / photoHeight);
+      }
+      uv.needsUpdate = true;
+      wall.material.color.setHex(16777215);
+      wall.material.map = map;
+      wall.material.needsUpdate = true;
+    });
+  }
+  function makeC130Aircraft() {
+    const group = new Group();
+    group.name = "C-130 Hercules";
+    group.userData.livery = "c130";
+    const gray = material(skinColor), metal = material("#a5adb2", 0.4), dark = material("#292f36", 0.1, 0.4), rubber = material("#23272b", 0, 0.86), propTip = material("#aeb2b2");
+    const tankFinish = fuelTankFinish();
+    const shell = material(16777215, 0.14, 0.48);
+    const body2 = part2(group, "Tapered fuselage", loft3(fuselage, fuselagePoint, bodyUV), shell);
+    addCockpitBulkhead(group);
+    shell.map = fuselagePaint(body2);
+    shell.bumpMap = paintTexture(2048, 512, (ctx) => {
+      ctx.fillStyle = "#808080";
+      ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      paintBodyJoints(ctx, true);
+    });
+    if (shell.bumpMap) {
+      shell.bumpMap.colorSpace = NoColorSpace;
+      shell.bumpScale = 0.011;
+    }
+    const cabinView = { value: 0 };
+    shell.userData.cabinView = cabinView;
+    shell.alphaTest = 0.5;
+    shell.onBeforeCompile = (shader) => {
+      shader.uniforms.c130CabinView = cabinView;
+      shader.fragmentShader = "uniform float c130CabinView;\n" + shader.fragmentShader.replace("#include <map_fragment>", `
+      #include <map_fragment>
+      if(c130CabinView>.5 && !gl_FrontFacing)diffuseColor.rgb=vec3(.090,.099,.094);
+    `);
+    };
+    group.userData.cockpitShell = shell;
+    group.userData.cockpitGlass = [];
+    if (shell.map) {
+      const glazing = new MeshPhysicalMaterial({
+        map: shell.map,
+        color: 2505290,
+        roughness: 0.17,
+        metalness: 0.24,
+        clearcoat: 0.72,
+        depthWrite: true,
+        side: DoubleSide
+      });
+      glazing.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <map_fragment>",
+          "if(texture2D(map,vMapUv).a>=.5)discard;"
+        );
+      };
+      const panes = part2(group, "Hercules flight deck glazing", body2.geometry, glazing);
+      panes.castShadow = panes.receiveShadow = false;
+      group.userData.cockpitGlass.push(glazing);
+    }
+    const flaps = [], ailerons = [], elevators = [], propellers = [], wheels = [], gearLegs = [];
+    const finFinishes = [-1, 1].map((side) => {
+      const finish = material(16777215);
+      finish.map = tailPaint(side);
+      return finish.map ? finish : gray;
+    });
+    const rudderPivotY = 2.25, rudderPivotZ = 12.91, rudderSweep = -0.072;
+    const rudderHinge = (y) => rudderPivotZ + (y - rudderPivotY) * rudderSweep;
+    const rudder = new Group();
+    rudder.position.set(0, rudderPivotY, rudderPivotZ);
+    group.add(rudder);
+    for (const moving of [false, true]) {
+      const originY = moving ? rudderPivotY : 0, originZ = moving ? rudderPivotZ : 0;
+      const sections = moving ? fin2.slice(1) : fin2;
+      const skin = loft3(sections, ([y, leading, trailing, width], angle) => {
+        const hinge = rudderHinge(y);
+        const front2 = moving ? hinge + 0.014 : leading;
+        const back2 = moving ? trailing : y < rudderPivotY ? trailing : hinge - 0.014;
+        return [width * Math.sin(angle) * (moving ? 0.43 : 1), y - originY, mix(front2, back2, (1 - Math.cos(angle)) / 2) - originZ];
+      }, ([x, y, z]) => {
+        const u = (z + originZ - 3) / 11.3;
+        return [x < 0 ? u : 1 - u, (8.9 - y - originY) / 7.06];
+      }, 64, true);
+      const indices = skin.index.array, faces = [[], []];
+      for (let i = 0; i < indices.length; i += 6) {
+        faces[Math.floor(i / 6) % 64 < 32 ? 1 : 0].push(...indices.subarray(i, i + 6));
+      }
+      skin.setIndex([...faces[0], ...faces[1]]);
+      skin.addGroup(0, faces[0].length, 0);
+      skin.addGroup(faces[0].length, faces[1].length, 1);
+      part2(moving ? rudder : group, moving ? "Rudder" : "Swept vertical tail", skin, finFinishes);
+    }
+    for (const side of [-1, 1]) {
+      const mirror = new Group();
+      mirror.scale.x = side;
+      group.add(mirror);
+      part2(group, "Wingtip light", new SphereGeometry(0.09, 12, 8), gray, [side * 20.11, 2.73, -1.13]);
+      const wingFinish = [true, false].map((upper2) => {
+        const finish = material(16777215);
+        finish.map = wingPaint(side, upper2);
+        if (!finish.map) finish.color.set(wingColor);
+        return finish;
+      });
+      for (const [name, start, end] of [
+        ["Fixed inner wing", wing3[0][0], flapPanel[0]],
+        ["Fixed wingtip", aileronPanel[1], wing3.at(-1)[0]]
+      ]) fixedFoil(mirror, name, wing3, spanSection(wing3, start, end), wingFinish);
+      const joint = spanSection(wing3, flapPanel[1], aileronPanel[0]);
+      fixedFoil(mirror, "Fixed skin between flap and aileron", wing3, joint, wingFinish, (x) => {
+        const [, , leading, trailing] = stationAt(joint, x);
+        const t = (x - flapPanel[1]) / (aileronPanel[0] - flapPanel[1]);
+        return mix(leading, trailing, mix(flapPanel[3], aileronPanel[2], t));
+      });
+      flaps.push(control2(mirror, "Inboard flap", wing3, flapPanel, wingFinish, side, "High-mounted wing ahead of flaps"));
+      ailerons.push(control2(mirror, "Outboard aileron", wing3, aileronPanel, wingFinish, side, "High-mounted wing ahead of aileron"));
+      fixedFoil(mirror, "Fixed stabilizer root", tail2, spanSection(tail2, tail2[0][0], elevatorPanel[0]), gray);
+      fixedFoil(mirror, "Fixed stabilizer tip", tail2, spanSection(tail2, elevatorPanel[1], tail2.at(-1)[0]), gray);
+      elevators.push(control2(mirror, "Elevator", tail2, elevatorPanel, gray, side, "Horizontal stabilizer"));
+      const wheelPodFinish = gray.clone();
+      wheelPodFinish.map = wheelPodPaint(side);
+      if (wheelPodFinish.map) wheelPodFinish.color.set(16777215);
+      pod(
+        mirror,
+        "Main gear sponson",
+        wheelPodStations,
+        wheelPodFinish,
+        [1.93, 0, 0],
+        ([, , z], turn) => [wheelPodU(z), turn]
+      );
+      addWingFuelTank(mirror, tankFinish, gray);
+      for (const [x, y] of [[5.1, 1.46], [10.15, 1.7]]) {
+        const engine2 = pod(mirror, "Turboprop nacelle", [
+          [-5.72, 0.39, 0.37, 0],
+          [-5.41, 0.48, 0.47, 0],
+          [-4.92, 0.5, 0.49, 0.015],
+          [-4.05, 0.5, 0.48, 0.08],
+          [-3.37, 0.47, 0.43, 0.13],
+          [-2.82, 0.4, 0.37, 0.2],
+          [-2.45, 0.22, 0.2, 0.23],
+          [-2.33, 0.02, 0.02, 0.26]
+        ], gray, [x, y, 0]);
+        const intake = part2(engine2, "Turboprop intake", new SphereGeometry(1, 24, 16), dark, [0, -0.31, -5.38]);
+        intake.scale.set(0.26, 0.145, 0.35);
+        const exhaust = part2(engine2, "Turboprop exhaust", new CylinderGeometry(0.15, 0.19, 0.25, 18), metal, [0.39, -0.11, -3.86]);
+        exhaust.rotation.z = Math.PI / 2;
+        propellers.push(makePropeller(mirror, dark, propTip, metal, x, y, -5.79));
+      }
+    }
+    for (const [index, { x, z, radius, width, track }] of C130_GEAR.entries()) {
+      const leg = new Group();
+      leg.position.set(x, radius - C130.groundClearance, z);
+      group.add(leg);
+      gearLegs.push(leg);
+      const offsets = track ? [-track / 2, track / 2] : [0];
+      for (const offset of offsets) {
+        const tire = part2(leg, "Landing gear tire", new CylinderGeometry(radius, radius, width, 32), rubber, [offset, 0, 0]);
+        tire.rotation.z = Math.PI / 2;
+        wheels.push(tire);
+        const rim = part2(leg, "Wheel hub", new CylinderGeometry(radius * 0.6, radius * 0.6, width + 0.018, 24), metal, [offset, 0, 0]);
+        rim.rotation.z = Math.PI / 2;
+      }
+      part2(leg, "Landing gear strut", new CylinderGeometry(0.085, 0.105, index === 0 ? 1.21 : 0.72, 16), metal, [0, 0.58, 0]);
+    }
+    const aircraft2 = {
+      group,
+      flaps,
+      ailerons,
+      elevators,
+      rudder,
+      rudderAxis: new Vector3(0, 1, rudderSweep).normalize(),
+      wheels,
+      propeller: propellers[0],
+      propellers,
+      bodyPoint: (point) => point.slice(),
+      pilotEye: [-0.68, 1.01, -12.39],
+      cockpitEye: [-0.68, 1.01, -12.12],
+      cockpitFov: 73,
+      dashboardPose: { position: [0, 0, -12.54], scale: [1.88, 0.95, 1.02] },
+      cameraSpan: C130.span,
+      chaseTargetHeight: 0.22,
+      chaseTargetZ: 0,
+      chaseFrameRadius: 20.2
+    };
+    addAircraftLights(aircraft2, { tailLights: false, rearStrobeZ: 15.02, wingStrobeMounts: [[-20.12, 2.73, -1.08], [20.12, 2.73, -1.08]] });
+    addLandingLights(aircraft2, "Hercules landing lights", [-1, 1].map((side) => ({
+      name: "Wing landing light",
+      point: [side * 2.8, 1.94, -3.51],
+      facing: [0, 0, -1],
+      radius: 0.17,
+      down: 6,
+      power: 5300
+    })));
+    let gearTarget = 0;
+    aircraft2.gearPosition = 0;
+    aircraft2.gearControl = (onGround, _height, _verticalSpeed, _airborneTime, kias) => ({
+      direction: gearTarget === 0 ? "up" : "down",
+      enabled: !onGround && kias <= C130.gearLimitKias
+    });
+    aircraft2.toggleGear = (...conditions) => {
+      if (aircraft2.gearControl(...conditions).enabled) gearTarget = 1 - gearTarget;
+    };
+    aircraft2.updateGear = (dt, onGround) => {
+      if (onGround) gearTarget = 0;
+      const position = onGround ? 0 : MathUtils.damp(aircraft2.gearPosition, gearTarget, 3, dt);
+      aircraft2.gearPosition = Math.abs(position - gearTarget) < 3e-3 ? gearTarget : position;
+      gearLegs.forEach((leg, i) => {
+        const { x, z, radius } = C130_GEAR[i];
+        leg.position.set(x + (x === 0 ? 0 : -Math.sign(x) * 0.26 * position), radius - C130.groundClearance + 1.55 * position, z + (i === 0 ? 1.32 * position : 0));
+        leg.rotation.x = i === 0 ? -0.85 * position : 0;
+        leg.visible = aircraft2.gearPosition < 0.99;
+      });
+    };
+    return aircraft2;
+  }
+
+  // gooney-aircraft.js
+  var tau4 = 2 * Math.PI;
+  var mix2 = MathUtils.lerp;
+  var nose2 = -GOONEY.length / 2;
+  var tailTip2 = GOONEY.length / 2;
+  var tailJetAxialScale = 0.5;
+  var tailNozzleRadius = JET_NOZZLE_RADIUS;
+  var tailNozzleUpperEdge = 1.315;
+  var tailNozzleHalfLength = JET_NOZZLE_HALF_LENGTH * tailJetAxialScale;
+  var aftScoopStation = 4.55;
+  var aftScoopAngle = 0.2;
+  var aftScoopPanelStation = 5.9;
+  var passengerWindowStations = Array.from({ length: 13 }, (_, index) => -3.85 + 0.58 * index);
+  var aftHatchStation = passengerWindowStations.at(-2);
+  var aftHatchAngle = 0.26;
+  var aftHatchHeight = 1.12;
+  var liveryTextureHeight = 1024;
+  var hatchHalfHeightPixels = 49;
+  var observationDomes = [
+    { name: "Upper wing observation dome", station: -7.42 },
+    { name: "Rear cargo observation dome", station: aftHatchStation }
+  ];
+  var { observationDomeSize: observationDomeSize2 } = GOONEY;
+  var glazingFinish = { color: 2704720, roughness: 0.14, metalness: 0.19, clearcoat: 0.65, side: DoubleSide };
+  var alloy = "#d7d4c8";
+  var upperFuselage = "#e6e2d6";
+  var navy = "#173a4c";
+  var green = "#3e675a";
+  var red = "#973f35";
+  var gold = "#c9a16a";
+  var material2 = (color, metalness = 0.15, roughness = 0.44) => new MeshStandardMaterial({ color, metalness, roughness });
+  var tailShoulderZ = 5.89;
+  var tailEndZ = tailTip2 - 2 * tailNozzleHalfLength;
+  var tailContour = new CubicBezierCurve3(
+    new Vector3(1, 1.4, -0.64),
+    new Vector3(0.79, 1.32, -0.2),
+    new Vector3(0.65, tailNozzleUpperEdge, 0.12),
+    new Vector3(tailNozzleRadius, tailNozzleUpperEdge, tailNozzleUpperEdge - 2 * tailNozzleRadius)
+  );
+  var tailStations = Array.from({ length: 21 }, (_, index) => {
+    const t = index / 20;
+    const { x: width, y: top2, z: bottom2 } = tailContour.getPoint(t);
+    return [mix2(tailShoulderZ, tailEndZ, t), width, (top2 - bottom2) / 2, (top2 + bottom2) / 2];
+  });
+  var fuselage2 = [
+    [nose2, 0, 0, -0.38],
+    [-10.95, 0.21, 0.16, -0.37],
+    [-10.75, 0.4, 0.29, -0.32],
+    [-10.43, 0.61, 0.47, -0.23],
+    [-10.06, 0.8, 0.64, -0.15],
+    [-9.62, 0.97, 0.85, -0.07],
+    [-9.11, 1.1, 1.12, 0.01],
+    [-8.5, 1.21, 1.35, 0.03],
+    [-7.78, 1.3, 1.48, 0.04],
+    [-6.5, 1.36, 1.51, 0.04],
+    [-3.8, 1.39, 1.51, 0.04],
+    [0, 1.39, 1.51, 0.04],
+    [2.65, 1.36, 1.47, 0.05],
+    [4.42, 1.2, 1.28, 0.21],
+    ...tailStations
+  ];
+  var { span: wingSpan, referenceWingSpan: referenceWingSpan2, wingSpanScale: wingSpanScale2 } = GOONEY;
+  var engineStation = 4.05;
+  var upperSpanScale = GOONEY.upperSpan / referenceWingSpan2;
+  var upperChordScale2 = GOONEY.upperChordScale;
+  var upperGap = 2.62;
+  var upperSectionScale = 0.6;
+  var interplaneBraceX = 6.65;
+  var referenceWingX = (x) => wingSpanScale2 * (x <= engineStation ? x : mix2(engineStation, referenceWingSpan2 / (2 * wingSpanScale2), (x - engineStation) / (GOONEY.baseSpan / 2 - engineStation)));
+  var outerPanelRoot = referenceWingX(8.8);
+  var stretchPrimarySpan = (x) => x <= outerPanelRoot ? x : mix2(outerPanelRoot, wingSpan / 2, (x - outerPanelRoot) / (referenceWingSpan2 / 2 - outerPanelRoot));
+  var braceStation = referenceWingX(6.08);
+  var wingBraceRoot = [1.18, -0.61, -0.5];
+  var wingBraceTip = [braceStation, 1.35, 0.25];
+  var engineBraceTip = [engineStation - 0.5, 0.85, -2.58];
+  var engineBraceRun = (engineBraceTip[0] - wingBraceRoot[0]) / (braceStation - wingBraceRoot[0]);
+  var engineBraceRoot = engineBraceTip.map((coordinate, axis) => coordinate - engineBraceRun * (wingBraceTip[axis] - wingBraceRoot[axis]));
+  var wingProfile = [
+    [0, 1.36, -3.7, 1.7, 0.33],
+    [1.45, 1.36, -3.67, 1.75, 0.32],
+    [4.05, 1.4, -3.33, 1.77, 0.29],
+    [6.5, 1.51, -2.48, 1.93, 0.22],
+    [8.8, 1.69, -1.62, 2.37, 0.15],
+    [11.9, 1.91, -0.41, 2.79, 0.081],
+    [12.23, 1.96, -0.13, 2.77, 0.053],
+    [GOONEY.baseSpan / 2, 2, 0.1, 2.65, 0.017]
+  ].map(([x, ...section]) => [referenceWingX(x), ...section]);
+  var referenceWing = wingProfile.flatMap((station, i) => {
+    const next = wingProfile[i + 1];
+    if (!next) return [station];
+    const steps = Math.ceil((next[0] - station[0]) / 0.55);
+    return Array.from({ length: steps }, (_, step) => station.map((value, axis) => mix2(value, next[axis], step / steps)));
+  });
+  var mainWing2 = referenceWing.map(([x, ...station]) => [stretchPrimarySpan(x), ...station]);
+  var [primaryTipX] = mainWing2.at(-1);
+  var wingSection = (profile2, x) => spanSection(profile2, x, x)[0];
+  var upperStations = [.../* @__PURE__ */ new Set([
+    ...referenceWing.map(([x]) => x * upperSpanScale),
+    ...wingProfile.filter(([x]) => x > 0 && x < GOONEY.upperSpan / 2).map(([x]) => x)
+  ])].sort((a, b) => a - b);
+  var upperWing = upperStations.map((x) => {
+    const [, y, front2, back2, depth] = wingSection(referenceWing, x / upperSpanScale);
+    const [, , lowerLeading, lowerTrailing] = wingSection(referenceWing, x);
+    const trailing = lowerTrailing + GOONEY.upperWingSetback * (lowerTrailing - lowerLeading);
+    return [x, upperGap + y * upperSectionScale, trailing - (back2 - front2) * upperChordScale2, trailing, depth * upperSectionScale];
+  });
+  function wingletFit([tipX, tipY, leading, trailing]) {
+    const [jetTipX, jetTipY, jetLeading, jetTrailing] = MAX8_WINGTIP_STATION;
+    const scale = (trailing - leading) / (jetTrailing - jetLeading);
+    const origin = [tipX - jetTipX * scale, tipY - jetTipY * scale, leading - jetLeading * scale];
+    return { origin, scale };
+  }
+  var primaryWingletFit = wingletFit(mainWing2.at(-1));
+  var upperWingletFit = wingletFit(upperWing.at(-1));
+  function mountWinglets(parent, { origin, scale }) {
+    const mount = new Group();
+    mount.name = "Winglet mount";
+    mount.position.fromArray(origin);
+    mount.scale.setScalar(scale);
+    parent.add(mount);
+    return mount;
+  }
+  function primaryWingletLight([x, y, z], side) {
+    const { origin, scale } = primaryWingletFit;
+    return [side * (origin[0] + x * scale), origin[1] + y * scale, origin[2] + z * scale - GOONEY.wingForwardOffset];
+  }
+  function addTopPanelLines(parent, profile2, lines, finish) {
+    parent.updateWorldMatrix(true, true);
+    const skin = parent.children.filter((child) => child.isMesh);
+    const localMatrix = parent.matrixWorld.clone().invert();
+    const ray = new Raycaster();
+    ray.ray.direction.set(0, -1, 0).transformDirection(parent.matrixWorld);
+    const halfWidth = 9e-3;
+    const points = [], indices = [];
+    for (const [startX, endX, startChord, endChord] of lines) {
+      const alongSpan = startX !== endX;
+      const steps = alongSpan ? Math.ceil(Math.abs(endX - startX) / 0.12) : 16;
+      const start = points.length / 3;
+      for (let i = 0; i <= steps; i++) {
+        const fraction = i / steps;
+        for (const side of [-1, 1]) {
+          const x = mix2(startX, endX, fraction) + (alongSpan ? 0 : side * halfWidth);
+          const [, , leading, trailing] = wingSection(profile2, x);
+          const z = mix2(leading, trailing, mix2(startChord, endChord, fraction)) + (alongSpan ? side * halfWidth : 0);
+          ray.ray.origin.set(x, 8, z).applyMatrix4(parent.matrixWorld);
+          const hit = ray.intersectObjects(skin, false)[0];
+          const y = hit.point.applyMatrix4(localMatrix).y;
+          points.push(x, y + 6e-3, z);
+        }
+        if (i > 0) {
+          const a = start + 2 * (i - 1);
+          indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        }
+      }
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute(points, 3));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    part2(parent, "Upper surface panel lines", geometry, finish).castShadow = false;
+  }
+  var wingSectionSamples = 256;
+  var wingBlend = GOONEY.wingSectionBlend;
+  var cessnaWingSections = Array.from({ length: wingSectionSamples + 1 }, (_, i) => cessnaSection(i / wingSectionSamples, 1));
+  var cessnaNoseCenter = cessnaWingSections[0].reduce((a, b) => a + b) / 2;
+  var cessnaTailCenter = cessnaWingSections.at(-1).reduce((a, b) => a + b) / 2;
+  var cessnaHalfDepth = Math.max(...cessnaWingSections.map(([top2, bottom2]) => (top2 - bottom2) / 2));
+  function blendedWingSection(chord2, depth) {
+    const t = MathUtils.clamp(chord2, 0, 1);
+    const station = t * wingSectionSamples, index = Math.min(Math.floor(station), wingSectionSamples - 1);
+    const [top2, bottom2] = cessnaWingSections[index].map((value, side) => mix2(value, cessnaWingSections[index + 1][side], station - index));
+    const chordCenter = mix2(cessnaNoseCenter, cessnaTailCenter, t);
+    const scale = depth / cessnaHalfDepth;
+    const [oldTop, oldBottom] = symmetricFoilSection(t, depth);
+    return [mix2(oldTop, (top2 - chordCenter) * scale, wingBlend), mix2(oldBottom, (bottom2 - chordCenter) * scale, wingBlend)];
+  }
+  function wingBracePoint(x, z, upper2 = false) {
+    const [, y, leading, trailing, depth] = wingSection(upper2 ? upperWing : mainWing2, x);
+    const chord2 = (z - leading) / (trailing - leading);
+    const [top2, bottom2] = blendedWingSection(chord2, depth);
+    return [x, y + (upper2 ? bottom2 : top2), z];
+  }
+  var tankScale = GOONEY.fuelTankScale;
+  var [, tankReferenceY, tankReferenceLeading, , tankReferenceDepth] = wingSection(mainWing2, 8.2);
+  function fuelPylonProfile(tankRoof, { x, y: tankMountY, z: tankMountZ }) {
+    const [, wingY, leading, trailing, depth] = wingSection(mainWing2, x);
+    return Array.from({ length: 25 }, (_, index) => {
+      const fraction = index / 24, z = mix2(-3.66, -0.36, fraction);
+      const chord2 = (tankMountZ + z * tankScale - leading) / (trailing - leading);
+      const wingBottom = wingY + blendedWingSection(chord2, depth)[1];
+      const top2 = (wingBottom + 0.032 - tankMountY) / tankScale, bottom2 = tankRoof(z) - 0.045;
+      const width = 0.024 + 0.081 * Math.sin(Math.PI * fraction);
+      return [z, width, (top2 - bottom2) / 2, (top2 + bottom2) / 2];
+    });
+  }
+  var stabilizerSpanScale = 1.2 ** 2;
+  var stabilizerHalfSpan = 6.42 * stabilizerSpanScale;
+  var [, , mainWingRootLeading, mainWingRootTrailing] = mainWing2[0];
+  var tailRootLeading = 6.62;
+  var tailChordScale = 2.85 / (mainWingRootTrailing - mainWingRootLeading);
+  var tailplane2 = referenceWing.map(([station, , leading, trailing, depth]) => {
+    const x = station * stabilizerHalfSpan / (referenceWingSpan2 / 2);
+    const referenceX = x * wingSpanScale2;
+    const y = mix2(wingSection(referenceWing, referenceX)[1], wingSection(upperWing, referenceX)[1], 0.5);
+    return [
+      x,
+      y,
+      tailRootLeading + (leading - mainWingRootLeading) * tailChordScale,
+      tailRootLeading + (trailing - mainWingRootLeading) * tailChordScale,
+      depth * 0.5
+    ];
+  });
+  var tailControl = [1.35 * stabilizerSpanScale, 6.12 * stabilizerSpanScale, 0.73, 0.74];
+  var [, stabilizerRootY, stabilizerLeading] = tailplane2[0];
+  var finTipY2 = 5.49;
+  var finTipLeading = 9.5;
+  var finSweep = (finTipLeading - stabilizerLeading) / (finTipY2 - stabilizerRootY);
+  var fin3 = [
+    [1.04, 0.23],
+    [1.62, 0.24],
+    [stabilizerRootY, 0.24],
+    [3.55, 0.2],
+    [4.59, 0.147],
+    [5.33, 0.093],
+    [finTipY2, 0.025]
+  ].map(([y, width]) => [y, stabilizerLeading + (y - stabilizerRootY) * finSweep, width]);
+  var bodyUV2 = ([, , z], turn) => [(z - nose2) / (tailTip2 - nose2), turn];
+  function windowOutline(paths, outline, project, width, height) {
+    const contour = [];
+    outline.forEach(([x, y], i) => {
+      const [nextX, nextY] = outline[(i + 1) % outline.length];
+      for (let step = 0; step < 12; step++) {
+        const t = step / 12, uv = project(mix2(x, nextX, t), mix2(y, nextY, t));
+        if (!uv) continue;
+        const previous = contour.at(-1);
+        contour.push([uv.x, previous ? uv.y + Math.round(previous[1] - uv.y) : uv.y]);
+      }
+    });
+    if (contour.length < 3) return;
+    for (const wrap3 of [-1, 0, 1]) {
+      const [u, v] = contour[0];
+      paths.moveTo(u * width, (v + wrap3) * height);
+      for (const [x, y] of contour.slice(1)) paths.lineTo(x * width, (y + wrap3) * height);
+      paths.closePath();
+    }
+  }
+  function paintBelt(ctx, fillBelly = false, gapScale = 1) {
+    const { width, height } = ctx.canvas;
+    const wraps = gapScale === 1 ? [0] : [-1, 0, 1];
+    const ribbon = (low, high, color) => {
+      ctx.fillStyle = color;
+      for (const wrap3 of wraps) {
+        ctx.beginPath();
+        for (let i = 0; i <= 72; i++) ctx.lineTo(width * i / 72, height * (low(i / 72) + wrap3));
+        for (let i = 72; i >= 0; i--) ctx.lineTo(width * i / 72, height * (high(i / 72) + wrap3));
+        ctx.closePath();
+        ctx.fill();
+      }
+    };
+    const belt = (fraction) => {
+      const z = mix2(nose2, tailTip2, fraction);
+      return 0.55 + 0.02 * Math.exp(-((z / 5) ** 2)) - 0.035 * MathUtils.smoothstep(z, 3, tailTip2);
+    };
+    if (fillBelly) ribbon(belt, (fraction) => 1.5 - belt(fraction), navy);
+    const greenOffset = 0.026, greenWidth = 0.016, goldWidth = 6e-3;
+    const stripes = [
+      [greenOffset, greenWidth, green],
+      [greenOffset - goldWidth - 0.012 * gapScale, goldWidth, gold],
+      [greenOffset + greenWidth + 6e-3 * gapScale, 9e-3, red]
+    ];
+    for (const [offset, thickness, color] of stripes) {
+      ribbon((fraction) => belt(fraction) - offset - thickness, (fraction) => belt(fraction) - offset, color);
+      ribbon((fraction) => 1.5 - belt(fraction) + offset, (fraction) => 1.5 - belt(fraction) + offset + thickness, color);
+    }
+  }
+  function livery(body2) {
+    return paintTexture(3072, liveryTextureHeight, (ctx) => {
+      const { width, height } = ctx.canvas;
+      const x = (z) => width * (z - nose2) / (tailTip2 - nose2);
+      const gradient = ctx.createLinearGradient(0, 0, 0, height);
+      for (const [turn, color] of [[0, alloy], [0.25, upperFuselage], [0.5, alloy], [0.75, "#c1beb6"], [1, alloy]]) gradient.addColorStop(turn, color);
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = "#666a64";
+      ctx.fillRect(0, 0, x(-10.05), height);
+      paintBelt(ctx, true);
+      ctx.strokeStyle = "#4a505348";
+      ctx.lineWidth = 1.7;
+      for (const z of [-10.05, -7.47, -5.5, -3.7, -1.7, 0.55, 2.57, 4.3, aftScoopPanelStation, 7.36, 8.7, 9.65]) {
+        ctx.beginPath();
+        ctx.moveTo(x(z), 0);
+        ctx.lineTo(x(z), height);
+        ctx.stroke();
+      }
+      const ray = new Raycaster();
+      const panes = new Path2D(), cockpitWindowTop = 0.94;
+      for (const side of [-1, 1]) {
+        const flightDeck = [
+          [[0.035, 0.48], [0.47, 0.53], [0.43, cockpitWindowTop], [0.035, cockpitWindowTop]],
+          [[0.51, 0.53], [0.85, 0.59], [0.73, cockpitWindowTop], [0.47, cockpitWindowTop]]
+        ];
+        for (const outline of flightDeck) windowOutline(panes, outline, (lateral, y) => {
+          ray.ray.origin.set(side * lateral, y, nose2 - 1);
+          ray.ray.direction.set(0, 0, 1);
+          return ray.intersectObject(body2, false)[0]?.uv;
+        }, width, height);
+        for (const outline of [
+          [[-9.22, 0.54], [-8.59, 0.56], [-8.48, cockpitWindowTop], [-8.79, cockpitWindowTop]],
+          [[-8.49, 0.54], [-8.02, 0.56], [-7.97, cockpitWindowTop], [-8.43, cockpitWindowTop]],
+          [[-7.91, 0.56], [-7.51, 0.59], [-7.49, cockpitWindowTop], [-7.87, cockpitWindowTop]]
+        ]) windowOutline(panes, outline, (z, y) => {
+          ray.ray.origin.set(side * 4, y, z);
+          ray.ray.direction.set(-side, 0, 0);
+          return ray.intersectObject(body2, false)[0]?.uv;
+        }, width, height);
+        const mark = (z, angle, draw) => {
+          const turn = (side > 0 ? angle : Math.PI - angle) / tau4;
+          ctx.save();
+          ctx.translate(x(z), turn * height);
+          if (side > 0) ctx.rotate(Math.PI);
+          draw();
+          ctx.restore();
+        };
+        mark(-5.85, 0.53, () => {
+          ctx.fillStyle = navy;
+          ctx.font = "bold 52px Arial";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("GOONEY BIRD", 0, 0);
+        });
+        for (const z of passengerWindowStations.slice(0, -3)) mark(z, 0.26, () => {
+          ctx.fillStyle = "#46575b";
+          ctx.strokeStyle = "#8b9691";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.roundRect(-9, -10, 18, 20, 4);
+          ctx.fill();
+          ctx.stroke();
+        });
+        for (const [z, angle, w, h] of [[-6.99, 0.2, 0.92, 1.47], [aftHatchStation, aftHatchAngle, 1.36, aftHatchHeight]]) mark(z, angle, () => {
+          ctx.strokeStyle = "#5a615b";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.roundRect(-w * width / (tailTip2 - nose2) / 2, -h * hatchHalfHeightPixels, w * width / (tailTip2 - nose2), 2 * h * hatchHalfHeightPixels, 8);
+          ctx.stroke();
+          ctx.fillStyle = gold;
+          ctx.fillRect(-9, -2, 18, 4);
+        });
+      }
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = "#666b65";
+      ctx.lineWidth = 6;
+      ctx.stroke(panes);
+      ctx.strokeStyle = "#c1beb3";
+      ctx.lineWidth = 2.5;
+      ctx.stroke(panes);
+      const roofOpenings = new Path2D();
+      const { halfWidth, halfLength: halfLength2 } = observationDomeSize2;
+      for (const { station } of observationDomes) {
+        const opening = Array.from({ length: 24 }, (_, index) => {
+          const angle = index * tau4 / 24;
+          return [0.88 * halfWidth * Math.cos(angle), station + 0.88 * halfLength2 * Math.sin(angle)];
+        });
+        windowOutline(roofOpenings, opening, (x2, z) => {
+          ray.ray.origin.set(x2, 4, z);
+          ray.ray.direction.set(0, -1, 0);
+          return ray.intersectObject(body2, false)[0]?.uv;
+        }, width, height);
+      }
+      ctx.save();
+      ctx.globalCompositeOperation = "destination-out";
+      ctx.fillStyle = "#000";
+      ctx.fill(panes);
+      ctx.fill(roofOpenings);
+      ctx.restore();
+    });
+  }
+  function axial(parent, name, stations2, finish, position) {
+    const geometry = loft3(stations2, ([z, rx, ry], angle) => [rx * Math.cos(angle), ry * Math.sin(angle), z], (_point, turn) => [0, turn], 56);
+    return part2(parent, name, geometry, finish, position);
+  }
+  function addSideAirScoop(parent, finish, dark) {
+    const mount = [0, 0, aftScoopStation];
+    const [, , hatchSkinHeight] = spanSection(fuselage2, aftHatchStation, aftHatchStation)[0];
+    const hatchHalfAngle = aftHatchHeight * hatchHalfHeightPixels / liveryTextureHeight * tau4;
+    const intakeHalfHeight = hatchSkinHeight * Math.cos(aftHatchAngle) * Math.sin(hatchHalfAngle);
+    const back2 = aftScoopPanelStation - aftScoopStation;
+    const stations2 = [
+      [-0.68, 0.21, 0.72],
+      [-0.9, 0.24, 0.86],
+      [-0.93, 0.27, 1],
+      [-0.89, 0.3, 1],
+      [-0.7, 0.32, 0.97],
+      [-0.3, 0.3, 0.88],
+      [0.4, 0.25, 0.74],
+      [back2 - 0.3, 0.2, 0.64, 0.18],
+      [back2 - 0.1, 0.18, 0.58, 0.66],
+      [back2, 0, 0.56, 1]
+    ].map(([offset2, rx, heightFraction, blend = 0]) => {
+      const z = aftScoopStation + offset2;
+      const [, width, height, center] = spanSection(fuselage2, z, z)[0];
+      return [
+        offset2,
+        rx,
+        intakeHalfHeight * heightFraction,
+        width * Math.cos(aftScoopAngle) - 0.035,
+        center + height * Math.sin(aftScoopAngle),
+        blend,
+        width,
+        height,
+        center
+      ];
+    });
+    const scoopPoint = ([z, rx, ry, x2, y2, blend, hullWidth, hullHeight, hullCenter], angle) => {
+      const pointY = y2 + ry * Math.sin(angle);
+      const hullY = (pointY - hullCenter) / hullHeight;
+      const hullX = hullWidth * Math.sqrt(Math.max(0, 1 - hullY * hullY)) - 5e-3;
+      return [mix2(x2 + rx * Math.cos(angle), hullX, blend), pointY, z];
+    };
+    const geometry = loft3(stations2, scoopPoint, ([, y2, offset2]) => {
+      const z = aftScoopStation + offset2;
+      const [, , height, center] = spanSection(fuselage2, z, z)[0];
+      const angle = Math.asin(MathUtils.clamp((y2 - center) / height, -1, 1));
+      return bodyUV2([0, y2, z], 1 + angle / tau4);
+    }, 56);
+    part2(parent, "Fuselage air scoop", geometry, finish, mount);
+    const [offset, , , x, y] = stations2[0];
+    const recess = part2(parent, "Air scoop recess", new CircleGeometry(1, 48), dark, [x, y, aftScoopStation + offset]);
+    recess.scale.set(0.212, intakeHalfHeight * 0.725, 1);
+    recess.rotation.y = Math.PI;
+  }
+  function addObservationDome(parent, frameFinish, { name, station }) {
+    const { halfWidth, halfLength: halfLength2, rise } = observationDomeSize2;
+    const [, , roofHeight, roofCenter] = spanSection(fuselage2, station, station)[0];
+    const base = roofCenter + roofHeight - 0.065;
+    const mount = new Group();
+    mount.name = name;
+    mount.position.set(0, base, station);
+    parent.add(mount);
+    const glass = new MeshPhysicalMaterial(glazingFinish);
+    const dome = new SphereGeometry(1, 48, 24, 0, tau4, 0, Math.PI / 2);
+    dome.scale(halfWidth, rise, halfLength2);
+    const pane = part2(mount, "Observation dome glazing", dome, glass);
+    pane.castShadow = pane.receiveShadow = false;
+    parent.userData.cockpitGlass.push(glass);
+    const ring = Array.from({ length: 48 }, (_, index) => {
+      const angle = index * tau4 / 48;
+      return new Vector3(halfWidth * Math.cos(angle), 0.018, halfLength2 * Math.sin(angle));
+    });
+    part2(
+      mount,
+      "Observation dome base frame",
+      new TubeGeometry(new CatmullRomCurve3(ring, true), 64, 0.041, 8, true),
+      frameFinish
+    );
+    for (const foreAft of [false, true]) {
+      const arch = Array.from({ length: 17 }, (_, index) => {
+        const angle = index * Math.PI / 16;
+        const offset = Math.cos(angle) * ((foreAft ? halfLength2 : halfWidth) + 6e-3);
+        return new Vector3(foreAft ? 0 : offset, (rise + 9e-3) * Math.sin(angle), foreAft ? offset : 0);
+      });
+      part2(
+        mount,
+        "Observation dome window frame",
+        new TubeGeometry(new CatmullRomCurve3(arch), 32, 0.019, 8, false),
+        frameFinish
+      );
+    }
+  }
+  function addTailJetEngine(parent, metal, dark) {
+    const [station, , , center] = fuselage2.at(-1);
+    const mount = new Group();
+    mount.name = "Tail jet engine";
+    mount.position.set(0, center, station + tailNozzleHalfLength);
+    mount.scale.z = tailJetAxialScale;
+    parent.add(mount);
+    part2(mount, "Jet exhaust nozzle", createJetNozzleGeometry(), metal);
+    part2(mount, "Jet exhaust interior", new CircleGeometry(0.42, 56), dark, [0, 0, -0.13]);
+    const core = part2(mount, "Jet engine core", new CircleGeometry(0.27, 48), createJetCoreMaterial(), [0, 0, -0.08]);
+    core.castShadow = core.receiveShadow = false;
+    const glow = createJetCoreGlow();
+    glow.position.z = -0.035;
+    mount.add(glow);
+  }
+  function strut(parent, name, start, end, width, finish) {
+    const from = new Vector3(...start), to = new Vector3(...end), axis = to.clone().sub(from);
+    const link = part2(
+      parent,
+      name,
+      new CylinderGeometry(width * 0.65, width, axis.length(), 12),
+      finish,
+      from.lerp(to, 0.5).toArray()
+    );
+    link.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), axis.normalize());
+    return link;
+  }
+  var bladeTip = 1.77;
+  var darkBlade = "#26272a";
+  function scimitarBladeGeometry() {
+    const stations2 = [
+      [0.18, 0, 0.072, 0.052, 0.64],
+      [0.28, 4e-3, 0.082, 0.055, 0.59],
+      [0.42, 0.019, 0.122, 0.053, 0.53],
+      [0.63, 0.047, 0.171, 0.046, 0.46],
+      [0.85, 0.091, 0.205, 0.039, 0.4],
+      [1.06, 0.151, 0.211, 0.033, 0.35],
+      [1.25, 0.224, 0.203, 0.028, 0.3],
+      [1.43, 0.305, 0.18, 0.023, 0.26],
+      [1.55, 0.369, 0.151, 0.018, 0.23],
+      [1.64, 0.425, 0.122, 0.014, 0.21],
+      [1.7, 0.472, 0.087, 0.011, 0.2],
+      [1.74, 0.516, 0.052, 8e-3, 0.19],
+      [bladeTip, 0.545, 0.012, 4e-3, 0.18]
+    ];
+    return loft3(stations2, ([radius, sweep2, width, depth, pitch], angle) => {
+      const cross = width * Math.cos(angle), thickness = depth * Math.sin(angle);
+      return [
+        sweep2 + cross * Math.cos(pitch) - thickness * Math.sin(pitch),
+        radius,
+        -0.04 + cross * Math.sin(pitch) + thickness * Math.cos(pitch)
+      ];
+    }, ([, radius], turn) => [radius / bladeTip, turn], 40, true, true);
+  }
+  function scimitarBladeFinish() {
+    const finish = material2(darkBlade, 0.035, 0.74);
+    finish.map = paintTexture(256, 8, (ctx) => {
+      const { width, height } = ctx.canvas;
+      ctx.fillStyle = darkBlade;
+      ctx.fillRect(0, 0, width, height);
+      for (const [start, end, color] of [[0.895, 0.927, "#bc3338"], [0.927, 0.963, "#f2eee4"], [0.963, 0.988, "#bc3338"]]) {
+        ctx.fillStyle = color;
+        ctx.fillRect(start * width, 0, (end - start) * width, height);
+      }
+    });
+    if (finish.map) finish.color.set(16777215);
+    return finish;
+  }
+  function addScimitarPropeller(parent, bladeGeometry, bladeFinish, spinnerFinish) {
+    const propeller2 = new Group();
+    propeller2.name = "Six-blade scimitar propeller";
+    propeller2.position.set(engineStation, 1.02, -4.64);
+    parent.add(propeller2);
+    axial(propeller2, "Matte propeller spinner", [
+      [-0.58, 0, 0],
+      [-0.56, 0.102, 0.102],
+      [-0.51, 0.186, 0.186],
+      [-0.43, 0.254, 0.254],
+      [-0.32, 0.312, 0.312],
+      [-0.2, 0.347, 0.347],
+      [-0.07, 0.355, 0.355],
+      [0.05, 0.34, 0.34],
+      [0.12, 0.325, 0.325]
+    ], spinnerFinish, [0, 0, 0]);
+    for (let blade = 0; blade < 6; blade++) {
+      part2(propeller2, "Swept propeller blade", bladeGeometry, bladeFinish).rotation.z = blade * tau4 / 6;
+    }
+    return propeller2;
+  }
+  function addRadialNacelle(parent, finish, dark) {
+    axial(parent, "Radial-style nacelle", [
+      [-4.49, 0.49, 0.48],
+      [-4.28, 0.57, 0.55],
+      [-3.89, 0.62, 0.58],
+      [-3.12, 0.62, 0.59],
+      [-2.28, 0.56, 0.52],
+      [-1.48, 0.41, 0.39],
+      [-0.9, 0.25, 0.23],
+      [-0.62, 0, 0]
+    ], finish, [4.05, 1.02, 0]);
+    axial(parent, "Radial intake rim", [[-4.43, 0.38, 0.38], [-4.52, 0.42, 0.42], [-4.49, 0.49, 0.48], [-4.28, 0.57, 0.55]], finish, [4.05, 1.02, 0]);
+    const face = part2(parent, "Radial intake", new CircleGeometry(0.42, 36), dark, [4.05, 1.02, -4.43]);
+    face.rotation.y = Math.PI;
+  }
+  function paintTailBird(ctx) {
+    const bird = new Path2D();
+    bird.moveTo(303, 244);
+    bird.quadraticCurveTo(311, 232, 346, 210);
+    bird.quadraticCurveTo(339, 203, 345, 194);
+    bird.bezierCurveTo(348, 177, 366, 174, 379, 182);
+    bird.bezierCurveTo(389, 187, 392, 203, 403, 208);
+    bird.bezierCurveTo(418, 195, 425, 167, 430, 132);
+    bird.bezierCurveTo(432, 114, 444, 109, 450, 120);
+    bird.quadraticCurveTo(454, 127, 452, 141);
+    bird.bezierCurveTo(463, 127, 476, 127, 476, 139);
+    bird.quadraticCurveTo(476, 147, 469, 157);
+    bird.bezierCurveTo(481, 151, 489, 155, 484, 166);
+    bird.quadraticCurveTo(481, 173, 474, 180);
+    bird.bezierCurveTo(485, 177, 489, 183, 483, 191);
+    bird.quadraticCurveTo(475, 203, 464, 212);
+    bird.bezierCurveTo(479, 202, 497, 194, 512, 195);
+    bird.bezierCurveTo(533, 198, 526, 208, 509, 211);
+    bird.bezierCurveTo(521, 216, 513, 225, 499, 223);
+    bird.bezierCurveTo(504, 235, 489, 235, 468, 225);
+    bird.bezierCurveTo(451, 253, 423, 270, 392, 258);
+    bird.bezierCurveTo(374, 251, 361, 235, 350, 226);
+    bird.quadraticCurveTo(326, 234, 303, 244);
+    bird.closePath();
+    for (const x of [353, 372]) {
+      bird.moveTo(x + 4.8, 194);
+      bird.arc(x, 194, 4.8, 0, tau4);
+      bird.closePath();
+    }
+    bird.moveTo(396, 227);
+    bird.bezierCurveTo(425, 225, 445, 198, 464, 167);
+    bird.bezierCurveTo(452, 202, 423, 237, 396, 227);
+    bird.closePath();
+    bird.moveTo(345, 212);
+    bird.quadraticCurveTo(354, 211, 359, 205);
+    bird.quadraticCurveTo(357, 214, 345, 212);
+    bird.closePath();
+    ctx.save();
+    const centerX = 415, centerY = 188;
+    ctx.translate(centerX, centerY + 12);
+    ctx.scale(0.85, 0.85);
+    ctx.translate(-centerX, -centerY);
+    ctx.fillStyle = "#fff";
+    ctx.fill(bird, "evenodd");
+    ctx.restore();
+  }
+  function makeGooneyAircraft() {
+    const group = new Group();
+    group.name = "Gooney Bird";
+    group.userData.livery = "gooney";
+    const metal = material2(alloy, 0.4, 0.36), goldFinish = material2(gold, 0.31, 0.4), dark = material2("#2a3236", 0.2), rubber = material2("#27292a", 0, 0.86), shell = material2(16777215, 0.25, 0.43);
+    const bladeGeometry = scimitarBladeGeometry(), bladeFinish = scimitarBladeFinish();
+    const spinnerFinish = material2("#202225", 0.045, 0.68);
+    const wingFinish = material2(upperFuselage, 0.25, 0.43);
+    const seamFinish = material2("#81857d", 0.15, 0.53);
+    const panelFinish = material2("#b6b4aa", 0.05, 0.65);
+    panelFinish.side = DoubleSide;
+    const tipFinish = material2(green, 0.4, 0.36);
+    const gearFairingFinish = material2(navy);
+    const tankFinish = fuelTankFinish(void 0, green);
+    const body2 = part2(group, "Tapered fuselage", loft3(fuselage2, ([z, w, h, y], a) => [w * Math.cos(a), y + h * Math.sin(a), z], bodyUV2, 64), shell);
+    addTailJetEngine(group, metal, dark);
+    shell.map = livery(body2);
+    if (!shell.map) shell.color.set(alloy);
+    const intakeFinish = metal.clone();
+    if (shell.map) {
+      intakeFinish.map = shell.map.clone();
+      intakeFinish.map.wrapT = RepeatWrapping;
+      intakeFinish.map.needsUpdate = true;
+      intakeFinish.color.set(16777215);
+    }
+    const cabinView = { value: 0 };
+    shell.alphaTest = 0.5;
+    shell.userData.cabinView = cabinView;
+    shell.onBeforeCompile = (shader) => {
+      shader.uniforms.gooneyCabinView = cabinView;
+      shader.fragmentShader = "uniform float gooneyCabinView;\n" + shader.fragmentShader.replace("#include <map_fragment>", `
+      #include <map_fragment>
+      if(gooneyCabinView>.5 && !gl_FrontFacing)diffuseColor.rgb=vec3(.11,.13,.12);
+    `);
+    };
+    group.userData.cockpitShell = shell;
+    group.userData.cockpitGlass = [];
+    if (shell.map) {
+      const glass = new MeshPhysicalMaterial({ ...glazingFinish, map: shell.map });
+      glass.onBeforeCompile = (shader) => {
+        const domeHalfU = observationDomeSize2.halfLength / (tailTip2 - nose2);
+        const domeOpenings = observationDomes.map(({ station }) => {
+          const domeU = (station - nose2) / (tailTip2 - nose2);
+          return `abs(vMapUv.x-${domeU})<${domeHalfU}`;
+        }).join(" || ");
+        shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
+        if(texture2D(map,vMapUv).a>=.5)discard;
+        if((${domeOpenings}) && abs(vMapUv.y-.25)<.08)discard;
+      `);
+      };
+      const panes = part2(group, "Gooney Bird flight deck glazing", body2.geometry, glass);
+      panes.castShadow = panes.receiveShadow = false;
+      group.userData.cockpitGlass.push(glass);
+    }
+    for (const dome of observationDomes) addObservationDome(group, seamFinish, dome);
+    const flaps = [], ailerons = [], elevators = [], propellers = [], wheels = [], gearLegs = [];
+    const wingGroups = [], upperWings = [], tailGroups = [], wingtipLights = [];
+    const fuelTankMounts = [];
+    const finHinge = (y) => 9.5 + (y - 1.62) * 0.22;
+    const rudderBase = 1.26, rudderClearance = 0.05;
+    const rudderSections = [spanSection(fin3, rudderBase, rudderBase)[0], ...fin3.slice(1)];
+    const rudder = new Group();
+    rudder.position.set(0, 1.62, finHinge(1.62));
+    group.add(rudder);
+    const finPaint2 = paintTexture(640, 512, (ctx) => {
+      ctx.fillStyle = green;
+      ctx.fillRect(0, 0, 640, 512);
+      ctx.fillStyle = navy;
+      ctx.fillRect(0, 346, 640, 166);
+      ctx.fillStyle = red;
+      ctx.fillRect(0, 317, 640, 18);
+      ctx.fillStyle = gold;
+      ctx.fillRect(0, 339, 640, 5);
+      paintTailBird(ctx);
+    });
+    const tailFinish = metal.clone();
+    tailFinish.map = finPaint2;
+    if (finPaint2) tailFinish.color.set(16777215);
+    for (const moving of [false, true]) {
+      const origin = moving ? rudder.position : new Vector3();
+      const skin = loft3(moving ? rudderSections : fin3, ([y, leading, width], a) => {
+        const hinge = finHinge(y), front2 = moving ? hinge + 0.015 : leading;
+        const rudderChord = 1.05 - 0.07 * MathUtils.smoothstep(y, 5.18, finTipY2);
+        const back2 = moving ? hinge + rudderChord : hinge - 0.015;
+        const z = mix2(front2, back2, (1 - Math.cos(a)) / 2);
+        if (moving && y === rudderBase) {
+          const [, , height, center] = spanSection(fuselage2, z, z)[0];
+          y = center + height + rudderClearance;
+        }
+        return [width * Math.sin(a) * (moving ? 0.42 : 1), y - origin.y, z - origin.z];
+      }, ([, y, z]) => [(z + origin.z - 4.72) / 6.3, 1 - (y + origin.y - 1.04) / 4.45], 56, true, moving);
+      part2(moving ? rudder : group, moving ? "Rudder" : "Swept transport fin", skin, tailFinish);
+    }
+    const wingPanelLines = [
+      [2.35, 8.75, 0.46, 0.46],
+      [3.05, 3.05, 0.15, 0.62],
+      [6.25, 6.25, 0.15, 0.62],
+      [10.35, 10.35, 0.15, 0.62]
+    ];
+    const upperPanelLines = wingPanelLines.map(([start, end, ...chord2]) => [start * upperSpanScale, end * upperSpanScale, ...chord2]);
+    const tailPanelLines = [
+      [0.85, 5.85, 0.42, 0.42],
+      [2.15, 2.15, 0.16, 0.61],
+      [4.55, 4.55, 0.16, 0.61],
+      [6.55, 6.55, 0.16, 0.61]
+    ];
+    const mainFlap = [1.38, referenceWingX(6.46), 0.73, 0.74];
+    const aileronRoot = referenceWingX(6.52), aileronTip = referenceWingX(11.92);
+    const mainAileron = [aileronRoot, stretchPrimarySpan(aileronTip), ...GOONEY.mainAileronHinge];
+    const upperAileron = [aileronRoot * upperSpanScale, aileronTip * upperSpanScale, ...GOONEY.upperAileronHinge];
+    function addWing(parent, side, upper2 = false) {
+      const wing4 = new Group();
+      wing4.name = upper2 ? "Upper wing" : "Main wing";
+      parent.add(wing4);
+      if (upper2) {
+        fixedFoil(wing4, "Fixed upper lifting surface", upperWing, spanSection(upperWing, 0, upperAileron[0]), wingFinish, void 0, blendedWingSection);
+        fixedFoil(wing4, "Fixed wingtip", upperWing, spanSection(upperWing, upperAileron[1], upperWing.at(-1)[0]), tipFinish, void 0, blendedWingSection);
+        ailerons.push(control2(
+          wing4,
+          "Upper outboard aileron",
+          upperWing,
+          upperAileron,
+          wingFinish,
+          side,
+          "Upper wing ahead of aileron",
+          seamFinish,
+          blendedWingSection
+        ));
+        addMax8UpperWinglet(mountWinglets(wing4, upperWingletFit), tipFinish);
+        addTopPanelLines(wing4, upperWing, upperPanelLines, panelFinish);
+        return wing4;
+      }
+      fixedFoil(wing4, "Center wing carry-through", mainWing2, spanSection(mainWing2, 0, mainFlap[0]), wingFinish, void 0, blendedWingSection);
+      fixedFoil(wing4, "Fixed wingtip", mainWing2, spanSection(mainWing2, mainAileron[1], mainWing2.at(-1)[0]), tipFinish, void 0, blendedWingSection);
+      const divider = spanSection(mainWing2, mainFlap[1], mainAileron[0]);
+      fixedFoil(wing4, "Flap and aileron divider", mainWing2, divider, wingFinish, void 0, blendedWingSection);
+      flaps.push(control2(wing4, "Inboard flaps", mainWing2, mainFlap, wingFinish, side, "Wing ahead of flaps", seamFinish, blendedWingSection));
+      ailerons.push(control2(wing4, "Outboard aileron", mainWing2, mainAileron, wingFinish, side, "Wing ahead of aileron", seamFinish, blendedWingSection));
+      addMax8SplitWinglets(mountWinglets(wing4, primaryWingletFit), tipFinish, tipFinish, "Primary");
+      addTopPanelLines(wing4, mainWing2, wingPanelLines, panelFinish);
+      return wing4;
+    }
+    function addPrimaryFuelTanks(parent) {
+      for (const span2 of GOONEY.fuelTankSpans) {
+        const [, wingY, leading, , depth] = wingSection(mainWing2, span2);
+        const mountY = 0.1 + (wingY - depth) - (tankReferenceY - tankReferenceDepth);
+        const mountZ = 0.7 + leading - tankReferenceLeading;
+        const tankMount = new Group();
+        tankMount.name = "Gooney Bird fuel tank mount";
+        tankMount.position.set(span2, mountY, mountZ);
+        tankMount.scale.setScalar(tankScale);
+        parent.add(tankMount);
+        addWingFuelTank(tankMount, tankFinish, tipFinish, 0, {
+          tankLift: 0.35,
+          pylonProfileFor: (tankRoof) => fuelPylonProfile(tankRoof, tankMount.position)
+        });
+        fuelTankMounts.push(tankMount);
+      }
+    }
+    const bracePlate = new BoxGeometry(0.34, 0.06, 0.28);
+    const trussPostRadius = 0.072;
+    function addWingTruss(parent, x, postRadius = trussPostRadius, postFinish = metal) {
+      const [, , lowerLeading, lowerTrailing] = wingSection(mainWing2, x);
+      const [, , upperLeading] = wingSection(upperWing, x);
+      const front2 = Math.max(lowerLeading, upperLeading);
+      const rear = mix2(lowerLeading, lowerTrailing, 0.68);
+      const mounts = [0.16, 0.82].map((fraction) => mix2(front2, rear, fraction));
+      const lower2 = mounts.map((z) => wingBracePoint(x, z));
+      const upper2 = mounts.map((z) => wingBracePoint(x, z, true));
+      for (let i = 0; i < 2; i++) {
+        strut(parent, "Upper wing post", lower2[i], upper2[i], postRadius, postFinish);
+        strut(parent, "Upper wing cross brace", lower2[i], upper2[1 - i], 0.036, metal);
+        part2(parent, "Wing brace mounting plate", bracePlate, metal, lower2[i]);
+        part2(parent, "Wing brace mounting plate", bracePlate, metal, upper2[i]);
+      }
+      return mounts;
+    }
+    const wingAssembly = new Group();
+    wingAssembly.name = "Gooney Bird wing assembly";
+    wingAssembly.position.z = -GOONEY.wingForwardOffset;
+    group.add(wingAssembly);
+    const centerTruss = new Group();
+    centerTruss.name = "Center wing truss";
+    wingAssembly.add(centerTruss);
+    const [frontPost, aftPost] = addWingTruss(centerTruss, 0, 2 * trussPostRadius, wingFinish);
+    const roundedBridgeNose = Array.from({ length: 9 }, (_, index) => {
+      const angle = index * Math.PI / 16;
+      const taper = Math.sin(angle);
+      return [frontPost - 0.45 * Math.cos(angle), 0.32 * taper, 0.15 * taper];
+    });
+    const bridgeStations = [
+      ...roundedBridgeNose,
+      [aftPost, 0.32, 0.15],
+      [aftPost + 0.23, 0.24, 0.11],
+      [aftPost + 0.5, 0.06, 0.015]
+    ];
+    const bridge = loft3(bridgeStations, ([z, width, height], angle) => {
+      const [, skinY] = wingBracePoint(0, z);
+      const rise = height - 0.025 + height * Math.sin(angle);
+      return [1.25 * width * Math.cos(angle), skinY + 0.75 * rise, z];
+    }, (_point, turn) => [0, turn], 48, false, true);
+    part2(centerTruss, "Center fuel machinery housing", bridge, wingFinish);
+    for (const side of [-1, 1]) {
+      const mirror = new Group();
+      mirror.scale.x = side;
+      group.add(mirror);
+      addSideAirScoop(mirror, intakeFinish, dark);
+      const wingSide = new Group();
+      wingSide.scale.x = side;
+      wingAssembly.add(wingSide);
+      wingGroups.push(addWing(wingSide, side));
+      upperWings.push(addWing(wingSide, side, true));
+      addWingTruss(wingSide, interplaneBraceX);
+      const tail3 = new Group();
+      mirror.add(tail3);
+      tailGroups.push(tail3);
+      fixedFoil(tail3, "Fixed stabilizer root", tailplane2, spanSection(tailplane2, tailplane2[0][0], tailControl[0]), metal);
+      fixedFoil(tail3, "Fixed stabilizer tip", tailplane2, spanSection(tailplane2, tailControl[1], tailplane2.at(-1)[0]), tipFinish);
+      elevators.push(control2(tail3, "Elevator", tailplane2, tailControl, metal, side, "Horizontal stabilizer", seamFinish));
+      addTopPanelLines(tail3, tailplane2, tailPanelLines, panelFinish);
+      strut(wingSide, "High-wing support strut", wingBraceRoot, wingBraceTip, 0.081, metal);
+      strut(wingSide, "Engine support strut", engineBraceRoot, engineBraceTip, 0.081, metal);
+      wingtipLights.push(part2(group, "Wingtip light", new SphereGeometry(0.075, 12, 8), goldFinish, primaryWingletLight(MAX8_WINGTIP_LIGHT, side)));
+      addRadialNacelle(wingSide, tipFinish, dark);
+      propellers.push(addScimitarPropeller(wingSide, bladeGeometry, bladeFinish, spinnerFinish));
+      addPrimaryFuelTanks(wingSide);
+      axial(mirror, "Main landing gear sponson", [
+        [-2.34, 0.035, 0.035],
+        [-1.65, 0.39, 0.3],
+        [-0.72, 0.66, 0.49],
+        [0.17, 0.68, 0.52],
+        [1.08, 0.61, 0.43],
+        [1.71, 0.36, 0.27],
+        [2.25, 0.045, 0.042]
+      ], gearFairingFinish, [Math.abs(GOONEY_GEAR[1].x), -0.59, 0]);
+    }
+    for (const [index, { x, z, radius, width, track }] of GOONEY_GEAR.entries()) {
+      const gear = new Group();
+      gear.name = index === 0 ? "Nose landing gear" : "Main landing gear";
+      const downY = radius - GOONEY.groundClearance;
+      gear.position.set(x, downY, z);
+      group.add(gear);
+      gearLegs.push(gear);
+      strut(gear, "Oleo strut", [0, 0.1, 0], [0, index === 0 ? 1.16 : 1.02, 0.13], 0.074, goldFinish);
+      for (const offset of [-track / 2, track / 2]) {
+        const wheel = part2(gear, "Landing gear tire", new CylinderGeometry(radius, radius, width, 32), rubber, [offset, 0, 0]);
+        wheel.rotation.z = Math.PI / 2;
+        wheels.push(wheel);
+        const hub = part2(gear, "Wheel hub", new CylinderGeometry(radius * 0.56, radius * 0.56, width + 0.02, 24), metal, [offset, 0, 0]);
+        hub.rotation.z = Math.PI / 2;
+      }
+    }
+    const aircraft2 = {
+      group,
+      flaps,
+      ailerons,
+      elevators,
+      rudder,
+      rudderAxis: new Vector3(0, 1, 0.22).normalize(),
+      propellers,
+      propeller: propellers[0],
+      wheels,
+      wheelGear: gearLegs,
+      bodyPoint: (point) => point.slice(),
+      floatFinish: { skin: wingFinish, hardware: tipFinish, stripe: tipFinish, pinstripe: goldFinish },
+      pilotEye: [-0.42, 0.74, -8.9],
+      cockpitEye: [-0.42, 0.75, -8.52],
+      cockpitPitch: 0.14,
+      cockpitFov: 72,
+      dashboardPose: { position: [0, -0.17, -8.85], scale: [1.16, 0.75, 0.84] },
+      cameraSpan: wingSpan,
+      chaseTargetHeight: 0.55,
+      chaseTargetZ: 0,
+      chaseFrameRadius: primaryTipX + 0.9
+    };
+    addAircraftLights(aircraft2, {
+      tailLights: false,
+      rearStrobeZ: fuselage2.at(-1)[0] - 0.12,
+      wingStrobeMounts: [-1, 1].map((side) => primaryWingletLight(MAX8_WINGTIP_STROBE, side))
+    });
+    const wingStrobes = aircraft2.strobes.slice(0, 2).map(({ lens }) => lens);
+    addWingFlex(aircraft2, wingGroups, [...wingtipLights, ...wingStrobes, ...fuelTankMounts], wingSpan / 2, { flexRoot: braceStation, normalLoadTipRise: 0.72 });
+    addWingFlex(aircraft2, upperWings, [], GOONEY.upperSpan / 2, { flexRoot: interplaneBraceX, normalLoadTipRise: 0.34, maxDrop: 0.18, maxRise: 0.65 });
+    addWingFlex(aircraft2, tailGroups, [], tailplane2.at(-1)[0], {
+      flexRoot: tailControl[0],
+      normalLoadTipRise: 0.16,
+      maxDrop: 0.26,
+      maxRise: 0.22,
+      loadForState: (state) => -(0.42 + (state.elevator ?? 0) / GOONEY.elevatorLimit) * (state.aero?.qbar / 2500)
+    });
+    addLandingLights(aircraft2, "Gooney Bird landing lights", [-1, 1].map((side) => ({
+      name: "Wing landing light",
+      point: [side * 2.32, 1.37, -3.61 - GOONEY.wingForwardOffset],
+      facing: [0, 0, -1],
+      radius: 0.12,
+      down: 8,
+      power: 4400
+    })));
+    let gearTarget = 0;
+    aircraft2.gearPosition = 0;
+    aircraft2.gearControl = (onGround, _height, _verticalSpeed, _airborneTime, kias) => ({
+      direction: gearTarget === 0 ? "up" : "down",
+      enabled: !onGround && kias <= GOONEY.gearLimitKias
+    });
+    aircraft2.toggleGear = (...conditions) => {
+      if (aircraft2.gearControl(...conditions).enabled) gearTarget = 1 - gearTarget;
+    };
+    aircraft2.updateGear = (dt, onGround) => {
+      if (onGround) gearTarget = 0;
+      const position = onGround ? 0 : MathUtils.damp(aircraft2.gearPosition, gearTarget, 3.3, dt);
+      aircraft2.gearPosition = Math.abs(position - gearTarget) < 3e-3 ? gearTarget : position;
+      gearLegs.forEach((gear, i) => {
+        const { x, z, radius } = GOONEY_GEAR[i];
+        const fold = aircraft2.gearPosition, side = Math.sign(x), noseGear = i === 0;
+        gear.position.set(
+          mix2(x, side * 0.75, fold),
+          mix2(radius - GOONEY.groundClearance, noseGear ? -0.58 : -0.43, fold),
+          z + (noseGear ? 0.95 : 0.49) * fold
+        );
+        gear.rotation.z = side * 0.82 * fold;
+        gear.rotation.x = noseGear ? -0.74 * fold : 0;
+        gear.visible = fold < 1;
+      });
     };
     return aircraft2;
   }
@@ -37997,10 +40886,10 @@ dc3SkinAngle=uv.y*${tau};`
   var taxiLightSpacing = 18;
   var taxiEdgeLightOffset = 1.2;
   function keepSteadyGlowVisible(light, viewport) {
-    const { material: material2, isPoints } = light;
+    const { material: material4, isPoints } = light;
     light.onBeforeRender = (renderer2) => renderer2.getCurrentViewport(viewport.value);
-    material2.customProgramCacheKey = () => isPoints ? "steady-airport-points" : "steady-airport-sprite";
-    material2.onBeforeCompile = (shader) => {
+    material4.customProgramCacheKey = () => isPoints ? "steady-airport-points" : "steady-airport-sprite";
+    material4.onBeforeCompile = (shader) => {
       shader.uniforms.steadyLightViewport = viewport;
       shader.vertexShader = `uniform vec4 steadyLightViewport;
 const float steadyLightMinimum = 5.0;
@@ -38008,7 +40897,7 @@ varying float steadyLightDepth;
 ` + shader.vertexShader;
       const fade = "diffuseColor.a *= 1.0 - smoothstep(7000.0, 12500.0, steadyLightDepth);";
       if (isPoints) {
-        shader.uniforms.steadyLightWorldSize = { value: material2.size };
+        shader.uniforms.steadyLightWorldSize = { value: material4.size };
         shader.vertexShader = "uniform float steadyLightWorldSize;\n varying vec3 steadyLightPoint;\n" + shader.vertexShader.replace("#include <logdepthbuf_vertex>", `
         steadyLightDepth = max(-mvPosition.z, 0.001);
         float diameter = max(steadyLightMinimum, steadyLightWorldSize * projectionMatrix[1][1] * steadyLightViewport.w / (2.0 * steadyLightDepth));
@@ -38048,12 +40937,12 @@ ${fade}`);
     papiTexture.minFilter = papiTexture.magFilter = LinearFilter;
     const viewport = { value: new Vector4() };
     const housingMaterial = new MeshStandardMaterial({ color: 7500650, roughness: 0.85 });
-    const white = new Color(16774367), red = new Color(16717840), green = new Color(1638224);
+    const white = new Color(16774367), red2 = new Color(16717840), green2 = new Color(1638224);
     function batch(name, positions, color) {
       const geometry = new BufferGeometry();
       geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
-      const material2 = new PointsMaterial({ color, map: texture, size: 3, transparent: true, opacity: 0.95, blending: AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
-      const points = new Points(geometry, material2);
+      const material4 = new PointsMaterial({ color, map: texture, size: 3, transparent: true, opacity: 0.95, blending: AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
+      const points = new Points(geometry, material4);
       points.name = name;
       active.add(points);
       batches.push(points);
@@ -38143,8 +41032,8 @@ ${fade}`);
         for (let i = 0; i < 8; i++) {
           const [lx, lz] = runwayPoint(airport, (i / 7 - 0.5) * (width - 4), thresholdAlong), ly = runwayY(lz);
           fixture(lx, ly, lz);
-          lamp(greenRow, "Green threshold light", lx, ly, lz, green);
-          lamp(redRow, "Red runway end light", lx, ly, lz, red);
+          lamp(greenRow, "Green threshold light", lx, ly, lz, green2);
+          lamp(redRow, "Red runway end light", lx, ly, lz, red2);
         }
         ends.push({ airport, threshold, thresholdAlong, end, greenRow, redRow });
         const papiAlong = thresholdAlong - end * PAPI_THRESHOLD_INSET, [, pz2] = runwayPoint(airport, 0, papiAlong), boxes = [];
@@ -38152,7 +41041,7 @@ ${fade}`);
         for (let i = 3; i >= 0; i--) {
           const [px2, boxZ] = runwayPoint(airport, -end * (width / 2 + 16 + crossingClearance + i * 7), papiAlong), ly = runwayY(boxZ);
           fixture(px2, ly, boxZ);
-          const light = lamp(papiLights, "PAPI approach light", px2, ly, boxZ, red, 6);
+          const light = lamp(papiLights, "PAPI approach light", px2, ly, boxZ, red2, 6);
           light.material.map = papiTexture;
           light.material.blending = NormalBlending;
           light.visible = false;
@@ -38172,7 +41061,7 @@ ${fade}`);
       const arm = new Mesh(new BoxGeometry(2.5, 0.5, 0.65), housingMaterial);
       head.add(arm);
       const w = lamp(head, "Airport beacon white", 1.3, 0, 0, white, 18, false);
-      const g = lamp(head, "Airport beacon green", -1.3, 0, 0, green, 18, false);
+      const g = lamp(head, "Airport beacon green", -1.3, 0, 0, green2, 18, false);
       for (const flash of [w, g]) flash.material.color.multiplyScalar(1.45);
       beacons.push({ head, white: w, green: g });
     }
@@ -38208,7 +41097,7 @@ ${fade}`);
         p.whiteCount = papiWhiteCount(Math.atan2(approachEye.y - p.y, approachDistance) / D);
         p.boxes.forEach((box4, i) => {
           box4.visible = inSector;
-          box4.material.color.copy(i < p.whiteCount ? white : red);
+          box4.material.color.copy(i < p.whiteCount ? white : red2);
         });
       }
       if (!active.visible) return;
@@ -38952,7 +41841,7 @@ ${fade}`);
 
   // delivery-trucks.js
   var HOME_PICKUP_WHEELS = { frontAxleZ: -1.66, rearAxleZ: 1.68, tireWidth: 0.26 };
-  function material(color, roughness = 0.72) {
+  function material3(color, roughness = 0.72) {
     return new MeshStandardMaterial({ color, roughness });
   }
   function addMesh(group, geometry, finish, x, y, z) {
@@ -39012,17 +41901,17 @@ ${fade}`);
   function buildTruck(postal) {
     const truck = new Group();
     truck.name = postal ? "Ridgeview post office truck" : "Southdell delivery truck";
-    const paint = material(postal ? 15657696 : 13052193, 0.34);
-    const cargo = material(11018265, 0.52);
-    const cream = material(15327177, 0.55);
-    const glass = material(2113091, 0.23);
-    const tire = material(2237221, 0.95);
-    const steel = material(7830394, 0.46);
-    const chassis = material(2632236);
-    const red = material(11215915);
-    const blue = material(2513295);
-    const amber = material(15571778);
-    const lamp = material(16380372);
+    const paint = material3(postal ? 15657696 : 13052193, 0.34);
+    const cargo = material3(11018265, 0.52);
+    const cream = material3(15327177, 0.55);
+    const glass = material3(2113091, 0.23);
+    const tire = material3(2237221, 0.95);
+    const steel = material3(7830394, 0.46);
+    const chassis = material3(2632236);
+    const red2 = material3(11215915);
+    const blue = material3(2513295);
+    const amber = material3(15571778);
+    const lamp = material3(16380372);
     const width = postal ? 2.08 : 2.45;
     const height = postal ? 2.78 : 3.39;
     const depth = postal ? 3.24 : 3.72;
@@ -39081,14 +41970,14 @@ ${fade}`);
       box2(truck, 0.095, 0.26, 0.16, chassis, sideX + side * 0.31, doorY - 0.13, doorZ - 0.38);
       box2(truck, 0.33, postal ? 0.19 : 0.27, 0.065, lamp, side * width * 0.37, postal ? 0.89 : 1.19, front2 - 0.088);
       if (postal) box2(truck, 0.18, 0.09, 0.065, amber, side * width * 0.42, 1, front2 - 0.066);
-      box2(truck, 0.15, 0.19, 0.05, red, side * width * 0.41, 0.83, rear + 0.04);
+      box2(truck, 0.15, 0.19, 0.05, red2, side * width * 0.41, 0.83, rear + 0.04);
       for (const axle of [front2 + 0.85, rear - (postal ? 0.79 : 1.4)]) {
         addMesh(truck, new CylinderGeometry(rim, rim, 0.24, 18), tire, side * (width / 2 - 0.03), rim, axle).rotation.z = Math.PI / 2;
         addMesh(truck, new CylinderGeometry(rim * 0.52, rim * 0.52, 0.045, 12), steel, side * (width / 2 + 0.093), rim, axle).rotation.z = Math.PI / 2;
       }
       if (postal) {
         const stripeZ = (boxStart + rear) / 2;
-        box2(truck, 0.028, 0.09, depth - 0.03, red, sideX, 1.38, stripeZ);
+        box2(truck, 0.028, 0.09, depth - 0.03, red2, sideX, 1.38, stripeZ);
         box2(truck, 0.028, 0.09, depth - 0.03, blue, sideX, 1.25, stripeZ);
       } else {
         box2(truck, 0.028, 0.14, depth - 0.03, cream, sideX, 1.95, boxCenter);
@@ -39101,15 +41990,15 @@ ${fade}`);
   function makeHomePickup({ bodyColor = 12921891, bedColor = 6757914 } = {}) {
     const truck = new Group();
     truck.name = "Last Flight Home vintage pickup";
-    const bodyPaint2 = material(bodyColor, 0.32);
-    const bed = material(bedColor, 0.65);
-    const chrome = material(12502211, 0.28);
-    const rubber = material(2237220, 0.9);
-    const glass = material(2638410, 0.23);
+    const bodyPaint2 = material3(bodyColor, 0.32);
+    const bed = material3(bedColor, 0.65);
+    const chrome = material3(12502211, 0.28);
+    const rubber = material3(2237220, 0.9);
+    const glass = material3(2638410, 0.23);
     glass.side = DoubleSide;
-    const headlight = material(16772818, 0.24);
-    const taillight = material(11021345, 0.26);
-    const amber = material(15115081, 0.3);
+    const headlight = material3(16772818, 0.24);
+    const taillight = material3(11021345, 0.26);
+    const amber = material3(15115081, 0.3);
     cabBody(truck, 1.87, [
       [-2.56, 0.52],
       [-2.56, 1.13],
@@ -39201,8 +42090,8 @@ ${fade}`);
       }
       const beacon = addMesh(parking2, new OctahedronGeometry(1.3), beaconPaint, hangar ? hangar.doorOffset + 2.5 : 0, 5, 0);
       beacon.name = "Handoff marker";
-      parking2.traverse((part2) => {
-        part2.castShadow = false;
+      parking2.traverse((part3) => {
+        part3.castShadow = false;
       });
       parking2.visible = false;
       scene2.add(parking2);
@@ -39290,8 +42179,8 @@ ${fade}`);
         canvas.height = 1024;
         canvas.width = Math.round(canvas.height * (maxZ - minZ) / (maxY - minY));
         const c = canvas.getContext("2d");
-        const green = aircraft2.group.userData.livery === "classic";
-        if (!green) {
+        const green2 = aircraft2.group.userData.livery === "classic";
+        if (!green2) {
           const spacing = canvas.height * 0.105 / (maxY - minY);
           c.save();
           c.strokeStyle = "#707b80";
@@ -39317,9 +42206,9 @@ ${fade}`);
       geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
       geometry.setAttribute("uv", new Float32BufferAttribute(uv, 2));
       geometry.computeVertexNormals();
-      const material2 = new MeshStandardMaterial({ map: texture, roughness: aircraft2.group.userData.livery === "classic" ? 0.88 : 0.45, metalness: aircraft2.group.userData.livery === "classic" ? 0 : 0.35, envMap: skin.material.envMap, envMapIntensity: 0.55, transparent: true, depthWrite: false, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-      material2.userData.cessnaEnvironment = skin.material.userData.cessnaEnvironment;
-      const decal = new Mesh(geometry, material2);
+      const material4 = new MeshStandardMaterial({ map: texture, roughness: aircraft2.group.userData.livery === "classic" ? 0.88 : 0.45, metalness: aircraft2.group.userData.livery === "classic" ? 0 : 0.35, envMap: skin.material.envMap, envMapIntensity: 0.55, transparent: true, depthWrite: false, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+      material4.userData.cessnaEnvironment = skin.material.userData.cessnaEnvironment;
+      const decal = new Mesh(geometry, material4);
       decal.name = (side < 0 ? "Left" : "Right") + " rudder ribs and ID";
       decal.userData.rudderMarking = true;
       decal.userData.registration = REGISTRATION;
@@ -39469,13 +42358,13 @@ ${fade}`);
       return point;
     }));
   }
-  function addRecessedIntakes(group, fuselage, hullMaterial, spinnerRadius) {
-    const geometry = fuselage.geometry, noseZ = geometry.attributes.position.getZ(0);
+  function addRecessedIntakes(group, fuselage3, hullMaterial, spinnerRadius) {
+    const geometry = fuselage3.geometry, noseZ = geometry.attributes.position.getZ(0);
     const aperture = inletShape(noseZ, spinnerRadius);
     const outline = new Shape(geometry.userData.noseOutline.map(([x, y]) => new Vector2(x, y)));
     outline.closePath();
     outline.holes.push(aperture);
-    function face(shape, material2, z, name, parent = group) {
+    function face(shape, material4, z, name, parent = group) {
       const g = new ShapeGeometry(shape, 12), pos = g.attributes.position, uv = g.attributes.uv;
       for (let i = 0; i < pos.count; i++) {
         const [x, y] = bodyPoint([pos.getX(i), pos.getY(i), z]);
@@ -39488,7 +42377,7 @@ ${fade}`);
       }
       g.translate(0, 0, z);
       g.computeVertexNormals();
-      const mesh4 = new Mesh(g, material2);
+      const mesh4 = new Mesh(g, material4);
       mesh4.name = name;
       parent.add(mesh4);
       return mesh4;
@@ -39539,10 +42428,10 @@ ${fade}`);
       }
       lipMesh.geometry.setAttribute("spinnerClearance", new Float32BufferAttribute(clearance, 2));
       for (const offset of [-0.34, -0.255, -0.17, -0.085, 0, 0.085, 0.17, 0.255, 0.34]) {
-        const fin2 = new Mesh(new BoxGeometry(0.011, 0.1, 0.012), fins);
-        fin2.position.set(cx + offset, cy, back2 - 8e-3);
-        fin2.name = "Recessed cooling fin";
-        intake.add(fin2);
+        const fin4 = new Mesh(new BoxGeometry(0.011, 0.1, 0.012), fins);
+        fin4.position.set(cx + offset, cy, back2 - 8e-3);
+        fin4.name = "Recessed cooling fin";
+        intake.add(fin4);
       }
     }
   }
@@ -39687,21 +42576,21 @@ float stripeDistance(float z,vec2 profile){
   return -1.0;
 }
 `;
-  function addRedCowling(group, fuselage, red) {
-    const geometry = fuselage.geometry.clone();
+  function addRedCowling(group, fuselage3, red2) {
+    const geometry = fuselage3.geometry.clone();
     geometry.setAttribute("paintSourcePosition", geometry.attributes.position.clone());
-    const material2 = red.clone();
-    material2.side = FrontSide;
-    material2.userData.paintEdgeBlend = true;
-    material2.transparent = true;
-    material2.polygonOffset = true;
-    material2.polygonOffsetFactor = -2;
-    material2.polygonOffsetUnits = -2;
-    const paint = new Mesh(geometry, material2);
+    const material4 = red2.clone();
+    material4.side = FrontSide;
+    material4.userData.paintEdgeBlend = true;
+    material4.transparent = true;
+    material4.polygonOffset = true;
+    material4.polygonOffsetFactor = -2;
+    material4.polygonOffsetUnits = -2;
+    const paint = new Mesh(geometry, material4);
     paint.name = "Red painted hood";
     paint.userData.noShadow = true;
     paint.renderOrder = -1;
-    material2.onBeforeCompile = (shader) => {
+    material4.onBeforeCompile = (shader) => {
       shader.uniforms.insetOutline = { value: insetOutline };
       shader.uniforms.sweep = { value: sweep };
       shader.uniforms.doorPaintEdge = { value: doorPaintEdge };
@@ -39734,7 +42623,7 @@ ${windshieldOpeningShader(-8e-3)}
       if(diffuseColor.a==0.0)discard;
     `);
     };
-    material2.customProgramCacheKey = () => "red-cowling-and-stripe-v23";
+    material4.customProgramCacheKey = () => "red-cowling-and-stripe-v23";
     group.add(paint);
   }
 
@@ -39808,8 +42697,8 @@ ${windshieldOpeningShader(-8e-3)}
   diffuseColor.a=foam*0.54*mix(1.0,shoreWaveStrength,lakeWaveReflectivity);
 `;
   function createRippleMaterial(time, waterColor, reflectivity, shore = false) {
-    const material2 = new MeshBasicMaterial({ transparent: true, depthWrite: false });
-    material2.onBeforeCompile = (shader) => {
+    const material4 = new MeshBasicMaterial({ transparent: true, depthWrite: false });
+    material4.onBeforeCompile = (shader) => {
       shader.uniforms.lakeWaveTime = time;
       shader.uniforms.lakeWaveReflectivity = reflectivity;
       shader.uniforms.lakeWaveLevel = { value: southdellLakeLevel };
@@ -39841,8 +42730,8 @@ ${windshieldOpeningShader(-8e-3)}
       diffuseColor.a*=mix(1.0,0.49+0.31*grazing,lakeWaveReflectivity);
       #include <opaque_fragment>`);
     };
-    material2.customProgramCacheKey = () => shore ? "southdell-shore-wavelets" : "southdell-wind-ripples";
-    return material2;
+    material4.customProgramCacheKey = () => shore ? "southdell-shore-wavelets" : "southdell-wind-ripples";
+    return material4;
   }
   function makeShoreRibbon() {
     const width = 16;
@@ -39912,11 +42801,11 @@ ${windshieldOpeningShader(-8e-3)}
     geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
-    const material2 = water.material.clone();
-    material2.color = water.material.color;
-    material2.transparent = false;
-    material2.vertexColors = false;
-    const subsurface = new Mesh(geometry, material2);
+    const material4 = water.material.clone();
+    material4.color = water.material.color;
+    material4.transparent = false;
+    material4.vertexColors = false;
+    const subsurface = new Mesh(geometry, material4);
     subsurface.name = "Water beneath the floats";
     subsurface.visible = false;
     return subsurface;
@@ -40460,13 +43349,13 @@ ${windshieldOpeningShader(-8e-3)}
         { yaw: -Math.PI / 2, setback: w / 2, span: d, offsets: [index % 2 ? -0.12 : 0.12] }
       ];
       const height = MathUtils.clamp(h * 0.22, 1.8, 2.75);
-      for (const { yaw: faceYaw, setback, span, offsets } of faces) {
+      for (const { yaw: faceYaw, setback, span: span2, offsets } of faces) {
         const yaw = faceYaw + (flipped ? Math.PI : 0);
         const facingX = Math.sin(yaw), facingZ = Math.cos(yaw);
-        const width = MathUtils.clamp(span * 0.13, 1.9, 2.8);
+        const width = MathUtils.clamp(span2 * 0.13, 1.9, 2.8);
         transform.rotation.y = yaw;
         for (const offset of offsets) {
-          const along = offset * span;
+          const along = offset * span2;
           transform.position.set(
             x + facingX * (setback + 0.06) + facingZ * along,
             AIRPORT.elevation + h * 0.65,
@@ -40919,14 +43808,14 @@ ${windshieldOpeningShader(-8e-3)}
     const leaves = new MeshStandardMaterial({ color: 5860419, roughness: 1, flatShading: true });
     const hedge = new InstancedMesh(new IcosahedronGeometry(1, 0), leaves, hedges.length);
     hedge.name = "Cloudrest garden hedges";
-    const part2 = new Object3D(), tone = new Color();
+    const part3 = new Object3D(), tone = new Color();
     for (const [i, [x, z, seed, yaw]] of hedges.entries()) {
       const variation = Math.sin(2.37 * seed);
-      part2.position.set(x + variation * 0.27, base + 0.71 + variation * 0.1, z);
-      part2.scale.set(1.05 + 0.14 * variation, 0.91 + 0.12 * variation, 1.75);
-      part2.rotation.y = yaw + variation * 0.3;
-      part2.updateMatrix();
-      hedge.setMatrixAt(i, part2.matrix);
+      part3.position.set(x + variation * 0.27, base + 0.71 + variation * 0.1, z);
+      part3.scale.set(1.05 + 0.14 * variation, 0.91 + 0.12 * variation, 1.75);
+      part3.rotation.y = yaw + variation * 0.3;
+      part3.updateMatrix();
+      hedge.setMatrixAt(i, part3.matrix);
       hedge.setColorAt(i, tone.setScalar(0.78 + variation * 0.12));
     }
     group.add(hedge);
@@ -41039,16 +43928,16 @@ ${windshieldOpeningShader(-8e-3)}
     );
     roof.name = "Cloudrest control tower hallway roof";
   }
-  function addPavement(group, material2, name, x, z, width, depth, y) {
-    const pavement = new Mesh(new PlaneGeometry(width, depth).rotateX(-Math.PI / 2), material2);
+  function addPavement(group, material4, name, x, z, width, depth, y) {
+    const pavement = new Mesh(new PlaneGeometry(width, depth).rotateX(-Math.PI / 2), material4);
     pavement.name = name;
     pavement.position.set(x, y, z);
     mapCloudrestAsphalt(pavement.geometry, x, z);
     pavement.receiveShadow = true;
     group.add(pavement);
   }
-  function sceneryPiece(group, geometry, material2, x, y, z, castShadow = false) {
-    const piece = new Mesh(geometry, material2);
+  function sceneryPiece(group, geometry, material4, x, y, z, castShadow = false) {
+    const piece = new Mesh(geometry, material4);
     piece.position.set(x, y, z);
     piece.receiveShadow = true;
     piece.castShadow = castShadow;
@@ -41557,9 +44446,9 @@ ${windshieldOpeningShader(-8e-3)}
     );
     for (const { x, z } of hangars) footprints.push([x, z, 48, 52, ground + 0.201]);
     const geometry = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-    const material2 = new MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false });
+    const material4 = new MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false });
     const patches = footprints.map(([x, z, w, d, y]) => [x, z, w + 8, d + 8, y]).concat(wornGrass);
-    const wear = new InstancedMesh(geometry, material2, patches.length);
+    const wear = new InstancedMesh(geometry, material4, patches.length);
     wear.name = "Cloudrest baked dirt and foundation wear";
     const transform = new Object3D();
     for (const [index, [x, z, w, d, y]] of patches.entries()) {
@@ -41679,8 +44568,8 @@ ${windshieldOpeningShader(-8e-3)}
     const edging = new MeshStandardMaterial({ color: 9800566, roughness: 0.95 });
     const limestone = new MeshStandardMaterial({ color: 13156520, roughness: 0.92 });
     const timber = new MeshStandardMaterial({ color: 6702901, roughness: 0.88 });
-    function add(geometry, material2, x, y, z, parent = details) {
-      const mesh4 = new Mesh(geometry, material2);
+    function add(geometry, material4, x, y, z, parent = details) {
+      const mesh4 = new Mesh(geometry, material4);
       mesh4.position.set(x, y, z);
       mesh4.receiveShadow = true;
       parent.add(mesh4);
@@ -41964,10 +44853,10 @@ ${windshieldOpeningShader(-8e-3)}
     map.needsUpdate = true;
     return { map, direction, casters, enabled: { value: 0 } };
   }
-  function receiveCloudrestShadows(material2, shadow) {
-    const baseCompile = material2.onBeforeCompile;
-    const baseKey = material2.customProgramCacheKey();
-    material2.onBeforeCompile = function(shader, renderer2) {
+  function receiveCloudrestShadows(material4, shadow) {
+    const baseCompile = material4.onBeforeCompile;
+    const baseKey = material4.customProgramCacheKey();
+    material4.onBeforeCompile = function(shader, renderer2) {
       baseCompile.call(this, shader, renderer2);
       shader.uniforms.cloudrestShadowEnabled = shadow.enabled;
       shader.uniforms.cloudrestShadowMap = { value: shadow.map };
@@ -41992,8 +44881,8 @@ ${windshieldOpeningShader(-8e-3)}
       #include <opaque_fragment>
     `);
     };
-    material2.customProgramCacheKey = () => `${baseKey}|cloudrest-fixed-shadow`;
-    material2.needsUpdate = true;
+    material4.customProgramCacheKey = () => `${baseKey}|cloudrest-fixed-shadow`;
+    material4.needsUpdate = true;
   }
 
   // cloudrest-pickup.js
@@ -42153,26 +45042,26 @@ ${windshieldOpeningShader(-8e-3)}
     };
   }
   var standard = (color, extra = {}) => new MeshStandardMaterial({ color, roughness: 0.88, ...extra });
-  function mesh3(parent, geometry, material2, x = 0, y = 0, z = 0) {
-    const m = new Mesh(geometry, material2);
+  function mesh3(parent, geometry, material4, x = 0, y = 0, z = 0) {
+    const m = new Mesh(geometry, material4);
     m.position.set(x, y, z);
     parent.add(m);
     return m;
   }
-  function box3(parent, w, h, d, material2, x, y, z) {
-    return mesh3(parent, new BoxGeometry(w, h, d), material2, x, y, z);
+  function box3(parent, w, h, d, material4, x, y, z) {
+    return mesh3(parent, new BoxGeometry(w, h, d), material4, x, y, z);
   }
   function makeTirePaintTexture(profile2, paintLine) {
     const random = randomGenerator(312691);
-    const { lerp: lerp5, smoothstep: smoothstep4 } = MathUtils;
+    const { lerp: lerp5, smoothstep: smoothstep5 } = MathUtils;
     function noiseField2(columns, rows) {
       const samples = Float32Array.from({ length: columns * (rows + 1) }, random);
       return (u, v) => {
         const x = u * columns, y = v * rows;
         const left = Math.floor(x) % columns, right = (left + 1) % columns;
         const bottom2 = Math.min(rows - 1, Math.floor(y));
-        const tx = smoothstep4(x - Math.floor(x), 0, 1);
-        const ty = smoothstep4(y - bottom2, 0, 1);
+        const tx = smoothstep5(x - Math.floor(x), 0, 1);
+        const ty = smoothstep5(y - bottom2, 0, 1);
         const a = bottom2 * columns, b = a + columns;
         return lerp5(
           lerp5(samples[a + left], samples[a + right], tx),
@@ -42197,9 +45086,9 @@ ${windshieldOpeningShader(-8e-3)}
         const u = (px2 + 0.5) / width;
         const patch2 = wear(u, v), stroke = brush(u, v), fleck = grain(u, v);
         const border = paintLine + (unevenEdge(u, v) - 0.5) * 0.032 + (stroke - 0.5) * 0.01;
-        const painted = smoothstep4(sidewallHeight, border - 4e-3, border + 6e-3);
-        const thinPaint = 0.99 - 0.28 * smoothstep4(patch2, 0.36, 0.77) - 0.06 * stroke;
-        const chips = smoothstep4(0.64 * patch2 + 0.24 * stroke + 0.12 * fleck, 0.65, 0.82);
+        const painted = smoothstep5(sidewallHeight, border - 4e-3, border + 6e-3);
+        const thinPaint = 0.99 - 0.28 * smoothstep5(patch2, 0.36, 0.77) - 0.06 * stroke;
+        const chips = smoothstep5(0.64 * patch2 + 0.24 * stroke + 0.12 * fleck, 0.65, 0.82);
         const coverage = painted * thinPaint * (1 - chips);
         const offset = (py2 * width + px2) * 4;
         for (let channel = 0; channel < 3; channel++) {
@@ -42290,30 +45179,32 @@ ${windshieldOpeningShader(-8e-3)}
       }
     }
   }
-  function makeAircraft({ livery = "classic" } = {}) {
-    if (livery === "jet") return makeJetAircraft();
-    if (livery === "dc3") return makeDC3Aircraft();
-    if (livery === "max8") return makeMax8Aircraft();
-    const polished = livery === "silver-red";
+  function makeAircraft({ livery: livery2 = "classic" } = {}) {
+    if (livery2 === "jet") return makeJetAircraft();
+    if (livery2 === "dc3") return makeDC3Aircraft();
+    if (livery2 === "max8") return makeMax8Aircraft();
+    if (livery2 === "c130") return makeC130Aircraft();
+    if (livery2 === "gooney") return makeGooneyAircraft();
+    const polished = livery2 === "silver-red";
     const metal = polished ? createBareMetalFinish() : null;
-    const group = new Group(), cream = polished ? standard(13357268, metal) : standard(15785912), teal = standard(polished ? 12392485 : 2317657, polished ? { roughness: 0.3, metalness: 0.25 } : {}), gold = standard(polished ? 13573673 : 14649159), dark = standard(2501418), glass = standard(1195051, { metalness: 0.25, roughness: 0.1, envMapIntensity: 0.75, side: DoubleSide });
+    const group = new Group(), cream = polished ? standard(13357268, metal) : standard(15785912), teal = standard(polished ? 12392485 : 2317657, polished ? { roughness: 0.3, metalness: 0.25 } : {}), gold2 = standard(polished ? 13573673 : 14649159), dark = standard(2501418), glass = standard(1195051, { metalness: 0.25, roughness: 0.1, envMapIntensity: 0.75, side: DoubleSide });
     glass.userData.cessnaEnvironment = polished;
     cream.userData.cessnaCoat = polished ? 0.36 : 0.1;
-    if (!polished) teal.userData.cessnaCoat = gold.userData.cessnaCoat = 0.15;
-    group.userData.livery = livery;
+    if (!polished) teal.userData.cessnaCoat = gold2.userData.cessnaCoat = 0.15;
+    group.userData.livery = livery2;
     group.name = "Strut-braced high-wing tourer";
-    function panel(parent, points, material2) {
+    function panel(parent, points, material4) {
       const g = new BufferGeometry();
       g.setAttribute("position", new Float32BufferAttribute(points.flat(), 3));
       const indices2 = [];
       for (let i = 1; i < points.length - 1; i++) indices2.push(0, i, i + 1);
       g.setIndex(indices2);
       g.computeVertexNormals();
-      return mesh3(parent, g, material2);
+      return mesh3(parent, g, material4);
     }
-    function rod2(parent, a, b, r, material2) {
+    function rod2(parent, a, b, r, material4) {
       const from = new Vector3(...a), to = new Vector3(...b), delta = to.clone().sub(from);
-      const m = mesh3(parent, new CylinderGeometry(r, r, delta.length(), 8), material2);
+      const m = mesh3(parent, new CylinderGeometry(r, r, delta.length(), 8), material4);
       m.position.copy(from.add(to).multiplyScalar(0.5));
       m.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), delta.normalize());
       m.userData.rodEnds = [a, b];
@@ -42339,7 +45230,7 @@ ${windshieldOpeningShader(-8e-3)}
       [4.1, 0.136, 0.172, -0.074]
     ];
     const cabinRoofRatio = (z) => z >= -0.95 && z <= 0.2 ? 0.9 : z === 0.65 ? 0.85 : 0.77;
-    const vertices = [], indices = [], bodyUV = [];
+    const vertices = [], indices = [], bodyUV3 = [];
     for (const [z, w, top2, bottom2] of sections) {
       const bevel = (top2 - bottom2) * 0.18, roofWidth = w * cabinRoofRatio(z), ring = [[roofWidth, top2], [-roofWidth, top2], [-w, top2 - bevel], [-w, bottom2 + bevel], [-w * 0.7, bottom2], [w * 0.7, bottom2], [w, bottom2 + bevel], [w, top2 - bevel]];
       for (let i = 0; i <= 8; i++) {
@@ -42350,7 +45241,7 @@ ${windshieldOpeningShader(-8e-3)}
           v = x < 0 ? 0.3125 - height : 0.8125 + height - (i === 0 ? 1 : 0);
         }
         vertices.push(x, y, z);
-        bodyUV.push((z + 3.4) / 7.95, v);
+        bodyUV3.push((z + 3.4) / 7.95, v);
       }
     }
     const roofStart = vertices.length / 3, roofNormalPairs = [];
@@ -42359,7 +45250,7 @@ ${windshieldOpeningShader(-8e-3)}
       const [finishedX, , finishedZ] = bodyPoint([x, y, z]);
       roofNormalPairs.push([vertices.length / 3, ring * 9 + (edge === 0 ? 8 : 1)]);
       vertices.push(x, y, z);
-      bodyUV.push((finishedZ + 3.4) / 7.95, 0.0625 - finishedX / 9);
+      bodyUV3.push((finishedZ + 3.4) / 7.95, 0.0625 - finishedX / 9);
     }
     for (let ring = 0; ring < sections.length - 1; ring++) for (let p = 0; p < 8; p++) {
       const roof = polished && p === 0;
@@ -42371,14 +45262,14 @@ ${windshieldOpeningShader(-8e-3)}
       for (let i = 0; i < 8; i++) {
         const j = (ring * 9 + i) * 3;
         vertices.push(vertices[j], vertices[j + 1], vertices[j + 2]);
-        bodyUV.push((vertices[j] + 0.73) / 7.95, (vertices[j + 1] + 0.64) / 5);
+        bodyUV3.push((vertices[j] + 0.73) / 7.95, (vertices[j + 1] + 0.64) / 5);
       }
       for (let i = 1; i < 7; i++) indices.push(offset, offset + (ring === 0 ? i + 1 : i), offset + (ring === 0 ? i : i + 1));
     }
     const fuselageGeometry = new BufferGeometry();
     fuselageGeometry.setAttribute("position", new Float32BufferAttribute(vertices, 3));
     fuselageGeometry.setIndex(indices);
-    fuselageGeometry.setAttribute("uv", new Float32BufferAttribute(bodyUV, 2));
+    fuselageGeometry.setAttribute("uv", new Float32BufferAttribute(bodyUV3, 2));
     fuselageGeometry.computeVertexNormals();
     fuselageGeometry.userData.roofNormalPairs = roofNormalPairs;
     const normals = fuselageGeometry.attributes.normal;
@@ -42395,10 +45286,10 @@ ${windshieldOpeningShader(-8e-3)}
     }
     const fuselageMaterial = hullMaterial.clone();
     fuselageMaterial.shadowSide = FrontSide;
-    const fuselage = mesh3(group, fuselageGeometry, fuselageMaterial);
-    fuselage.name = "Tapered fuselage";
+    const fuselage3 = mesh3(group, fuselageGeometry, fuselageMaterial);
+    fuselage3.name = "Tapered fuselage";
     const classicStripes = [];
-    if (!polished) for (const side of [-1, 1]) for (const [material2, offset, height] of [[teal, 0, 0.12], [gold, 0.11, 0.025]]) {
+    if (!polished) for (const side of [-1, 1]) for (const [material4, offset, height] of [[teal, 0, 0.12], [gold2, 0.11, 0.025]]) {
       const points = [], stripIndices = [];
       sections.forEach(([z, w], i) => {
         const center = polished ? z < 1.4 ? 0.26 : 0.07 : z < 1.4 ? -0.12 : 0.02, scale = polished ? Math.max(0.1, w / 0.73) : 1 - i / sections.length * 0.65;
@@ -42412,11 +45303,11 @@ ${windshieldOpeningShader(-8e-3)}
       g.setAttribute("position", new Float32BufferAttribute(points, 3));
       g.setIndex(stripIndices);
       g.computeVertexNormals();
-      const m = material2.clone();
+      const m = material4.clone();
       m.side = DoubleSide;
       classicStripes.push(mesh3(group, g, m));
     }
-    function addSeam(name, points, width, material2, paired = false) {
+    function addSeam(name, points, width, material4, paired = false) {
       const vertices2 = [], indices2 = [], offset = new Vector3(), normal = new Vector3();
       for (let i = 0; i < points.length - 1; i += paired ? 2 : 1) {
         const a = points[i], b = points[i + 1], x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
@@ -42437,7 +45328,7 @@ ${windshieldOpeningShader(-8e-3)}
       geometry.setAttribute("position", new Float32BufferAttribute(vertices2, 3));
       geometry.setIndex(indices2);
       geometry.computeVertexNormals();
-      const line = mesh3(group, geometry, material2);
+      const line = mesh3(group, geometry, material4);
       line.name = name;
       line.userData.noShadow = true;
     }
@@ -42449,7 +45340,7 @@ ${windshieldOpeningShader(-8e-3)}
       const width = y > top2 - bevel ? MathUtils.lerp(roofWidth, w, (top2 - y) / bevel) : y < bottom2 + bevel ? w * (0.7 + 0.3 * (y - bottom2) / bevel) : w;
       return [side * (width + 0.012), y, z];
     }
-    fuselage.updateMatrixWorld(true);
+    fuselage3.updateMatrixWorld(true);
     const windowGlass = glass.clone();
     windowGlass.color.set(1195051);
     windowGlass.emissive.set(334350);
@@ -42464,7 +45355,7 @@ ${windshieldOpeningShader(-8e-3)}
     surroundMaterial.polygonOffsetUnits = -1;
     function skinAt(point, normal) {
       const origin = point.clone().addScaledVector(normal, 3);
-      return new Raycaster(origin, normal.clone().negate()).intersectObject(fuselage, false)[0];
+      return new Raycaster(origin, normal.clone().negate()).intersectObject(fuselage3, false)[0];
     }
     function windowBezel(border, name, projectionNormals, paintSill = false) {
       const corners = border.slice(0, -1).map((p) => new Vector3(...p)), center = new Vector3();
@@ -42541,7 +45432,7 @@ ${windshieldOpeningShader(-8e-3)}
     }
     function windowPoint(side, y, z) {
       const ray = new Raycaster(new Vector3(side * 2, y, z), new Vector3(-side, 0, 0));
-      const hit = ray.intersectObject(fuselage, false)[0];
+      const hit = ray.intersectObject(fuselage3, false)[0];
       return [hit ? hit.point.x + side * 0.018 : sideSurface(side, y, z)[0], y, z];
     }
     function sideWindow(side, profile2, name) {
@@ -42645,7 +45536,7 @@ ${windshieldOpeningShader(-8e-3)}
       path.lineTo(-0.69, -0.033);
       path.quadraticCurveTo(-0.69, 0.073, -0.8, 0.073);
       const samples = path.getSpacedPoints(Math.ceil(path.getLength() / 0.012)).slice(0, -1);
-      const skin = [fuselage, ...classicStripes];
+      const skin = [fuselage3, ...classicStripes];
       for (const side of [-1, 1]) {
         const vertices2 = [], indices2 = [];
         const ray = new Raycaster(new Vector3(), new Vector3(-side, 0, 0));
@@ -42702,11 +45593,11 @@ ${windshieldOpeningShader(-8e-3)}
       const t = (z - tipApexZ) / (aileronTipTrailingZ - tipApexZ);
       return 6.24 - trailingInset * t ** tipSweepPower;
     }
-    const wing3 = mesh3(group, cessnaWingGeometry([[-tipJoin, tipLeading], [-2.75, -0.95], [2.75, -0.95], [tipJoin, tipLeading], [tipJoin, tipRootTrailing], [flapBreak, flapTrailing], [-flapBreak, flapTrailing], [-tipJoin, tipRootTrailing]], wingTrailingAt), cream, 0, wingBaseY, 0);
-    wing3.name = "Tapered high wing";
-    wing3.userData.roundedLeadingEdge = true;
+    const wing4 = mesh3(group, cessnaWingGeometry([[-tipJoin, tipLeading], [-2.75, -0.95], [2.75, -0.95], [tipJoin, tipLeading], [tipJoin, tipRootTrailing], [flapBreak, flapTrailing], [-flapBreak, flapTrailing], [-tipJoin, tipRootTrailing]], wingTrailingAt), cream, 0, wingBaseY, 0);
+    wing4.name = "Tapered high wing";
+    wing4.userData.roundedLeadingEdge = true;
     const flaps = [], ailerons = [], elevators = [], ribbedControls = /* @__PURE__ */ new Map();
-    wing3.updateMatrixWorld(true);
+    wing4.updateMatrixWorld(true);
     for (const side of [-1, 1]) {
       const hinge = new Group();
       hinge.name = side < 0 ? "Left flap" : "Right flap";
@@ -42749,18 +45640,18 @@ ${windshieldOpeningShader(-8e-3)}
       ailerons.push(aileron);
       const tipPlanform = [[side * tipJoin, tipLeading], [side * 6.24, tipLeading], [side * 6.24, tipTrailing], [side * tipJoin, tipRootTrailing]];
       const tipTrailingAt = (x) => MathUtils.lerp(aileronTrailingAt(tipJoin), aileronTipTrailingZ, (x - tipJoin) / (6.24 - tipJoin));
-      const tip = mesh3(group, cessnaWingGeometry(tipPlanform, tipTrailingAt, wingtipEdge), gold, 0, wingBaseY, 0);
+      const tip = mesh3(group, cessnaWingGeometry(tipPlanform, tipTrailingAt, wingtipEdge), gold2, 0, wingBaseY, 0);
       tip.name = (side < 0 ? "Left" : "Right") + " red wingtip";
       tip.userData.roundedLeadingEdge = true;
       const strutSpan = side * 2.85, strutZ = wingLeadingAt(Math.abs(strutSpan)) + 0.12;
       const strutMountZ = bodySourceZAt(wingPoint([strutSpan, 0, strutZ])[2]), strutMountY = doorSillY + 0.12;
       const doorMount = sideSurface(side, bodySourceYAt(strutMountZ, strutMountY), strutMountZ);
       doorMount[0] -= side * 0.042;
-      const wingSeat = new Raycaster(new Vector3(strutSpan, 0, strutZ), new Vector3(0, 1, 0)).intersectObject(wing3, false)[0];
+      const wingSeat = new Raycaster(new Vector3(strutSpan, 0, strutZ), new Vector3(0, 1, 0)).intersectObject(wing4, false)[0];
       if (!wingSeat) throw new Error("The strut needs a wing mounting surface");
-      const strut = rod2(group, doorMount, [strutSpan, wingSeat.point.y + 0.025, strutZ], 0.045, polished ? cream : teal);
-      strut.name = (side < 0 ? "Left" : "Right") + " wing strut";
-      strut.userData.wingStrut = true;
+      const strut2 = rod2(group, doorMount, [strutSpan, wingSeat.point.y + 0.025, strutZ], 0.045, polished ? cream : teal);
+      strut2.name = (side < 0 ? "Left" : "Right") + " wing strut";
+      strut2.userData.wingStrut = true;
       const lightX = side * 6.1492, lightZ = tipApexZ;
       tip.updateMatrixWorld(true);
       const lightMount = new Raycaster(new Vector3(lightX, 2, lightZ), new Vector3(0, -1, 0)).intersectObject(tip, false)[0];
@@ -42780,7 +45671,7 @@ ${windshieldOpeningShader(-8e-3)}
     const trailingAt = (x) => MathUtils.lerp(4.96, 4.7, (x - rootCorner) / (trailingCorner - rootCorner));
     const outerHingeSpan = 1.99, outerHingeEnd = 4.116;
     const outerSpanAt = (z) => MathUtils.lerp(trailingCorner, outerHingeSpan, (4.7 - z) / (4.7 - outerHingeEnd));
-    const tailStations = [
+    const tailStations2 = [
       [0, 3.2, 4.62],
       [0.15, 3.22, 4.132],
       [rootCorner, 3.233, 4.62, trailingAt(rootCorner)],
@@ -42791,15 +45682,15 @@ ${windshieldOpeningShader(-8e-3)}
       [outerSpanAt(4.39), 3.545, 4.24, 4.39],
       [outerHingeSpan, 3.62, outerHingeEnd]
     ].map(([x, leading, sectionEnd, movingEnd = sectionEnd]) => [x, leading, tailHinge, sectionEnd, movingEnd - sectionEnd]);
-    const elevatorTipStations = tailStations.filter(([x]) => x >= paintLine);
+    const elevatorTipStations = tailStations2.filter(([x]) => x >= paintLine);
     const fixedTipStations = [
       ...elevatorTipStations,
       [1.995, 3.635, 4.02, 4.116],
       [2.012, 3.69, 3.935, 4.116],
       [2.02, 3.77, 3.82, 4.116]
     ];
-    const stationsOnSide = (stations2, side) => side > 0 ? stations2 : stations2.map(([x, ...chord]) => [-x, ...chord]).reverse();
-    const inboardStations = tailStations.filter(([x]) => x <= paintLine);
+    const stationsOnSide = (stations2, side) => side > 0 ? stations2 : stations2.map(([x, ...chord2]) => [-x, ...chord2]).reverse();
+    const inboardStations = tailStations2.filter(([x]) => x <= paintLine);
     const stabilizerStations = [...stationsOnSide(inboardStations.slice(1), -1), ...inboardStations];
     const stabilizer = mesh3(group, horizontalTailGeometry(stabilizerStations, false, 1, { capStart: false, capEnd: false }), cream, 0, tailY);
     stabilizer.name = "Horizontal stabilizer";
@@ -42807,7 +45698,7 @@ ${windshieldOpeningShader(-8e-3)}
       const label = side < 0 ? "Left" : "Right";
       const tipCaps = { capStart: side < 0, capEnd: side > 0 };
       const innerCaps = { capStart: side > 0, capEnd: side < 0 };
-      const fixedTip = mesh3(stabilizer, horizontalTailGeometry(stationsOnSide(fixedTipStations, side), false, 1, tipCaps), gold);
+      const fixedTip = mesh3(stabilizer, horizontalTailGeometry(stationsOnSide(fixedTipStations, side), false, 1, tipCaps), gold2);
       fixedTip.name = label + " red stabilizer tip";
       const elevator = new Group();
       elevator.name = label + " elevator";
@@ -42817,14 +45708,14 @@ ${windshieldOpeningShader(-8e-3)}
       const elevatorSkin = mesh3(elevator, elevatorGeometry(inboardStations.slice(1), innerCaps), polished ? cream : teal);
       elevatorSkin.name = "Elevator airfoil";
       if (polished) ribbedControls.set(elevatorSkin, null);
-      const elevatorTip2 = mesh3(elevator, elevatorGeometry(elevatorTipStations, tipCaps), gold);
+      const elevatorTip2 = mesh3(elevator, elevatorGeometry(elevatorTipStations, tipCaps), gold2);
       elevatorTip2.name = label + " red elevator tip";
       elevators.push(elevator);
     }
-    function quadratic(a, control2, b, steps = 10) {
+    function quadratic(a, control3, b, steps = 10) {
       return Array.from({ length: steps }, (_, i) => {
         const t = (i + 1) / steps;
-        return a.map((v, k) => (1 - t) * (1 - t) * v + 2 * (1 - t) * t * control2[k] + t * t * b[k]);
+        return a.map((v, k) => (1 - t) * (1 - t) * v + 2 * (1 - t) * t * control3[k] + t * t * b[k]);
       });
     }
     const rudderHinge = 4.179, finCrown = 1.97, paintEdge = 1.84;
@@ -42851,9 +45742,9 @@ ${windshieldOpeningShader(-8e-3)}
       geometry.computeVertexNormals();
       return geometry;
     }
-    const tail2 = mesh3(group, tailCrownGeometry(tailOutline, 0.1, paintEdge), polished ? cream : teal);
-    tail2.name = "Swept vertical tail";
-    const tailCap = mesh3(group, tailCrownGeometry(tailOutline, paintEdge, finCrown), gold);
+    const tail3 = mesh3(group, tailCrownGeometry(tailOutline, 0.1, paintEdge), polished ? cream : teal);
+    tail3.name = "Swept vertical tail";
+    const tailCap = mesh3(group, tailCrownGeometry(tailOutline, paintEdge, finCrown), gold2);
     tailCap.name = "Red vertical tail tip";
     const rudder = new Group();
     rudder.name = "Rudder";
@@ -42874,7 +45765,7 @@ ${windshieldOpeningShader(-8e-3)}
     ].map(([z, y]) => [rudderHinge + (z - rudderHinge) * tailControlChordScale, y]);
     const rudderMesh = mesh3(rudder, tailCrownGeometry(rudderOutline, rudderBottom, paintEdge, true).translate(0, -0.15, -rudderHinge), polished ? cream : teal);
     rudderMesh.name = "Plain rudder skin";
-    const rudderCap = mesh3(rudder, tailCrownGeometry(rudderOutline, paintEdge, finCrown, true).translate(0, -0.15, -rudderHinge), gold);
+    const rudderCap = mesh3(rudder, tailCrownGeometry(rudderOutline, paintEdge, finCrown, true).translate(0, -0.15, -rudderHinge), gold2);
     rudderCap.name = "Red rudder tip";
     const wheelGearStart = group.children.length;
     const wheels = [], gearWhite = standard(16777215, { metalness: 0.05, roughness: 0.5 });
@@ -42893,7 +45784,7 @@ ${windshieldOpeningShader(-8e-3)}
       tire.rotation.z = Math.PI / 2;
       wheels.push(tire);
       if (polished) {
-        const hub = mesh3(group, new CylinderGeometry(0.22, 0.22, 0.27, 16), gold, side * 1.22, -1.55, 0.82);
+        const hub = mesh3(group, new CylinderGeometry(0.22, 0.22, 0.27, 16), gold2, side * 1.22, -1.55, 0.82);
         hub.rotation.z = Math.PI / 2;
         hub.name = "Wheel hub";
       }
@@ -42906,8 +45797,8 @@ ${windshieldOpeningShader(-8e-3)}
     addWheelFairing("Nose wheel fairing", [0, -1.48, -2.52], [0.235, 0.29, 0.58]);
     const wheelGear = group.children.slice(wheelGearStart);
     const spinnerRadius = 0.225;
-    addRecessedIntakes(group, fuselage, hullMaterial, spinnerRadius * CESSNA_PROPELLER_SCALE);
-    if (polished) addRedCowling(group, fuselage, teal);
+    addRecessedIntakes(group, fuselage3, hullMaterial, spinnerRadius * CESSNA_PROPELLER_SCALE);
+    if (polished) addRedCowling(group, fuselage3, teal);
     const propeller2 = new Group();
     propeller2.position.set(0, 0.02, CESSNA_PROPELLER_Z);
     propeller2.rotation.z = 0.5;
@@ -42958,7 +45849,7 @@ ${windshieldOpeningShader(-8e-3)}
     }
     spinnerGeometry.setAttribute("spinnerProfile", new Float32BufferAttribute(spinnerProfile, 1));
     spinnerGeometry.computeVertexNormals();
-    const spinnerMaterial = gold.clone(), ringColor = new Color(SPINNER_RING_COLOR);
+    const spinnerMaterial = gold2.clone(), ringColor = new Color(SPINNER_RING_COLOR);
     spinnerMaterial.userData.solidPaint = true;
     const ringWidth = 0.019;
     spinnerMaterial.onBeforeCompile = (shader) => {
@@ -42980,7 +45871,7 @@ ${windshieldOpeningShader(-8e-3)}
     spinner.scale.set(spinnerRadius, spinnerRadius, spinnerDepth);
     spinner.name = "Recessed propeller spinner";
     if (polished) {
-      let skinPoint2 = function(side, y, z, target = fuselage) {
+      let skinPoint2 = function(side, y, z, target = fuselage3) {
         const ray = new Raycaster(new Vector3(side * 3, y, z), new Vector3(-side, 0, 0)), hit = ray.intersectObject(target, false)[0];
         if (!hit) return null;
         const normal = hit.face.normal.clone().transformDirection(target.matrixWorld);
@@ -43021,7 +45912,7 @@ ${windshieldOpeningShader(-8e-3)}
         }
         for (const z of [3.78, 4.1]) {
           const points = [];
-          for (let y = 0.4; y < 1.8; y += 0.12) points.push(skinPoint2(side, y, z, tail2));
+          for (let y = 0.4; y < 1.8; y += 0.12) points.push(skinPoint2(side, y, z, tail3));
           row(points);
         }
       }
@@ -43030,7 +45921,7 @@ ${windshieldOpeningShader(-8e-3)}
         const points = [];
         for (let i = 0; i <= 16; i++) {
           const z = -0.72 + 1.07 * i / 16;
-          const hit = new Raycaster(new Vector3(x, wingBaseY + 0.3, z), down).intersectObject(wing3, false)[0];
+          const hit = new Raycaster(new Vector3(x, wingBaseY + 0.3, z), down).intersectObject(wing4, false)[0];
           points.push(hit ? { position: hit.point.clone().addScaledVector(down, -3e-3) } : null);
         }
         row(points);
@@ -43047,22 +45938,22 @@ ${windshieldOpeningShader(-8e-3)}
       controlSkin.envMapIntensity = 1.18;
       controlSkin.userData.neutralCessnaControlReflections = true;
       const movingSurfaces = /* @__PURE__ */ new Set([...flaps, ...ailerons, ...elevators, rudder]);
-      group.traverse((part2) => {
-        if (!part2.isMesh || part2 === fuselage || ![cream, gearWhite].includes(part2.material)) return;
-        for (let ancestor = part2.parent; ancestor; ancestor = ancestor.parent) {
+      group.traverse((part3) => {
+        if (!part3.isMesh || part3 === fuselage3 || ![cream, gearWhite].includes(part3.material)) return;
+        for (let ancestor = part3.parent; ancestor; ancestor = ancestor.parent) {
           if (movingSurfaces.has(ancestor)) {
-            if (ribbedControls.has(part2)) {
-              part2.material = controlSkin.clone();
-              addControlSurfaceRibs(part2.material, part2.geometry, ribbedControls.get(part2));
-            } else part2.material = controlSkin;
+            if (ribbedControls.has(part3)) {
+              part3.material = controlSkin.clone();
+              addControlSurfaceRibs(part3.material, part3.geometry, ribbedControls.get(part3));
+            } else part3.material = controlSkin;
             return;
           }
         }
-        if (part2.userData.roundedLeadingEdge) {
-          part2.material = hullMaterial;
+        if (part3.userData.roundedLeadingEdge) {
+          part3.material = hullMaterial;
           return;
         }
-        const geometry = part2.geometry, positions = geometry.attributes.position, normals2 = geometry.attributes.normal, oldUV = geometry.attributes.uv, uv = [];
+        const geometry = part3.geometry, positions = geometry.attributes.position, normals2 = geometry.attributes.normal, oldUV = geometry.attributes.uv, uv = [];
         for (let i = 0; i < positions.count; i++) {
           let u, v;
           if (geometry.type === "CylinderGeometry") {
@@ -43070,7 +45961,7 @@ ${windshieldOpeningShader(-8e-3)}
             u = oldUV.getX(i) * 2 * Math.PI * radius / 2;
             v = oldUV.getY(i) * geometry.parameters.height / 2;
           } else {
-            const x = positions.getX(i) * part2.scale.x, y = positions.getY(i) * part2.scale.y, z = positions.getZ(i) * part2.scale.z;
+            const x = positions.getX(i) * part3.scale.x, y = positions.getY(i) * part3.scale.y, z = positions.getZ(i) * part3.scale.z;
             const nx = Math.abs(normals2.getX(i)), ny = Math.abs(normals2.getY(i)), nz = Math.abs(normals2.getZ(i));
             if (ny >= nx && ny >= nz) {
               u = x / 2;
@@ -43086,7 +45977,7 @@ ${windshieldOpeningShader(-8e-3)}
           uv.push(u / 4, v / 2.5);
         }
         geometry.setAttribute("uv", new Float32BufferAttribute(uv, 2));
-        part2.material = hullMaterial;
+        part3.material = hullMaterial;
       });
     }
     group.traverse((o) => {
@@ -43096,7 +45987,7 @@ ${windshieldOpeningShader(-8e-3)}
       }
     });
     group.rotation.order = "YXZ";
-    if (polished) applyPaintFinish(group, fuselage, hullMaterial);
+    if (polished) applyPaintFinish(group, fuselage3, hullMaterial);
     const aircraft2 = applyReferenceProportions({
       group,
       propeller: propeller2,
@@ -43107,7 +45998,7 @@ ${windshieldOpeningShader(-8e-3)}
       rudderAxis,
       wheels,
       wheelGear,
-      floatFinish: { skin: hullMaterial, hardware: polished ? cream : teal, redTrim: polished ? gold : null, stripe: polished ? null : teal, pinstripe: polished ? null : gold }
+      floatFinish: { skin: hullMaterial, hardware: polished ? cream : teal, redTrim: polished ? gold2 : null, stripe: polished ? null : teal, pinstripe: polished ? null : gold2 }
     });
     addDoorOutlines();
     return addCessnaLandingLights(addAircraftLights(addRudderDetails(aircraft2)));
@@ -43564,11 +46455,11 @@ ${windshieldOpeningShader(-8e-3)}
     const taxiways = new Group();
     taxiways.name = "Cloudrest concrete taxiways and turnarounds";
     scene2.add(taxiways);
-    function layTaxiPavement(geometry, x, z, angle, material2, y) {
+    function layTaxiPavement(geometry, x, z, angle, material4, y) {
       geometry.rotateX(-Math.PI / 2).rotateY(angle).translate(x, y, z);
       const { position, uv } = geometry.attributes;
       for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getX(i) / 8, position.getZ(i) / 8);
-      const segment = new Mesh(geometry, material2);
+      const segment = new Mesh(geometry, material4);
       segment.receiveShadow = true;
       taxiways.add(segment);
     }
@@ -43719,10 +46610,10 @@ ${windshieldOpeningShader(-8e-3)}
       map.name = name;
       map.colorSpace = SRGBColorSpace;
       map.anisotropy = 8;
-      const material2 = metal.clone();
-      material2.color.setHex(16777215);
-      material2.map = map;
-      return material2;
+      const material4 = metal.clone();
+      material4.color.setHex(16777215);
+      material4.map = map;
+      return material4;
     }
     const sideSkin = hangarSkin("Hangar side paint and clerestories", 48, 18, (context, trimColor, windowColor) => {
       context.fillStyle = trimColor;
@@ -43740,8 +46631,8 @@ ${windshieldOpeningShader(-8e-3)}
       context.fillStyle = windowColor;
       context.fillRect(-4, 10.6, 8, 2.2);
     });
-    function addHangarWallPhoto(hangar, name, material2, geometry, x, z, rotation) {
-      const photo = mesh3(hangar, geometry, material2, x, hangarFloor, z);
+    function addHangarWallPhoto(hangar, name, material4, geometry, x, z, rotation) {
+      const photo = mesh3(hangar, geometry, material4, x, hangarFloor, z);
       photo.name = name;
       photo.rotation.y = rotation;
     }
@@ -44065,13 +46956,13 @@ ${windshieldOpeningShader(-8e-3)}
           ...[cloudrestRunway, crossRunway2, cloudrestApron].map((surface2) => surface2.material[2])
         ]);
         const churchDetails = cloudrestLayout.getObjectByName("Cloudrest church exterior details");
-        churchDetails.traverse((part2) => {
-          if (part2.isMesh) receivers.add(part2.material);
+        churchDetails.traverse((part3) => {
+          if (part3.isMesh) receivers.add(part3.material);
         });
         receivers.add(cloudrestLayout.getObjectByName("Cloudrest park entry path").material);
         receivers.add(cloudrestLayout.getObjectByName("Cloudrest concrete driveways").material);
         receivers.add(cloudrestLayout.getObjectByName("Cloudrest terminal entry landing").material);
-        for (const material2 of receivers) receiveCloudrestShadows(material2, cloudrestGroundShadows);
+        for (const material4 of receivers) receiveCloudrestShadows(material4, cloudrestGroundShadows);
       }
       if (enabled && !cloudrestPickup) {
         cloudrestPickup = createCloudrestPickup(cloudrestLayout.getObjectByName("Cloudrest parking lot pavement"));
@@ -44158,11 +47049,11 @@ ${windshieldOpeningShader(-8e-3)}
     const timber = standard(8414027), deckTimber = standard(10782309);
     const deckTop = Math.max(groundMeshHeight(westBank, southBridgeZ), groundMeshHeight(eastBank, southBridgeZ)) + 2.6;
     const bridgeRoadWidth = 12, deckBottom = deckTop - 2.2, southBridgeObstacles = [];
-    function bridgePart(x, z, w, d, bottom2, top2, material2, kind) {
-      const part2 = box3(crossing, w, top2 - bottom2, d, material2, x, (bottom2 + top2) / 2, z);
-      part2.castShadow = part2.receiveShadow = true;
+    function bridgePart(x, z, w, d, bottom2, top2, material4, kind) {
+      const part3 = box3(crossing, w, top2 - bottom2, d, material4, x, (bottom2 + top2) / 2, z);
+      part3.castShadow = part3.receiveShadow = true;
       if (kind) southBridgeObstacles.push({ x, z, w, d, bottom: bottom2, top: top2, kind });
-      return part2;
+      return part3;
     }
     bridgePart(southBridgeX, southBridgeZ, southBridgeLength, bridgeRoadWidth, deckBottom, deckTop, deckTimber, "bridge deck");
     for (const side of [-1, 1]) {
@@ -44481,15 +47372,15 @@ ${windshieldOpeningShader(-8e-3)}
       return marker;
     });
     const parkedAircraft = [parked, remoteParked], parkedVariants = parkedAircraft.map((plane) => /* @__PURE__ */ new Map([["classic", plane]]));
-    function setParkedLivery(livery) {
-      if (!["classic", "silver-red"].includes(livery)) throw new Error("Unknown parked aircraft livery: " + livery);
+    function setParkedLivery(livery2) {
+      if (!["classic", "silver-red"].includes(livery2)) throw new Error("Unknown parked aircraft livery: " + livery2);
       for (let i = 0; i < parkedAircraft.length; i++) {
         const previous = parkedAircraft[i];
-        if (previous.userData.livery === livery) continue;
-        let next = parkedVariants[i].get(livery);
+        if (previous.userData.livery === livery2) continue;
+        let next = parkedVariants[i].get(livery2);
         if (!next) {
-          next = makeAircraft({ livery }).group;
-          parkedVariants[i].set(livery, next);
+          next = makeAircraft({ livery: livery2 }).group;
+          parkedVariants[i].set(livery2, next);
         }
         next.position.copy(previous.position);
         next.quaternion.copy(previous.quaternion);
@@ -44501,8 +47392,8 @@ ${windshieldOpeningShader(-8e-3)}
       }
     }
     const markingMaterials = /* @__PURE__ */ new Set([paint, markerPaint]);
-    scene2.traverse((part2) => {
-      if (part2.isMesh && markingMaterials.has(part2.material)) part2.receiveShadow = true;
+    scene2.traverse((part3) => {
+      if (part3.isMesh && markingMaterials.has(part3.material)) part3.receiveShadow = true;
     });
     const hangarFootprints = hangars.map((hangar) => {
       const floor = hangar.getObjectByName("Hangar floor");
@@ -44607,9 +47498,9 @@ ${windshieldOpeningShader(-8e-3)}
     const floors = hangars.map((hangar) => {
       const floor = hangar.getObjectByName("Polished hangar concrete");
       if (floorMaterials.has(floor.material)) floor.material = floor.material.clone();
-      const material2 = floor.material, strength = { value: 0 };
-      floorMaterials.add(material2);
-      material2.onBeforeCompile = (shader) => {
+      const material4 = floor.material, strength = { value: 0 };
+      floorMaterials.add(material4);
+      material4.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, {
           aircraftReflection: { value: mask.texture },
           reflectedProjection,
@@ -44643,7 +47534,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
 }
 `);
       };
-      material2.needsUpdate = true;
+      material4.needsUpdate = true;
       return { bounds: new Box3().setFromObject(floor), strength };
     });
     return function renderAircraftReflection(camera2, aircraft2, dashboard2) {
@@ -44677,16 +47568,16 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       aircraft2.updateMatrixWorld(true);
       for (const child of aircraft2.children) {
         if (child === dashboard2) continue;
-        child.traverseVisible((part2) => {
-          if (!part2.isMesh) return;
-          let proxy = proxies.get(part2);
+        child.traverseVisible((part3) => {
+          if (!part3.isMesh) return;
+          let proxy = proxies.get(part3);
           if (!proxy) {
-            proxy = new Mesh(part2.geometry, silhouette);
+            proxy = new Mesh(part3.geometry, silhouette);
             proxy.matrixAutoUpdate = false;
-            proxies.set(part2, proxy);
+            proxies.set(part3, proxy);
             maskScene.add(proxy);
           }
-          proxy.matrix.copy(part2.matrixWorld);
+          proxy.matrix.copy(part3.matrixWorld);
           proxy.matrixWorldNeedsUpdate = true;
           proxy.visible = true;
         });
@@ -44709,7 +47600,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   var D2 = Math.PI / 180;
   var KNOTS2 = 1.94384449;
   var FEET = 3.2808399;
-  var clamp5 = (v, a, b) => Math.max(a, Math.min(b, v));
+  var clamp6 = (v, a, b) => Math.max(a, Math.min(b, v));
   var COMPACT_DIAL_ROW_HEIGHT = 176;
   var COMPACT_DIAL_ROW_GAP = 12;
   var COMPACT_DIAL_LABEL_SIZE = 28;
@@ -44717,7 +47608,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   function instrumentReadings(s, baro = 29.92) {
     const pitch = s.pitch || 0, bank = s.bank || 0, cos = Math.cos(pitch);
     const yawRate = Math.abs(cos) > 0.1 ? ((s.r || 0) * Math.cos(bank) - (s.q || 0) * Math.sin(bank)) / cos : s.r || 0;
-    const pressureRatio = Math.pow(Math.max(0.05, 1 - 225577e-10 * s.y), 5.25588) * 29.92 / clamp5(baro, 28, 31.5);
+    const pressureRatio = Math.pow(Math.max(0.05, 1 - 225577e-10 * s.y), 5.25588) * 29.92 / clamp6(baro, 28, 31.5);
     const lateral = s.aero?.fy, lakeAltitude = Number.isFinite(s.altitudeDatum);
     return {
       airspeed: (s.indicatedAirspeed ?? s.speed ?? 0) * KNOTS2,
@@ -44728,8 +47619,8 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       heading: ((s.heading || 0) / D2 % 360 + 360) % 360,
       vsi: (s.verticalSpeed || 0) * FEET * 60,
       turnRate: yawRate / D2 + (s.p || 0) / D2 * 0.18,
-      slip: clamp5(Number.isFinite(lateral) ? -lateral / ((s.mass ?? 725.7478) * 9.80665 * 0.15) : (s.beta || 0) / 0.12, -1, 1) || 0,
-      baro: clamp5(baro, 28, 31.5)
+      slip: clamp6(Number.isFinite(lateral) ? -lateral / ((s.mass ?? 725.7478) * 9.80665 * 0.15) : (s.beta || 0) / 0.12, -1, 1) || 0,
+      baro: clamp6(baro, 28, 31.5)
     };
   }
   function jetInstrumentReadings(state) {
@@ -44760,12 +47651,12 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       const style = getComputedStyle(canvas);
       compactLabelSize = compactLayout && scale > 0 && style.getPropertyValue("--compact-label-size") ? Math.min(38, parseFloat(style.fontSize) / scale) : COMPACT_DIAL_LABEL_SIZE;
     }).observe(canvas);
-    let night = false, white = "#e4e6de", muted = "#9ca8a7", gold = "#efc781";
+    let night = false, white = "#e4e6de", muted = "#9ca8a7", gold2 = "#efc781";
     function setNightMode(enabled) {
       night = !!enabled;
       white = night ? "#c99868" : "#e4e6de";
       muted = night ? "#8e7964" : "#9ca8a7";
-      gold = night ? "#df9a51" : "#efc781";
+      gold2 = night ? "#df9a51" : "#efc781";
     }
     function text(s, x, y, size = 17, color = white, weight = 400, maxWidth = canvas.width) {
       c.font = `${weight} ${size}px Arial`;
@@ -44835,7 +47726,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       }
       if (cessna) radial(x, y, 123, angle(AIRSPEED_MARKS.red), 27, "#fa675c", 5);
       text("KNOTS / IAS", x, y - 24, 14, muted);
-      pointer(x, y, angle(clamp5(r.airspeed, 0, max)), 96);
+      pointer(x, y, angle(clamp6(r.airspeed, 0, max)), 96);
       digital(Math.round(r.airspeed), x, y + 48);
     }
     function attitude(x, y, r) {
@@ -44846,7 +47737,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       c.clip();
       c.translate(x, y);
       c.rotate(r.bank * D2);
-      const p = clamp5(r.pitch, -90, 90) * 2.5;
+      const p = clamp6(r.pitch, -90, 90) * 2.5;
       c.fillStyle = night ? "#263f50" : "#4f859e";
       c.fillRect(-300, -500 + p, 600, 500);
       c.fillStyle = night ? "#493629" : "#89613b";
@@ -44863,12 +47754,12 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       }
       for (const a of [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60]) radial(0, 0, 111, a, a % 30 ? 8 : 15, white, 2);
       c.restore();
-      line(x - 78, y, x - 23, y, gold, 5);
-      line(x + 23, y, x + 78, y, gold, 5);
-      line(x - 23, y, x, y + 8, gold, 5);
-      line(x, y + 8, x + 23, y, gold, 5);
-      circle(x, y, 3, gold);
-      c.fillStyle = gold;
+      line(x - 78, y, x - 23, y, gold2, 5);
+      line(x + 23, y, x + 78, y, gold2, 5);
+      line(x - 23, y, x, y + 8, gold2, 5);
+      line(x, y + 8, x + 23, y, gold2, 5);
+      circle(x, y, 3, gold2);
+      c.fillStyle = gold2;
       c.beginPath();
       c.moveTo(x, y - 121);
       c.lineTo(x - 8, y - 105);
@@ -44887,7 +47778,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       pointer(x, y, r.altitude / 1e4 * 360 % 360, 57, "#bdc9bc", 8);
       pointer(x, y, r.altitude / 1e3 * 360 % 360, 102, white, 4);
       digital(Math.round(r.altitude).toLocaleString("en-US"), x, y + 43);
-      text(r.lakeAltitude ? "LAKE ZERO" : r.baro.toFixed(2) + " inHg", x, y + 88, 17, gold);
+      text(r.lakeAltitude ? "LAKE ZERO" : r.baro.toFixed(2) + " inHg", x, y + 88, 17, gold2);
     }
     function turn(x, y, r) {
       bezel(x, y, "TURN COORDINATOR");
@@ -44900,10 +47791,10 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       }
       c.save();
       c.translate(x, y - 11);
-      c.rotate(clamp5(r.turnRate / 3, -1.5, 1.5) * 20 * D2);
-      line(-83, 0, 83, 0, gold, 6);
-      line(0, -20, 0, 22, gold, 5);
-      line(-20, 20, 20, 20, gold, 4);
+      c.rotate(clamp6(r.turnRate / 3, -1.5, 1.5) * 20 * D2);
+      line(-83, 0, 83, 0, gold2, 6);
+      line(0, -20, 0, 22, gold2, 5);
+      line(-20, 20, 20, 20, gold2, 4);
       c.restore();
       c.strokeStyle = "#9eaaa4";
       c.lineWidth = 3;
@@ -44925,13 +47816,13 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       c.rotate(-r.heading * D2);
       for (let v = 0; v < 360; v += 5) {
         radial(0, 0, 113, v, v % 30 ? 9 : 18, white, v % 30 ? 1.5 : 3);
-        if (v % 30 === 0) text({ 0: "N", 90: "E", 180: "S", 270: "W" }[v] ?? String(v / 10), Math.sin(v * D2) * 83, -Math.cos(v * D2) * 83, 24, v % 90 ? white : gold);
+        if (v % 30 === 0) text({ 0: "N", 90: "E", 180: "S", 270: "W" }[v] ?? String(v / 10), Math.sin(v * D2) * 83, -Math.cos(v * D2) * 83, 24, v % 90 ? white : gold2);
       }
       c.restore();
-      line(x, y - 35, x, y + 40, gold, 4);
-      line(x - 30, y, x + 30, y, gold, 4);
-      line(x - 12, y + 29, x + 12, y + 29, gold, 3);
-      c.fillStyle = gold;
+      line(x, y - 35, x, y + 40, gold2, 4);
+      line(x - 30, y, x + 30, y, gold2, 4);
+      line(x - 12, y + 29, x + 12, y + 29, gold2, 3);
+      c.fillStyle = gold2;
       c.beginPath();
       c.moveTo(x, y - 105);
       c.lineTo(x - 8, y - 123);
@@ -44951,7 +47842,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       text("UP", x + 43, y - 32, 14, muted);
       text("DOWN", x + 43, y + 29, 14, muted);
       text(jet ? "1000 FT / MIN" : "100 FT / MIN", x, y - 66, 13, muted);
-      pointer(x, y, angle(clamp5(r.vsi, -max, max)), 100);
+      pointer(x, y, angle(clamp6(r.vsi, -max, max)), 100);
       digital(`${r.vsi >= 0 ? "+" : ""}${Math.round(r.vsi / 10) * 10}`, x, y + 65);
     }
     const gauges = [airspeed, attitude, altimeter, turn, heading, vsi];
@@ -44963,7 +47854,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       c.clip();
       c.translate(x, y);
       c.rotate(bank * D2);
-      const horizon = clamp5(radius * Math.tan(pitch * D2) / Math.tan(32 * D2), -radius, radius);
+      const horizon = clamp6(radius * Math.tan(pitch * D2) / Math.tan(32 * D2), -radius, radius);
       c.fillStyle = night ? "#1c2d39" : "#284451";
       c.fillRect(-radius, -radius, 2 * radius, radius + horizon);
       c.fillStyle = night ? "#36281f" : "#49362a";
@@ -44980,7 +47871,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       const color = night ? "#544336" : "#4b626a";
       c.save();
       c.translate(x, y);
-      c.rotate(clamp5(turnRate / 3, -1.5, 1.5) * 20 * D2);
+      c.rotate(clamp6(turnRate / 3, -1.5, 1.5) * 20 * D2);
       line(-46, -2, 46, -2, color, 5);
       line(0, -26, 0, 27, color, 7);
       line(-16, 22, 16, 22, color, 4);
@@ -45009,7 +47900,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
         if (i === 3) {
           line(x - 27, y + 147, x + 27, y + 147, muted, 3);
           line(x, y + 142, x, y + 152, muted, 3);
-          circle(x + r.slip * 25, y + 147, 6, gold);
+          circle(x + r.slip * 25, y + 147, 6, gold2);
         }
       });
     }
@@ -45028,7 +47919,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     }, get baro() {
       return baro;
     }, setBaro(value) {
-      if (Number.isFinite(value)) baro = Math.round(clamp5(value, 28, 31.5) * 100) / 100;
+      if (Number.isFinite(value)) baro = Math.round(clamp6(value, 28, 31.5) * 100) / 100;
       return baro;
     } };
   }
@@ -45050,15 +47941,15 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     const dark = new MeshStandardMaterial({ color: 1448476, roughness: 0.78 });
     const rim = new MeshStandardMaterial({ color: 3422523, roughness: 0.62 });
     const silver = new MeshStandardMaterial({ color: 12106430, roughness: 0.35, metalness: 0.65 });
-    function box4(w, h, d, material2, x, y, z, parent = group) {
-      const m = new Mesh(new BoxGeometry(w, h, d), material2);
+    function box4(w, h, d, material4, x, y, z, parent = group) {
+      const m = new Mesh(new BoxGeometry(w, h, d), material4);
       m.position.set(x, y, z);
       parent.add(m);
       return m;
     }
-    function tube(points, r = 0.012, parent = group, material2 = dark) {
+    function tube(points, r = 0.012, parent = group, material4 = dark) {
       const curve = new CatmullRomCurve3(points.map((p) => new Vector3(...p)));
-      const m = new Mesh(new TubeGeometry(curve, 36, r, 8, false), material2);
+      const m = new Mesh(new TubeGeometry(curve, 36, r, 8, false), material4);
       parent.add(m);
       return m;
     }
@@ -45517,7 +48408,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     const screenCamera = new Camera();
     const panelCamera = new PerspectiveCamera();
     const screen = new Scene();
-    const material2 = new ShaderMaterial({
+    const material4 = new ShaderMaterial({
       uniforms: { frame: { value: null } },
       vertexShader: "varying vec2 frameUV; void main() { frameUV = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
       // The framebuffer already contains the display colors, including tone mapping.
@@ -45526,7 +48417,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       depthWrite: false,
       toneMapped: false
     });
-    const quad = new Mesh(new PlaneGeometry(2, 2), material2);
+    const quad = new Mesh(new PlaneGeometry(2, 2), material4);
     quad.frustumCulled = false;
     screen.add(quad);
     function getPanelRegion(camera2, face, width, height) {
@@ -45578,12 +48469,12 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       }
       const scaledWidth = Math.max(1, Math.floor(width * worldRatio));
       const scaledHeight = Math.max(1, Math.floor(height * worldRatio));
-      let frame = material2.uniforms.frame.value;
+      let frame = material4.uniforms.frame.value;
       if (!frame || frame.image.width !== scaledWidth || frame.image.height !== scaledHeight) {
         frame?.dispose();
         frame = new FramebufferTexture(scaledWidth, scaledHeight);
         frame.minFilter = frame.magFilter = LinearFilter;
-        material2.uniforms.frame.value = frame;
+        material4.uniforms.frame.value = frame;
       }
       const shadowsAutoUpdate = renderer2.shadowMap.autoUpdate;
       try {
@@ -45731,9 +48622,9 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
             model.state.elevatorTrim = 0;
             input.trim = 0;
           }
-        } else heldControls[axis] = clamp4(heldControls[axis] + direction * dt * 1.5, -1, 1);
+        } else heldControls[axis] = clamp5(heldControls[axis] + direction * dt * 1.5, -1, 1);
       } else if (direction) {
-        heldControls[axis] = clamp4(heldControls[axis] + direction * dt * 1.6, -1, 1);
+        heldControls[axis] = clamp5(heldControls[axis] + direction * dt * 1.6, -1, 1);
       } else {
         heldControls[axis] *= Math.exp(-12 * dt);
         if (Math.abs(heldControls[axis]) < 1e-3) heldControls[axis] = 0;
@@ -45783,6 +48674,9 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   });
   var deliveryMenu = createDeliveryMenu({ onStart: startDelivery, onHome: openStartScreen });
   var deliverySuccess = $("delivery-success");
+  var valleyBoundaryMessage = $("valley-boundary-message");
+  var valleyWrapTransition = $("valley-wrap-transition");
+  var reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   var flightHelp = $("flight-help");
   var flightTipText = $("flight-tip-text");
   var flightTipEnding = $("flight-tip-ending");
@@ -45894,8 +48788,12 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   var soundChosen = false;
   var crashSound = null;
   var enginePlayPending = false;
+  var PERIMETER_WARNING_DISTANCE = 900;
+  var PERIMETER_CLEAR_DISTANCE = 1300;
   var perimeterWarning = null;
   var perimeterWarned = false;
+  var perimeterNearby = false;
+  var lastValleyBoundaryAt = null;
   var splashSound = null;
   var lastWaterImpact = null;
   var flapSound = null;
@@ -45913,8 +48811,8 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   var visited = /* @__PURE__ */ new Set();
   var trailTime = 0;
   function jetApproachSpeedRange() {
-    const mix = model.jetHandling, low = 55 * JET_CESSNA_SPEED_FACTOR, high = 60 * JET_CESSNA_SPEED_FACTOR;
-    return Math.round(low + (155 - low) * mix) + "\u2013" + Math.round(high + (175 - high) * mix) + " KIAS";
+    const mix3 = model.jetHandling, low = 55 * JET_CESSNA_SPEED_FACTOR, high = 60 * JET_CESSNA_SPEED_FACTOR;
+    return Math.round(low + (155 - low) * mix3) + "\u2013" + Math.round(high + (175 - high) * mix3) + " KIAS";
   }
   var jetLevelFlightSpeeds = [158, 172, 250];
   function jetLevelFlightTip() {
@@ -45922,11 +48820,11 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     return "For level flight with flaps and gear up, try about " + kias + " KIAS for minimal trim.";
   }
   function landingCrashTips(state) {
-    const speedTip = state.airframe === "dc3" ? "Fly final near " + DC3.approachKias + " KIAS and settle onto the main wheels around 80\u201385 KIAS." : state.airframe === "max8" ? "Fly final near " + MAX8.approachKias + " KIAS with gear down and flaps 30. Flare gently." : state.airframe === "jet" ? "Aim for " + jetApproachSpeedRange() + " on final." + (model.jetHandling === 1 ? " Look for the green angle-of-attack circle." : "") : "Aim for 55\u201360 knots indicated on final with 30\xB0 of flaps.";
+    const speedTip = state.airframe === "dc3" ? "Fly final near " + DC3.approachKias + " KIAS and settle onto the main wheels around 80\u201385 KIAS." : state.airframe === "max8" ? "Fly final near " + MAX8.approachKias + " KIAS with gear down and flaps 30. Flare gently." : state.airframe === "gooney" ? "Fly final near " + GOONEY.approachKias + " KIAS with gear down and flaps 30. Flare gently." : state.airframe === "jet" ? "Aim for " + jetApproachSpeedRange() + " on final." + (model.jetHandling === 1 ? " Look for the green angle-of-attack circle." : "") : "Aim for 55\u201360 knots indicated on final with 30\xB0 of flaps.";
     const goAround = "Go around and try again if the approach is still unstable near the runway.";
     return {
       runway: ["Line up with a marked runway well before final approach.", "Keep the runway centerline ahead of you through touchdown.", goAround],
-      gear: model.floatplane ? ["Lower the float wheels with L or the WHEELS button before a runway landing.", goAround] : ["Slow to " + (state.airframe === "max8" ? MAX8.gearLimitKias : 240) + " KIAS or below and lower the gear before final approach.", "Use the GEAR switch beside NAV LIGHTS in the cockpit and allow time for the wheels to extend.", goAround],
+      gear: model.floatplane ? ["Lower the float wheels with L or the WHEELS button before a runway landing.", goAround] : ["Slow to " + (state.airframe === "max8" ? MAX8.gearLimitKias : state.airframe === "c130" ? C130.gearLimitKias : state.airframe === "gooney" ? GOONEY.gearLimitKias : 240) + " KIAS or below and lower the gear before final approach.", "Use the GEAR switch beside NAV LIGHTS in the cockpit and allow time for the wheels to extend.", goAround],
       speed: ["Reduce throttle with S before final so the aircraft has time to slow.", speedTip, goAround],
       alignment: ["Turn onto final earlier so you have time to line up.", "Track the runway centerline and use small rudder corrections with E or R.", goAround],
       attitude: ["Finish your turn before reaching the runway.", "Level the wings and use a small nose-up flare just before touchdown.", goAround],
@@ -45986,19 +48884,19 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   }
   function syncFloatplaneGear() {
     const addFloats = model.floatplane && !aircraft.floatGear;
-    if (model.airframe !== "max8") setFloatGear(aircraft, model.floatplane, world.water.material.color);
+    if (supportsFloatplane(model.airframe)) setFloatGear(aircraft, model.floatplane, world.water.material.color);
     if (addFloats && aircraft.group.parent === scene) scenery.refreshMaterials();
     world.floatWaterEffects.setProfile(model.floatProfile);
     if (aircraft.updateGear) model.setGearPosition(model.floatplane ? 1 : aircraft.gearPosition);
   }
   function toggleFloatplane(enabled) {
-    if (deliveryRun || model.airframe === "max8") return;
+    if (deliveryRun || !supportsFloatplane(model.airframe)) return;
     if (settingsSnapshot) {
       settingsSnapshot.floats = enabled;
       $("aircraft-floats").setAttribute("aria-pressed", String(enabled));
       return;
     }
-    if (enabled === freeFloatplane) return;
+    if (enabled === freeFloatplane && enabled === model.floatplane) return;
     freeFloatplane = enabled;
     model.fitFloatplane(enabled);
     $("aircraft-floats").setAttribute("aria-pressed", String(enabled));
@@ -46028,10 +48926,8 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     syncScenery();
     $("flight-mode").textContent = mission ? mission.title.toUpperCase() : "CLOUDREST VALLEY \xB7 FREE FLIGHT";
     $("destination").disabled = Boolean(mission);
-    document.querySelector('[data-aircraft="jet"]').disabled = Boolean(mission);
-    document.querySelector('[data-aircraft="dc3"]').disabled = Boolean(mission);
-    document.querySelector('[data-aircraft="max8"]').disabled = Boolean(mission);
-    $("aircraft-floats").disabled = Boolean(mission) || model.airframe === "max8";
+    for (const button of $("aircraft-other").querySelectorAll("[data-aircraft]")) button.disabled = Boolean(mission);
+    $("aircraft-floats").disabled = Boolean(mission) || !supportsFloatplane(model.airframe);
     if (mission) {
       if (!guide) toggleGuide();
       if (model.airframe !== "cessna") {
@@ -46040,7 +48936,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       }
     }
     model.lakeChallenge = Boolean(mission?.floatplane);
-    model.floatplane = mission ? model.lakeChallenge : model.airframe !== "max8" && freeFloatplane;
+    model.floatplane = mission ? model.lakeChallenge : supportsFloatplane(model.airframe) && freeFloatplane;
     $("aircraft-floats").setAttribute("aria-pressed", String(model.floatplane));
     model.setWind(model.lakeChallenge ? lakeWind : 0);
     world.waterLanding.hazards.visible = model.lakeChallenge;
@@ -46116,7 +49012,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   }
   function jumpToLakeDock() {
     resetFlight(null, false);
-    if (model.airframe === "jet" || model.airframe === "max8") {
+    if (model.airframe === "jet" || !supportsFloatplane(model.airframe)) {
       selectAircraft("silver-red");
       for (const button of $("aircraft-picker").querySelectorAll("[data-aircraft]")) {
         button.setAttribute("aria-pressed", String(button.dataset.aircraft === "silver-red"));
@@ -46262,7 +49158,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       if (floatWaterAt(s.x, s.z, ground)) return s.y - southdellLakeLevel - model.waterClearance;
       if (!model.lakeChallenge && riverWaterAt(s.x, s.z, ground)) return s.y - RIVER_LEVEL - model.waterClearance;
     }
-    return s.y - (model.floatplane || s.airframe === "max8" ? model.groundContactY() : ground + model.groundClearance);
+    return s.y - (model.floatplane || s.airframe === "gooney" || !supportsFloatplane(s.airframe) ? model.groundContactY() : ground + model.groundClearance);
   }
   function gearConditions(s) {
     const height = heightAboveGround(s);
@@ -46273,7 +49169,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     const gear = model.floatplane ? { direction: s.floatGearTarget === 1 ? "down" : "up", enabled: !s.onGround } : aircraft.gearControl?.(...gearConditions(s));
     if (gear) gear.enabled = gear.enabled && s.mode === "playing" && !s.paused;
     const button = $("float-wheels");
-    const standaloneGear = s.airframe === "dc3" || s.airframe === "max8";
+    const standaloneGear = s.airframe === "dc3" || s.airframe === "gooney" || !supportsFloatplane(s.airframe);
     button.hidden = !model.floatplane && (!standaloneGear || s.airframe === "max8" && compactViewport.matches);
     if (model.floatplane) {
       button.disabled = !gear.enabled;
@@ -46330,10 +49226,10 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   });
   $("power").addEventListener("pointerup", (event) => event.target.blur());
   function stepPower(direction) {
-    model.state.throttle = clamp4(model.state.throttle + direction * 0.05, 0, 1);
+    model.state.throttle = clamp5(model.state.throttle + direction * 0.05, 0, 1);
   }
   function stepTrim(direction) {
-    model.state.elevatorTrim = clamp4(model.state.elevatorTrim + direction * trimIncrement, -trimLimit, trimLimit);
+    model.state.elevatorTrim = clamp5(model.state.elevatorTrim + direction * trimIncrement, -trimLimit, trimLimit);
   }
   var controlKeys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "w", "s", " ", "e", "r", "t", "g", "b", "c", "h", "n", "l", "j", "x", trimDownKey, trimUpKey];
   var flightKey = (event) => ({ KeyW: "w", KeyS: "s", KeyE: "e", KeyR: "r", Digit0: trimDownKey, KeyP: trimUpKey })[event.code] || (event.key.length === 1 ? event.key.toLowerCase() : event.key);
@@ -46344,7 +49240,25 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     Numpad4: jumpToLakeDock
   };
   window.addEventListener("keydown", (event) => {
-    if (flightModalIsOpen()) return;
+    const modalOpen = flightModalIsOpen();
+    if (modalOpen && !flightSettings.open) return;
+    if (/^Digit[1-9]$/.test(event.code) && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.target.isContentEditable && !event.target.matches('textarea,select,input:not([type="range"])')) {
+      const number = Number(event.code.slice(5));
+      const button = $("aircraft-picker").querySelectorAll("[data-aircraft]")[number - 1];
+      if (button) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (!event.repeat) {
+          if (flightSettings.open) flightSettings.close("done");
+          if (deliveryRun || model.state.mode === "crashed") resetFlight(null, false);
+          button.click();
+          if (model.state.mode === "ready") startFreeFlight();
+          else if (model.state.paused) pause();
+        }
+        return;
+      }
+    }
+    if (modalOpen) return;
     if (event.target.closest("#games-from-flight,#flight-resolution,#flight-map,#mobile-map-toggle") && ["Enter", " "].includes(event.key)) return;
     const code = event.code || event.key;
     const jumpToLocation = locationShortcuts[event.code];
@@ -46514,15 +49428,15 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   };
   for (const button of mobileButtons) {
     let press = function() {
-      if (!canUseMobileControls() || heldMobileButtons.has(control2)) return;
-      heldMobileButtons.add(control2);
+      if (!canUseMobileControls() || heldMobileButtons.has(control3)) return;
+      heldMobileButtons.add(control3);
       button.classList.add("is-held");
-      mobileSteps[control2]?.();
+      mobileSteps[control3]?.();
     }, release = function() {
-      heldMobileButtons.delete(control2);
+      heldMobileButtons.delete(control3);
       button.classList.remove("is-held");
     };
-    const control2 = button.dataset.mobileControl;
+    const control3 = button.dataset.mobileControl;
     let pointer = null;
     button.addEventListener("pointerdown", (event) => {
       if (event.button !== 0 || pointer !== null || !canUseMobileControls()) return;
@@ -46552,7 +49466,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       if (pointer === null) release();
     });
     button.addEventListener("click", (event) => {
-      if (event.detail === 0 && canUseMobileControls()) mobileSteps[control2]?.();
+      if (event.detail === 0 && canUseMobileControls()) mobileSteps[control3]?.();
     });
   }
   var mobileDirection = (negative, positive) => Number(heldMobileButtons.has(positive)) - Number(heldMobileButtons.has(negative));
@@ -46616,9 +49530,9 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     stallHorn.gain.value = 0;
     horn.connect(stallHorn).connect(masterAudioGain);
     horn.start();
-    const mix = audioContext.createGain();
-    mix.gain.value = 0.4;
-    mix.connect(masterAudioGain);
+    const mix3 = audioContext.createGain();
+    mix3.gain.value = 0.4;
+    mix3.connect(masterAudioGain);
     const buffer = audioContext.createBuffer(1, audioContext.sampleRate * 2, audioContext.sampleRate), data = buffer.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = (Math.random() - 0.5) * 0.4;
     const noise2 = audioContext.createBufferSource();
@@ -46629,7 +49543,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     filter.frequency.value = 600;
     wind = audioContext.createGain();
     wind.gain.value = 0;
-    noise2.connect(filter).connect(wind).connect(mix);
+    noise2.connect(filter).connect(wind).connect(mix3);
     noise2.start();
   }
   function startEngineSound() {
@@ -46688,7 +49602,7 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     $("sound").blur();
   };
   function setSoundVolume(value) {
-    masterVolume = clamp4(value, 0, 1);
+    masterVolume = clamp5(value, 0, 1);
     $("sound-volume-value").value = Math.round(masterVolume * 100) + "%";
     if (masterAudioGain) {
       masterAudioGain.gain.cancelScheduledValues(audioContext.currentTime);
@@ -46723,8 +49637,8 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     if (s.airframe !== "jet") {
       const speed = s.speed / (s.onGround ? 1 : model.speedMultiplier);
       const max8 = s.airframe === "max8", dc3 = s.airframe === "dc3";
-      const idleRPM = max8 ? max8EngineRPM(0) : 800;
-      const referenceRPM = max8 ? max8EngineRPM(0.9) : dc3 ? dc3EngineRPM(0.9) : engineRPMTarget(0.9, speed);
+      const idleRPM = max8 ? max8EngineRPM(0) : s.airframe === "c130" ? c130EngineRPM(0) : s.airframe === "gooney" ? gooneyEngineRPM(0, 0) : 800;
+      const referenceRPM = max8 ? max8EngineRPM(0.9) : dc3 ? dc3EngineRPM(0.9) : s.airframe === "c130" ? c130EngineRPM(0.9) : s.airframe === "gooney" ? gooneyEngineRPM(0.9, speed) : engineRPMTarget(0.9, speed);
       const rpmProgress = Math.max(0, s.engineRPM - idleRPM) / (referenceRPM - idleRPM);
       targetRate = (ENGINE_IDLE_PLAYBACK_RATE + (1 - ENGINE_IDLE_PLAYBACK_RATE) * rpmProgress) * (dc3 ? 0.78 : 1);
       if (max8) targetRate += 0.06 * MathUtils.smoothstep(s.engineRPM, referenceRPM, max8EngineRPM(1));
@@ -46738,17 +49652,40 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       engine.pause();
     }
     wind.gain.setTargetAtTime(active ? s.speed / 65 * 0.12 : 0, audioContext.currentTime, 0.2);
+  }
+  function updateValleyBoundary(s) {
     const { minX, maxX, minZ, maxZ } = VALLEY_BOUNDS;
     const edgeDistance = Math.min(s.x - minX, maxX - s.x, s.z - minZ, maxZ - s.z);
-    if (s.mode !== "playing" || edgeDistance >= 1300) perimeterWarned = false;
-    if (!active || !masterVolume || edgeDistance >= 1300) {
-      if (!perimeterWarning.paused) perimeterWarning.pause();
-    } else if (!perimeterWarned && edgeDistance <= 900) {
-      perimeterWarned = true;
-      perimeterWarning.currentTime = 0;
-      perimeterWarning.play().catch(() => {
-      });
+    const playing = s.mode === "playing";
+    if (!playing || edgeDistance >= PERIMETER_CLEAR_DISTANCE) {
+      perimeterNearby = false;
+      perimeterWarned = false;
+    } else if (edgeDistance <= PERIMETER_WARNING_DISTANCE) perimeterNearby = true;
+    if (perimeterWarning) {
+      if (!playing || s.paused || !soundOn || !masterVolume || !perimeterNearby) {
+        if (!perimeterWarning.paused) perimeterWarning.pause();
+      } else if (!perimeterWarned && edgeDistance <= PERIMETER_WARNING_DISTANCE) {
+        perimeterWarned = true;
+        perimeterWarning.currentTime = 0;
+        perimeterWarning.play().catch(() => {
+        });
+      }
     }
+    const { valleyBoundaryAt } = s;
+    if (valleyBoundaryAt !== lastValleyBoundaryAt) {
+      lastValleyBoundaryAt = valleyBoundaryAt;
+      for (const animation of valleyWrapTransition.getAnimations()) animation.cancel();
+      if (playing && valleyBoundaryAt !== null && !reducedMotion.matches) {
+        valleyWrapTransition.animate([
+          { opacity: 0.9, transform: "translate(3%, 10%)" },
+          { opacity: 0.72, transform: "translate(0, -7%)", offset: 0.3 },
+          { opacity: 0, transform: "translate(-7%, -48%)" }
+        ], { duration: 850, easing: "ease-out" });
+      }
+    }
+    const justCrossed = playing && valleyBoundaryAt !== null && s.time - valleyBoundaryAt < 5;
+    const message = justCrossed ? VALLEY_EDGE_MESSAGE : perimeterNearby ? "Perimeter warning. Valley boundary nearby." : "";
+    if (valleyBoundaryMessage.textContent !== message) valleyBoundaryMessage.textContent = message;
   }
   function playCrashSound() {
     if (!soundOn || !crashSound) return;
@@ -46780,12 +49717,12 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
       shell.side = side;
       shell.needsUpdate = true;
     }
-    for (const material2 of aircraft.group.userData.cockpitGlass) {
-      if (material2.transparent !== interior) {
-        material2.transparent = interior;
-        material2.opacity = interior ? 0.14 : 1;
-        material2.depthWrite = !interior;
-        material2.needsUpdate = true;
+    for (const material4 of aircraft.group.userData.cockpitGlass) {
+      if (material4.transparent !== interior) {
+        material4.transparent = interior;
+        material4.opacity = interior ? 0.14 : 1;
+        material4.depthWrite = !interior;
+        material4.needsUpdate = true;
       }
     }
     const near = interior ? 0.04 : 0.3, fov2 = interior ? aircraft.cockpitFov || 74 : 61;
@@ -46829,10 +49766,10 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
     }
   }
   function prepareCockpitShell() {
-    const fuselage = aircraft.group.getObjectByName("Tapered fuselage"), material2 = fuselage.material.clone();
+    const fuselage3 = aircraft.group.getObjectByName("Tapered fuselage"), material4 = fuselage3.material.clone();
     const cabinView = { value: 0 };
-    material2.userData.cabinView = cabinView;
-    material2.onBeforeCompile = (shader) => {
+    material4.userData.cabinView = cabinView;
+    material4.onBeforeCompile = (shader) => {
       shader.uniforms.cabinView = cabinView;
       shader.uniforms.cabinFloorColor = cabinFloorColor;
       shader.vertexShader = "attribute vec3 originalCabinPosition;\nvarying vec3 cabinPosition;\nuniform float cabinView;\n" + shader.vertexShader;
@@ -46853,25 +49790,25 @@ ${SIDE_WINDOW_SHADER}  return false;
       shader.fragmentShader = shader.fragmentShader.replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nif(cabinView>.5 && !gl_FrontFacing && cabinPosition.y<.1){metalnessFactor=0.;roughnessFactor=.96;}");
       shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", "if(cabinView>.5 && !gl_FrontFacing && cabinPosition.y<.1)outgoingLight=cabinFloorColor*(.80+.12*abs(normal.y));\n#include <opaque_fragment>");
     };
-    fuselage.material = material2;
-    aircraft.group.userData.cockpitShell = material2;
+    fuselage3.material = material4;
+    aircraft.group.userData.cockpitShell = material4;
   }
   var aircraftVariants = /* @__PURE__ */ new Map();
-  function selectAircraft(livery) {
-    if (aircraft.group.userData.livery === livery) return;
+  function selectAircraft(livery2) {
+    if (aircraft.group.userData.livery === livery2) return;
     const previous = aircraft;
     aircraftVariants.set(previous.group.userData.livery, previous);
-    aircraft = aircraftVariants.get(livery) || makeAircraft({ livery });
+    aircraft = aircraftVariants.get(livery2) || makeAircraft({ livery: livery2 });
     if (!aircraft.group.userData.cockpitShell) {
       const glazing = /* @__PURE__ */ new Set();
-      aircraft.group.traverse((part2) => {
-        if (part2.isMesh && part2.userData.glazing) glazing.add(part2.material);
+      aircraft.group.traverse((part3) => {
+        if (part3.isMesh && part3.userData.glazing) glazing.add(part3.material);
       });
       aircraft.group.userData.cockpitGlass = [...glazing];
       prepareCockpitShell();
     }
     if (aircraft.propeller && previous.propeller) aircraft.propeller.rotation.z = previous.propeller.rotation.z;
-    const airframe = ["jet", "dc3", "max8"].includes(livery) ? livery : "cessna";
+    const airframe = ["jet", "dc3", "max8", "c130", "gooney"].includes(livery2) ? livery2 : "cessna";
     const previousAirframe = model.airframe;
     model.setAirframe(airframe);
     if (airframe === "max8" && model.state.onGround) {
@@ -46879,11 +49816,11 @@ ${SIDE_WINDOW_SHADER}  return false;
     }
     if (previousAirframe === "max8" && airframe !== "max8") {
       if (model.state.onGround && onTakeoffSurface(model.state.x, model.state.z, "max8") && !onTakeoffSurface(model.state.x, model.state.z, airframe)) model.placeAtRunway(AIRPORT);
-      if (!deliveryRun && freeFloatplane) model.fitFloatplane(true);
     }
+    if (!deliveryRun && freeFloatplane && !supportsFloatplane(previousAirframe) && supportsFloatplane(airframe)) model.fitFloatplane(true);
     world.setMax8Runway(airframe === "max8");
     if (airframe === "max8" || previousAirframe === "max8") buildMap();
-    $("aircraft-floats").disabled = Boolean(deliveryRun) || airframe === "max8";
+    $("aircraft-floats").disabled = Boolean(deliveryRun) || !supportsFloatplane(airframe);
     $("aircraft-floats").setAttribute("aria-pressed", String(model.floatplane));
     syncFloatplaneGear();
     syncEngineSource();
@@ -46895,7 +49832,7 @@ ${SIDE_WINDOW_SHADER}  return false;
     aircraft.group.add(dashboard.group);
     scene.add(aircraft.group);
     if (aircraft.landingLightRig) scene.add(aircraft.landingLightRig);
-    world.setParkedLivery(livery === "classic" ? "silver-red" : "classic");
+    world.setParkedLivery(livery2 === "classic" ? "silver-red" : "classic");
     scenery?.refreshMaterials();
     applyLightSettings();
     updateAircraft();
@@ -46982,13 +49919,13 @@ ${SIDE_WINDOW_SHADER}  return false;
       }
       if (cameraDrag.distance) {
         const distance = cameraPinchDistance(...cameraPointers.values());
-        cameraZoom = clamp4(cameraZoom * cameraDrag.distance / distance, 0.45, 4);
+        cameraZoom = clamp5(cameraZoom * cameraDrag.distance / distance, 0.45, 4);
         cameraDrag.distance = distance;
       } else {
         const dx = point.x - cameraDrag.x, dy = point.y - cameraDrag.y;
         if (Math.abs(dx) + Math.abs(dy) < 3) return;
         cameraYaw = wrap2(cameraDrag.yaw - dx * 6e-3);
-        cameraPitch = clamp4(cameraDrag.pitch + dy * 6e-3, cameraMode === "chase" ? -1.85 : -1.35, 1.2);
+        cameraPitch = clamp5(cameraDrag.pitch + dy * 6e-3, cameraMode === "chase" ? -1.85 : -1.35, 1.2);
       }
       snapCamera();
     });
@@ -47014,7 +49951,7 @@ ${SIDE_WINDOW_SHADER}  return false;
       if (event.ctrlKey || event.metaKey || cameraMode !== "chase") return;
       event.preventDefault();
       const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1);
-      cameraZoom = clamp4(cameraZoom * Math.exp(clamp4(delta, -1e3, 1e3) * 1e-3), 0.45, 4);
+      cameraZoom = clamp5(cameraZoom * Math.exp(clamp5(delta, -1e3, 1e3) * 1e-3), 0.45, 4);
       snapCamera();
     }, { passive: false });
     surface2.addEventListener("dblclick", (event) => {
@@ -47066,25 +50003,40 @@ ${SIDE_WINDOW_SHADER}  return false;
       const framingHeight = cleanViewFraming?.height ?? innerHeight;
       const wingWidth = compactFlight ? (cleanViewFraming?.width ?? innerWidth) * 0.73 : Math.max(160, cleanViewFraming?.gaugeWidth || instrumentStrip.clientWidth) * 0.92;
       const focalLength = framingHeight / (2 * Math.tan(camera.fov * Math.PI / 360));
-      const radius = (aircraft.cameraSpan || 12.48) * focalLength / wingWidth + (0.29 - targetHeight) * Math.sin(elevation) - 0.58 * Math.cos(elevation);
+      let radius = (aircraft.cameraSpan || 12.48) * focalLength / wingWidth + (0.29 - targetHeight) * Math.sin(elevation) - 0.58 * Math.cos(elevation);
+      let frameCenter = null;
+      if (!ready && !cleanViewFraming && aircraft.chaseFrameRadius) {
+        const dialsTop = instrumentStrip.getBoundingClientRect().top;
+        if (dialsTop > 0 && dialsTop < framingHeight) {
+          const top2 = Math.min(90, framingHeight * 0.15), bottom2 = dialsTop - Math.min(24, framingHeight * 0.04);
+          const halfHeight = Math.max(32, (bottom2 - top2) / 2);
+          frameCenter = (top2 + bottom2) / 2;
+          radius = Math.max(radius, aircraft.chaseFrameRadius * Math.hypot(1, focalLength / halfHeight));
+        }
+      }
       const viewSpeed = s.speed / (s.onGround ? 1 : model.speedMultiplier);
       const distance = ready ? 60.9 : radius * Math.cos(elevation) + viewSpeed * 0.1, height = ready ? 25.1 : targetHeight + radius * Math.sin(elevation) + viewSpeed * 0.03;
       const lateral = ready ? 14.5 : 0;
       const baseElevation = Math.atan2(height - targetHeight, Math.hypot(distance, lateral));
-      const orbitElevation = clamp4(baseElevation + cameraPitch, -1.5, 1.35), yaw = s.heading + Math.atan2(-lateral, distance) + cameraYaw;
+      const orbitElevation = clamp5(baseElevation + cameraPitch, -1.5, 1.35), yaw = s.heading + Math.atan2(-lateral, distance) + cameraYaw;
       const orbitRadius = Math.hypot(distance, lateral, height - targetHeight) * cameraZoom;
       lookAt.set(s.x - (ready ? 4.3 : 0), s.y + targetHeight, s.z + (ready ? 5 : 0));
       if (!ready && aircraft.chaseTargetZ) lookAt.add(new Vector3(0, 0, aircraft.chaseTargetZ).applyQuaternion(aircraft.group.quaternion));
       desiredCamera.set(lookAt.x - Math.sin(yaw) * Math.cos(orbitElevation) * orbitRadius, lookAt.y + Math.sin(orbitElevation) * orbitRadius, lookAt.z + Math.cos(yaw) * Math.cos(orbitElevation) * orbitRadius);
       const floor = keepCameraAboveSurface(desiredCamera, true);
-      const lowOrbit = 1 - clamp4((desiredCamera.y - floor - 0.35) / 1.2, 0, 1);
+      const lowOrbit = 1 - clamp5((desiredCamera.y - floor - 0.35) / 1.2, 0, 1);
       if (lowOrbit > 0) {
         const inspectionHeight = Math.max(terrainHeight(lookAt.x, lookAt.z), s.waterLevel ?? s.waterImpact?.level ?? -Infinity) + 1.25;
         lookAt.y = MathUtils.lerp(lookAt.y, Math.max(lookAt.y, inspectionHeight), lowOrbit);
       }
       if (!ready) {
         const distanceToTarget = desiredCamera.distanceTo(lookAt);
-        lookAt.y += (compactFlight ? 1 - distanceToTarget * 0.06 : 1.6) - distanceToTarget * (aircraft.chaseAimDrop ?? 0);
+        if (frameCenter === null) {
+          lookAt.y += (compactFlight ? 1 - distanceToTarget * 0.06 : 1.6) - distanceToTarget * (aircraft.chaseAimDrop ?? 0);
+        } else {
+          const drop = (framingHeight / 2 - frameCenter) / focalLength;
+          lookAt.y -= distanceToTarget * drop / Math.cos(elevation);
+        }
       } else if (compactViewport.matches) lookAt.y += 1.4;
     }
   }
@@ -47143,7 +50095,7 @@ ${SIDE_WINDOW_SHADER}  return false;
     world.airportMarkers.forEach((marker, i) => {
       marker.visible = cleanViewFraming === null && guide && i === destinationIndex && s.mode !== "ready" && !model.lakeChallenge && !deliveryRun?.landed && !deliveryRun?.gate;
       const airport = LANDING_SITES[i];
-      marker.material.opacity = clamp4(Math.hypot(s.x - airport.x, s.z - airport.z) / 700, 0.25, 0.9);
+      marker.material.opacity = clamp5(Math.hypot(s.x - airport.x, s.z - airport.z) / 700, 0.25, 0.9);
     });
     world.courseHoops.forEach((hoop, index) => {
       hoop.visible = deliveryRun?.cleared === index;
@@ -47334,7 +50286,7 @@ ${SIDE_WINDOW_SHADER}  return false;
       ctx.beginPath();
       trail.forEach((p, i) => {
         const q = mapScreenPoint(p.x, p.z);
-        if (i === 0) ctx.moveTo(q.x, q.y);
+        if (i === 0 || Math.abs(p.z - trail[i - 1].z) > chartLength / 2) ctx.moveTo(q.x, q.y);
         else ctx.lineTo(q.x, q.y);
       });
       ctx.stroke();
@@ -47386,7 +50338,7 @@ ${SIDE_WINDOW_SHADER}  return false;
     }
     if (mapView.zoom === 1 || plane.x >= 0 && plane.x <= mapSize && plane.y >= 0 && plane.y <= mapSize) {
       ctx.save();
-      ctx.translate(clamp4(plane.x, 7, mapSize - 7), clamp4(plane.y, 7, mapSize - 7));
+      ctx.translate(clamp5(plane.x, 7, mapSize - 7), clamp5(plane.y, 7, mapSize - 7));
       ctx.rotate(Math.atan2(Math.sin(s.heading) / chartWidth, Math.cos(s.heading) / chartLength));
       ctx.fillStyle = nightInterface ? "#e8b16c" : "#fff7df";
       ctx.shadowColor = "#193a3c";
@@ -47419,22 +50371,22 @@ ${SIDE_WINDOW_SHADER}  return false;
   }
   function checkAirborneObstacles(s) {
     if (s.mode !== "playing" || s.paused || s.onGround) return;
-    const obstacle = world.obstacles.find((part2) => collidesWithObstacle(s, part2));
+    const obstacle = world.obstacles.find((part3) => collidesWithObstacle(s, part3));
     if (obstacle) model.crash(obstacle.kind ? "You clipped the " + obstacle.kind + ". Fly below the deck and between the support pillars." : deliveryRun?.mission.id === "obstacle-course" ? "You clipped an obstacle. Line up with the hoop and leave room around the aircraft." : "Give buildings a little more clearance. Climb above the town before turning.");
   }
   function updateHUD() {
     if (cameraMode !== "interior") instruments.update(model.state);
     const compact = compactViewport.matches, addPower = compact ? "Add throttle" : "Add power with W", brakePrompt = compact ? "Hold Brake to slow down" : "Hold B or Space to brake";
-    const s = model.state, knots = s.indicatedAirspeed * 1.94384, agl = Math.max(0, model.lakeChallenge ? s.y - s.altitudeDatum : heightAboveGround(s)), destination = LANDING_SITES[destinationIndex], range = Math.hypot(s.x - destination.x, s.z - destination.z);
-    $("speed").innerHTML = Math.round(knots) + "<small>KTS</small>";
+    const s = model.state, knots2 = s.indicatedAirspeed * 1.94384, agl = Math.max(0, model.lakeChallenge ? s.y - s.altitudeDatum : heightAboveGround(s)), destination = LANDING_SITES[destinationIndex], range = Math.hypot(s.x - destination.x, s.z - destination.z);
+    $("speed").innerHTML = Math.round(knots2) + "<small>KTS</small>";
     $("altitude").innerHTML = Math.round(agl * 3.28084) + "<small>FT</small>";
     $("heading").innerHTML = ((s.heading * 180 / Math.PI + 360) % 360).toFixed(0).padStart(3, "0") + "<small>\xB0</small>";
-    const max8 = s.airframe === "max8";
+    const max8 = s.airframe === "max8", gooney = s.airframe === "gooney";
     const lever = Math.abs(s.flapSetting), actual = Math.round(Math.abs(s.flaps));
     const flapStatus = max8 ? model.flapSystem.asymmetryLocked ? " ASYM" : model.flapSystem.loadRelief ? " RELIEF" : "" : "";
     const flapAngle = max8 ? (lever === actual ? lever + "\xB0" : lever + " / " + actual + "\xB0") + flapStatus : s.flapSetting + "\xB0";
     const flapLimit = s.airframe === "jet" ? JET.flapLimit : Infinity;
-    const flapOverspeed = knots > flapLimit && s.flapSetting > -40;
+    const flapOverspeed = knots2 > flapLimit && s.flapSetting > -40;
     const flapLimitHint = "Slow below " + flapLimit + " KIAS for the next flap setting.";
     const flapButton = $("flaps");
     flapButton.textContent = flapOverspeed && s.flapSetting === 0 ? "FLAPS LOCKED" : "FLAPS " + flapAngle;
@@ -47452,12 +50404,13 @@ ${SIDE_WINDOW_SHADER}  return false;
     updateJetReadout(s);
     $("power").value = Math.round(s.throttle * 100);
     $("power-label").textContent = Math.round(s.throttle * 100) + "%";
-    $("speed-bar").style.width = clamp4(knots / (s.airframe === "jet" ? 800 : max8 ? 400 : s.airframe === "dc3" ? 225 : 140) * 100, 0, 100) + "%";
-    $("altitude-bar").style.width = clamp4(agl / 1e3 * 100, 0, 100) + "%";
+    $("speed-bar").style.width = clamp5(knots2 / (s.airframe === "jet" ? 800 : max8 ? 400 : s.airframe === "c130" ? 320 : gooney ? 360 : s.airframe === "dc3" ? 225 : 140) * 100, 0, 100) + "%";
+    $("altitude-bar").style.width = clamp5(agl / 1e3 * 100, 0, 100) + "%";
     const readout = $("aeroReadout");
     if (readout) readout.textContent = "AOA " + (s.alpha * 180 / Math.PI).toFixed(1) + " / SLIP " + (s.beta * 180 / Math.PI).toFixed(1);
     const engineReadout = usesTurbineAudio() ? Math.round(s.engineRPM / 27.5) + "% SPOOL" : Math.round(s.engineRPM) + " RPM";
-    document.querySelector(".power-note").textContent = engineReadout + " / TRIM " + (s.elevatorTrim * 180 / Math.PI).toFixed(1);
+    const propMode = s.propReverse > 0.08 ? " / REVERSE" : "";
+    document.querySelector(".power-note").textContent = engineReadout + propMode + " / TRIM " + (s.elevatorTrim * 180 / Math.PI).toFixed(1);
     $("distance-flown").textContent = (s.distance / 1e3).toFixed(1) + " KM FLOWN";
     $("map-coordinates").textContent = visited.size ? "SCENIC GATES " + visited.size + " / 3" : "CLOUDREST";
     $("destination").textContent = "TO: " + airportLabel(destination) + (deliveryRun || compact ? "" : " / N");
@@ -47468,7 +50421,7 @@ ${SIDE_WINDOW_SHADER}  return false;
     const groundTakeoff = groundSurface === FIR_HOLLOW_AVENUE ? "FIR HOLLOW AVE. / TAKEOFF" : "RUNWAY 36 / CLEARED";
     $("phase").textContent = s.mode === "ready" ? "CLEAR FOR TAKEOFF" : s.onGround ? s.phase === "rollout" ? compact ? "TOUCHDOWN / BRAKE" : "TOUCHDOWN / B TO BRAKE" : s.phase === "taxi" ? !groundSurface ? "GRASS TAXI / " + GRASS_TAXI_MAX_KNOTS + " KT MAX" : (s.speed < 0.1 ? "PARKED AT " : "TAXI / ") + groundName : groundTakeoff : s.explored ? "EXPLORE / LAND / FLY AGAIN" : "THE VALLEY IS YOURS";
     const jet = isJetSelected();
-    const dc3 = s.airframe === "dc3";
+    const dc3 = s.airframe === "dc3", c130 = s.airframe === "c130";
     speedbrakeButton.hidden = !max8;
     speedbrakeButton.textContent = compact ? "SPD BRK" : "SPEEDBRAKE";
     speedbrakeButton.disabled = s.mode !== "playing" || s.paused || s.throttle > 0.72;
@@ -47476,23 +50429,27 @@ ${SIDE_WINDOW_SHADER}  return false;
     const jetApproach = jet && !s.onGround && agl < 150 && (s.verticalSpeed < 0 || s.explored && s.airborneTime >= 12) ? LANDING_SITES.find((airport) => Math.hypot(s.x - airport.x, s.z - airport.z) < 1800) : void 0;
     const jetTakeoff = (compact ? "Jet takeoff: add throttle." : "Jet takeoff: add power with W.") + " Rotate near " + Math.round(s.rotationKias) + " KIAS.";
     const max8Takeoff = "MAX 8 takeoff: select Flaps 15 and let them extend. Use full power and rotate near " + MAX8.rotationKias + " KIAS.";
-    let tip = max8 ? max8Takeoff : jet ? jetTakeoff : "A little power. A little courage. A whole valley to discover.";
+    const gooneyTakeoff = "Gooney Bird takeoff: set Flaps 15 and rotate near " + s.rotationKias + " KIAS.";
+    let tip = max8 ? max8Takeoff : gooney ? gooneyTakeoff : c130 ? "Hercules takeoff: set Flaps 15 and rotate near " + C130.rotationKias + " KIAS." : jet ? jetTakeoff : "A little power. A little courage. A whole valley to discover.";
     if (s.mode === "playing") {
       if (s.onGround) {
-        if (s.phase === "rollout") tip = "Touchdown at " + groundAirport.name + ". " + brakePrompt + ", then use low power to taxi.";
-        else if (s.phase === "taxi" && groundSurface === FIR_HOLLOW_AVENUE && !jet && !dc3 && !max8) tip = "Line up along Fir Hollow Ave. before adding takeoff power.";
+        if (s.phase === "rollout" && c130) tip = compact ? "Hold throttle down at idle for reverse. Use Brake as needed." : "Hercules rollout: hold S at idle for reverse prop thrust. Use B or Space to brake.";
+        else if (s.phase === "rollout") tip = "Touchdown at " + groundAirport.name + ". " + brakePrompt + ", then use low power to taxi.";
+        else if (s.phase === "taxi" && groundSurface === FIR_HOLLOW_AVENUE && !jet && !dc3 && !max8 && !c130 && !gooney) tip = "Line up along Fir Hollow Ave. before adding takeoff power.";
         else if (s.phase === "taxi" && compact) tip = "Use low throttle, steer with the joystick, and hold Brake to slow down.";
         else if (s.phase === "taxi" && !groundSurface) tip = "Grass taxi: walking pace, " + GRASS_TAXI_MAX_KNOTS + " knots maximum. W/S: power. Left/Right: steer. B or Space: brakes. Return to the runway for takeoff.";
         else if (s.phase === "taxi" && groundAirport.surface === "dirt") tip = "Southdell dirt strip: use low power with W/S, steer with Left/Right, and brake with B or Space.";
         else if (s.phase === "taxi") tip = "W/S: low taxi power. Left/Right: steer. B or Space: brakes. Follow the yellow lines to parking or back to the runway for takeoff.";
-        else if (jet) tip = knots < s.rotationKias ? jetTakeoff : compact ? "Pull the joystick down smoothly to rotate." : "Jet rotation: pull back smoothly with Down.";
-        else if (max8) tip = knots < MAX8.rotationKias ? max8Takeoff : (compact ? "Pull the joystick down" : "Hold Down") + " to rotate. Ease back pressure once climbing.";
-        else if (dc3) tip = knots < s.rotationKias ? "Add power smoothly, keep straight with rudder, and rotate near " + s.rotationKias + " KIAS." : compact ? "Pull the joystick down smoothly to lift off." : "Pull back gently with Down to lift off.";
-        else if (compact) tip = knots < 50 ? "Add throttle. Near 50 knots, pull the joystick down gently." : "Pull the joystick down gently to take off.";
-        else tip = knots < 50 ? "Add power with W. Rotate gently near 50 knots, then trim the climb with " + trimKeyHint + "." : "Pull back with Down to take off.";
+        else if (jet) tip = knots2 < s.rotationKias ? jetTakeoff : compact ? "Pull the joystick down smoothly to rotate." : "Jet rotation: pull back smoothly with Down.";
+        else if (c130) tip = knots2 < C130.rotationKias ? "Hercules takeoff: set Flaps 15 and rotate near " + C130.rotationKias + " KIAS." : "Rotate gently and climb before retracting the gear.";
+        else if (gooney) tip = knots2 < s.rotationKias ? gooneyTakeoff : "Rotate gently and climb before retracting the gear.";
+        else if (max8) tip = knots2 < MAX8.rotationKias ? max8Takeoff : (compact ? "Pull the joystick down" : "Hold Down") + " to rotate. Ease back pressure once climbing.";
+        else if (dc3) tip = knots2 < s.rotationKias ? "Add power smoothly, keep straight with rudder, and rotate near " + s.rotationKias + " KIAS." : compact ? "Pull the joystick down smoothly to lift off." : "Pull back gently with Down to lift off.";
+        else if (compact) tip = knots2 < 50 ? "Add throttle. Near 50 knots, pull the joystick down gently." : "Pull the joystick down gently to take off.";
+        else tip = knots2 < 50 ? "Add power with W. Rotate gently near 50 knots, then trim the climb with " + trimKeyHint + "." : "Pull back with Down to take off.";
       } else if (jet && s.stalled) tip = "JET STALL \xB7 Ease the nose down to unload the wing.";
-      else if (!jet && s.speed < s.stallSpeed * 1.2) tip = "LOW AIRSPEED \xB7 " + addPower + " and keep the nose level.";
-      else if (jet && knots > JET.flapLimit && s.flapSetting < 0) tip = "FLAPS EXTENDED \xB7 Raise flaps above 220 KIAS.";
+      else if (!jet && s.speed < s.stallSpeed * (c130 ? 1.095 : 1.2)) tip = "LOW AIRSPEED \xB7 " + addPower + " and keep the nose level.";
+      else if (jet && knots2 > JET.flapLimit && s.flapSetting < 0) tip = "FLAPS EXTENDED \xB7 Raise flaps above 220 KIAS.";
       else if (jetApproach) {
         tip = agl < 12 && s.verticalSpeed < 0 ? "Jet landing: keep the wings level, flare gently, then hold the nose up briefly on rollout." : "Jet approach to " + jetApproach.name + ": " + (compact ? "gear lowers automatically on a slow approach. Aim for " : "lower the gear from the cockpit and aim for ") + jetApproachSpeedRange() + "." + (model.jetHandling === 1 ? " Look for a green AOA circle." : "");
       } else if (jet && model.jetHandling < 1) tip = jetLevelFlightTip() + (compact ? " Use the trim buttons." : " Use " + trimKeyHint + " for trim.");
@@ -47501,6 +50458,10 @@ ${SIDE_WINDOW_SHADER}  return false;
       else if (max8 && agl < 305 && s.verticalSpeed < 0) tip = "MAX 8 final: gear down, flaps 30, about " + MAX8.approachKias + " KIAS. Flare gently just above the runway.";
       else if (max8 && s.airborneTime < 12) tip = "MAX 8 climb: retract the gear with L, then raise the flaps as you accelerate and retrim.";
       else if (max8) tip = "MAX 8: start descent early. Use trim after speed changes and J for speedbrakes with reduced thrust.";
+      else if (c130 && agl < 150 && s.verticalSpeed < 0) tip = "Hercules final: gear down, flaps 30, about " + C130.approachKias + " KIAS.";
+      else if (gooney && agl < 150 && s.verticalSpeed < 0) tip = "Gooney Bird final: gear down, flaps 30, about " + GOONEY.approachKias + " KIAS. Flare gently.";
+      else if (gooney) tip = "Gooney Bird: raise the gear after takeoff and retrim after speed or flap changes.";
+      else if (c130) tip = "Hercules cruise: trim near " + C130.cruiseKtas + " knots true airspeed. Plan power reductions and retrim after flap or gear changes.";
       else if (dc3 && agl < 120 && s.verticalSpeed < 0) tip = "DC-3 final: lower the gear, aim for " + DC3.approachKias + " KIAS, and settle onto the mains near 80\u201385 KIAS.";
       else if (dc3 && s.airborneTime < 12) tip = "DC-3 climb: raise the gear with " + (compact ? "the Gear button." : "L once you have a steady climb.");
       else if (dc3) tip = "DC-3 cruise: trim near " + DC3.cruiseKias + " knots. Plan your descent early to bleed off speed.";
@@ -47515,7 +50476,7 @@ ${SIDE_WINDOW_SHADER}  return false;
         if (!isJetSelected() && s.throttle > 0.8) {
           if (s.phase === "water-hump") {
             $("phase").textContent = "WATER TAKEOFF / HUMP";
-            tip = s.waterSpeed < (dc3 ? DC3_FLOAT_STEP_SPEED : FLOAT_STEP_SPEED) ? "Hold back pressure as the nose rises." : "Ease off back pressure to get on the step.";
+            tip = s.waterSpeed < (gooney ? GOONEY_FLOAT_STEP_SPEED : dc3 ? DC3_FLOAT_STEP_SPEED : FLOAT_STEP_SPEED) ? "Hold back pressure as the nose rises." : "Ease off back pressure to get on the step.";
           } else if (s.phase === "water-step") {
             $("phase").textContent = "WATER TAKEOFF / ON THE STEP";
             tip = "Keep the nose nearly level to accelerate, then pull back gently to lift off.";
@@ -47565,9 +50526,9 @@ ${SIDE_WINDOW_SHADER}  return false;
       const dt = Math.min((now - previous) / 1e3, 0.1);
       previous = now;
       const input = {
-        power: clamp4(Number(keys.has("w")) - Number(keys.has("s")) + mobileDirection("powerDown", "powerUp"), -1, 1),
+        power: clamp5(Number(keys.has("w")) - Number(keys.has("s")) + mobileDirection("powerDown", "powerUp"), -1, 1),
         brake: keys.has(" ") || keys.has("b") || heldMobileButtons.has("brake"),
-        trim: clamp4(Number(keys.has(trimUpKey)) - Number(keys.has(trimDownKey)) + mobileDirection("trimUp", "trimDown"), -1, 1)
+        trim: clamp5(Number(keys.has(trimUpKey)) - Number(keys.has(trimDownKey)) + mobileDirection("trimUp", "trimDown"), -1, 1)
       };
       const substeps = Math.max(1, Math.ceil(dt / 0.016)), step = dt / substeps;
       let deliveryResult = null;
@@ -47619,6 +50580,7 @@ ${SIDE_WINDOW_SHADER}  return false;
         playCrashSound();
         setDialog(s.mode);
       }
+      updateValleyBoundary(s);
       world.floatWaterEffects.update(s, s.paused && s.mode !== "crashed" ? 0 : dt, model.floatplane);
       updateScene(s.paused ? 0 : dt);
       updateSound(s.paused ? 0 : dt);
@@ -47653,8 +50615,8 @@ ${SIDE_WINDOW_SHADER}  return false;
     const renderAircraftReflection = createHangarReflections(renderer, world.hangars);
     flightResolution = createFlightResolution(renderer, $("flight-resolution"), compactViewport);
     const cockpitGlass = /* @__PURE__ */ new Set();
-    aircraft.group.traverse((part2) => {
-      if (part2.isMesh && part2.userData.glazing) cockpitGlass.add(part2.material);
+    aircraft.group.traverse((part3) => {
+      if (part3.isMesh && part3.userData.glazing) cockpitGlass.add(part3.material);
     });
     aircraft.group.userData.cockpitGlass = [...cockpitGlass];
     prepareCockpitShell();

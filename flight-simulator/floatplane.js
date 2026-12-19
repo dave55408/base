@@ -213,7 +213,7 @@ export function setFloatGear(aircraft, enabled, lakeColor = new THREE.Color(0x3b
     aircraft.group.add(group);
     aircraft.floatGear = { group, rudders, waterLevel, wheels:floatWheels };
   }
-  for (const part of wheels) part.visible = !enabled&&(!jet||aircraft.gearPosition<1);
+  for (const part of wheels) part.visible = !enabled&&(!(jet||livery==='gooney')||aircraft.gearPosition<1);
   if (aircraft.floatGear) aircraft.floatGear.group.visible = enabled;
 }
 
