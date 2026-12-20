@@ -476,6 +476,17 @@ function toggleSpeedbrake(){
   }
 }
 speedbrakeButton.onclick=()=>{toggleSpeedbrake();speedbrakeButton.blur();};
+const rearDoorButton=document.createElement('button');
+rearDoorButton.type='button';rearDoorButton.hidden=true;
+rearDoorButton.textContent='REAR DOORS';
+rearDoorButton.setAttribute('aria-pressed','false');
+speedbrakeButton.after(rearDoorButton);
+rearDoorButton.onclick=()=>{
+  if(model.state.onGround&&aircraft.setRearDoors){
+    aircraft.setRearDoors(!aircraft.rearDoorsOpen);
+    updateHUD();
+  }
+};
 function heightAboveGround(s){
   const ground=terrainHeight(s.x,s.z);
   if(model.floatplane){
@@ -869,9 +880,12 @@ function updateAircraft(){
   const state=model.state;
   state.altitudeDatum=model.lakeChallenge?southdellLakeLevel+model.waterClearance:undefined;
   const gearHeight=state.onGround&&state.waterLevel===null?model.groundContactY():state.y;
-  aircraft.group.position.set(state.x,gearHeight,state.z);aircraft.group.quaternion.fromArray(state.quaternion);aircraft.group.visible=cameraMode!=='cockpit';aircraft.syncLandingLights?.();
-  // Use the existing exterior glazing as tinted, see-through glass from the seat.
   const interior=cameraMode==='interior';
+  const insideAircraft=interior||(cameraMode==='cockpit'&&!!aircraft.cockpitBackdrop);
+  aircraft.group.position.set(state.x,gearHeight,state.z);aircraft.group.quaternion.fromArray(state.quaternion);
+  aircraft.group.visible=cameraMode!=='cockpit'||insideAircraft;
+  if(!state.onGround&&aircraft.rearDoorsOpen)aircraft.setRearDoors(false);
+  aircraft.syncLandingLights?.();
   const powerParent=interior||state.mode==='ready'?powerHUD:instrumentPanel;
   if(powerControl.parentElement!==powerParent){
     powerParent.append(powerControl);
@@ -881,13 +895,16 @@ function updateAircraft(){
   dashboard.update(state,interior);
   document.body.classList.toggle('cockpit-view',interior);
   const shell=aircraft.group.userData.cockpitShell;
-  shell.userData.cabinView.value=interior?1:0;
-  const side=interior?THREE.DoubleSide:THREE.FrontSide;
+  shell.userData.cabinView.value=insideAircraft?1:0;
+  const side=insideAircraft||aircraft.cockpitBackdrop?THREE.DoubleSide:THREE.FrontSide;
   if(shell.side!==side){shell.side=side;shell.needsUpdate=true;}
   for(const material of aircraft.group.userData.cockpitGlass){
-    if(material.transparent!==interior){material.transparent=interior;material.opacity=interior?.14:1;material.depthWrite=!interior;material.needsUpdate=true;}
+    const opacity=insideAircraft?.14:(material.userData.exteriorOpacity??1);
+    const transparent=opacity<1;
+    if(material.transparent!==transparent){material.transparent=transparent;material.depthWrite=!transparent;material.needsUpdate=true;}
+    material.opacity=opacity;
   }
-  const near=interior?.04:.3,fov=interior?(aircraft.cockpitFov||74):61;if(camera.near!==near||camera.fov!==fov){camera.near=near;camera.fov=fov;camera.updateProjectionMatrix();}
+  const near=insideAircraft?.04:.3,fov=interior?(aircraft.cockpitFov||74):61;if(camera.near!==near||camera.fov!==fov){camera.near=near;camera.fov=fov;camera.updateProjectionMatrix();}
   const flapAngle=-state.flaps*Math.PI/180;
   const max8Flaps=state.airframe==='max8'?model.flapSystem.GetSurfaceAngles():undefined;
   if(!max8Flaps){
@@ -1418,6 +1435,9 @@ function updateHUD(){
   const flapReadout=flapOverspeed&&s.flapSetting===0?'LOCK':flapAngle;
   if(mobileFlapsIndicator.value!==flapReadout)mobileFlapsIndicator.value=flapReadout;
   updateGearControl(s);
+  rearDoorButton.hidden=!aircraft.setRearDoors;
+  rearDoorButton.disabled=!s.onGround||s.mode==='crashed';
+  rearDoorButton.setAttribute('aria-pressed',String(!!aircraft.rearDoorsOpen));
   updateJetReadout(s);
   $('power').value=Math.round(s.throttle*100);$('power-label').textContent=Math.round(s.throttle*100)+'%';$('speed-bar').style.width=clamp(knots/(s.airframe==='jet'?800:max8?400:s.airframe==='c130'?320:gooney?360:s.airframe==='dc3'?225:140)*100,0,100)+'%';$('altitude-bar').style.width=clamp(agl/1000*100,0,100)+'%';
   const readout=$('aeroReadout');if(readout)readout.textContent='AOA '+(s.alpha*180/Math.PI).toFixed(1)+' / SLIP '+(s.beta*180/Math.PI).toFixed(1);

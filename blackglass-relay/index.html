@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d1019">
+  <title>Blackglass Relay</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="mission.js"></script>
+  <script defer src="view.js"></script>
+  <script defer src="game.js"></script>
+</head>
+<body>
+<main class="shell">
+  <header class="topbar">
+    <div class="wordmark"><span aria-hidden="true">◈</span> BLACKGLASS RELAY</div>
+    <nav aria-label="Game options">
+      <button id="mute" type="button" aria-pressed="false">Sound off</button>
+      <button id="help" type="button">Flight manual</button>
+      <button id="pause" type="button" hidden>Pause</button>
+    </nav>
+  </header>
+  <section id="intro" class="hero" aria-labelledby="title">
+    <div class="hero-content">
+      <p class="eyebrow">Emergency transmission</p>
+      <h1 id="title">Blackglass<br><em>Relay</em></h1>
+      <p>A station is breaking apart inside a planetary ring. Plot a route through the debris, outfly its rogue sentry, and dock before the crew runs out of air.</p>
+      <button id="start" class="primary" type="button">Take command <span aria-hidden="true">↗</span></button>
+    </div>
+  </section>
+  <div id="mission" class="mission" hidden>
+    <ol id="timeline" class="timeline" aria-label="Mission phases">
+      <li>01 <span>Chart route</span></li><li>02 <span>Fly approach</span></li><li>03 <span>Disable sentry</span></li><li>04 <span>Dock and rescue</span></li>
+    </ol>
+    <div class="console">
+      <section class="main-panel" aria-label="Viewscreen and controls">
+        <div class="view">
+          <canvas id="screen" width="1000" height="550" tabindex="0" aria-label="Orbital viewscreen"></canvas>
+          <div class="view-meta"><span id="view-label">NAVIGATION</span><span id="view-state"></span></div>
+          <p id="view-hint" class="view-hint"></p>
+        </div>
+        <section id="navigation" class="controls" aria-labelledby="nav-title">
+          <h2 id="nav-title">Plot your approach</h2>
+          <p id="nav-detail">The route you choose determines your flight corridor, the sentry’s opening attack, and how much time the station crew has left.</p>
+          <div id="routes" class="routes" role="group" aria-label="Flight routes"></div>
+          <button id="launch" type="button" class="primary">Launch shuttle</button>
+        </section>
+        <section id="pilot" class="controls" aria-label="Pilot controls" hidden>
+          <div class="pilot-row">
+            <label class="throttle">Throttle <output id="throttle-value" for="throttle">49%</output><input id="throttle" type="range" min="0" max="100" value="49"></label>
+            <button id="flaps" type="button" aria-pressed="false">Flaps retracted</button>
+            <button id="go-around" type="button" hidden>Go around</button>
+          </div>
+          <div class="touch" aria-label="Touch steering">
+            <button type="button" data-axis="left" aria-label="Bank left">←</button><button type="button" data-axis="up" aria-label="Climb">↑</button><button type="button" data-axis="down" aria-label="Descend">↓</button><button type="button" data-axis="right" aria-label="Bank right">→</button>
+          </div>
+          <p class="keys"><kbd>↑ ↓ ← →</kbd> Fly <kbd>W S</kbd> Throttle <kbd>F</kbd> Flaps <kbd>P</kbd> Pause</p>
+          <p id="docking-guide" class="docking-guide" hidden></p>
+        </section>
+        <section id="tactics" class="controls" aria-labelledby="tactical-title" hidden>
+          <h2 id="tactical-title">Commit your next pass</h2>
+          <p id="intent"></p>
+          <div class="orders">
+            <label>Power priority<select id="power"><option value="weapons">Weapons</option><option value="shields">Shields</option><option value="drive">Engines</option></select></label>
+            <label>Helm maneuver<select id="maneuver"><option value="close">Close in</option><option value="bank">Break turn</option><option value="hold">Hold range</option></select></label>
+            <label>Action<select id="action"><option value="pulse">Fire pulse</option><option value="jam">Jam targeting</option><option value="repair">Patch hull</option></select></label>
+          </div>
+          <p id="forecast" class="forecast"></p>
+          <button id="commit" type="button" class="primary">Execute pass</button>
+        </section>
+      </section>
+      <aside class="side" aria-label="Mission telemetry">
+        <section class="telemetry">
+          <p class="eyebrow">Flight computer</p>
+          <h2>Telemetry</h2>
+          <dl>
+            <div><dt>HULL</dt><dd id="hull"></dd></div>
+            <div><dt>CREW SIGNALS</dt><dd id="crew"></dd></div>
+            <div><dt id="metric-a-label">ROUTE</dt><dd id="metric-a"></dd></div>
+            <div><dt id="metric-b-label">STATUS</dt><dd id="metric-b"></dd></div>
+          </dl>
+        </section>
+        <section class="radio">
+          <p class="eyebrow">Open channel</p>
+          <h2>Bridge log</h2>
+          <ol id="messages" aria-live="polite" aria-relevant="additions"></ol>
+        </section>
+        <p id="record" class="record"></p>
+      </aside>
+    </div>
+  </div>
+</main>
+<dialog id="manual" aria-labelledby="manual-title">
+  <p class="eyebrow">Pilot briefing</p>
+  <h2 id="manual-title">The rescue checklist</h2>
+  <ol>
+    <li><strong>Chart.</strong> Outer Drift is wider but takes longer. The Fracture Cut is tighter and preserves more crew signals.</li>
+    <li><strong>Fly.</strong> Use arrows or touch buttons to line up the amber crosshair with each cyan gate. <kbd>W</kbd>/<kbd>S</kbd> or the slider controls speed. <kbd>F</kbd> toggles flaps for slower, more precise steering.</li>
+    <li><strong>Fight.</strong> Read the sentry’s next move. Choose power, a maneuver, and an action. The forecast shows the projected exchange. Disabling the sentry cancels its next shot.</li>
+    <li><strong>Dock.</strong> Extend flaps, slow to 45–82 m/s, center the crosshair, and settle your drift before reaching the bay. Use the docking checklist and go around if needed.</li>
+  </ol>
+  <button id="close-manual" type="button" class="primary">Understood</button>
+</dialog>
+<dialog id="halted" aria-labelledby="pause-title">
+  <p class="eyebrow">Helm suspended</p>
+  <h2 id="pause-title">Holding position</h2>
+  <button id="resume" type="button" class="primary">Resume mission</button>
+</dialog>
+<dialog id="result" aria-labelledby="result-title">
+  <p id="result-kicker" class="eyebrow"></p>
+  <h2 id="result-title"></h2>
+  <p id="result-detail"></p>
+  <dl id="scorecard" class="scorecard"></dl>
+  <button id="retry" type="button" class="primary">Plot another run</button>
+</dialog>
+</body>
+</html>

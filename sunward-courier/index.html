@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101b24">
+  <title>Sunward Courier</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="flight.js"></script>
+  <script defer src="art.js"></script>
+  <script defer src="game.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a href="./index.html" class="brand"><span class="brand-symbol" aria-hidden="true">✦</span> Sunward Courier</a>
+      <div class="top-actions">
+        <button id="sound" type="button" aria-pressed="false">Sound off</button>
+        <button id="help" type="button">How to play</button>
+        <button id="pause" type="button" hidden>Pause</button>
+      </div>
+    </header>
+    <div class="layout">
+      <section class="stage" aria-label="Game">
+        <div id="cover" class="cover">
+          <div class="cover-copy">
+            <div class="eyebrow">A sky rescue adventure</div>
+            <h1>Sunward<br><em>Courier</em></h1>
+            <p>Three islands have gone dark. Take the little rescue plane into the dusk and bring every lost skyling home.</p>
+            <button id="start" class="primary" type="button">Take flight <span aria-hidden="true">↗</span></button>
+          </div>
+          <div class="cover-footer"><span>THE LANTERN ARCHIPELAGO</span><span>◆ &nbsp; DUSK PATROL</span></div>
+        </div>
+        <div id="flight" class="flight" hidden>
+          <div class="view">
+            <canvas id="airspace" width="1000" height="640" aria-label="Top-down flight view"></canvas>
+            <div class="cockpit" aria-label="Flight instruments">
+              <span>HULL <strong id="hull">♥ ♥ ♥ ♥</strong></span>
+              <span>BOOST <progress id="boost" aria-label="Boost charge" max="100" value="100"></progress></span>
+            </div>
+            <span id="context" class="context"></span>
+          </div>
+          <div class="touch" aria-label="Touch flight controls">
+            <div id="stick" class="stick" aria-label="Drag to steer"><i></i></div>
+            <button data-hold="brake" type="button">Brake</button>
+            <button data-hold="boost" type="button">Boost</button>
+            <button data-hold="pulse" type="button">Pulse</button>
+          </div>
+        </div>
+      </section>
+      <aside class="log" aria-label="Flight log">
+        <div class="log-title"><span class="eyebrow">Field journal</span><h2>Flight log</h2></div>
+        <ol id="sectors"></ol>
+        <div class="brief">
+          <div class="eyebrow" id="brief-kicker">Dispatch</div>
+          <h3 id="brief-title">Light the way home</h3>
+          <p id="brief-text" aria-live="polite">Rescue the skylings, tune each island’s relay, and follow the light back to the dock.</p>
+        </div>
+        <div class="record"><span>PERSONAL BEST</span><strong id="best">—</strong></div>
+      </aside>
+    </div>
+    <footer class="keyline"><span><kbd>WASD</kbd> / <kbd>↑↓←→</kbd> Steer</span><span><kbd>Space</kbd> Brake</span><span><kbd>Shift</kbd> Boost</span><span><kbd>X</kbd> Pulse</span><span><kbd>P</kbd> Pause</span></footer>
+  </main>
+  <dialog id="instructions" aria-labelledby="help-title">
+    <div class="eyebrow">Pilot handbook</div>
+    <h2 id="help-title">Your first flight</h2>
+    <ul>
+      <li>Steer with <kbd>WASD</kbd>, arrow keys, or the touch stick. Your plane carries momentum through turns.</li>
+      <li>Hold <kbd>Space</kbd> to brake near a skyling or a relay. A skyling will hop aboard when you slow down.</li>
+      <li>At the relay, find the matching signal pairs. Tune it and rescue every skyling to open the home dock.</li>
+      <li>Hold <kbd>Shift</kbd> to boost through gold wind rings. Press <kbd>X</kbd> to clear nearby debris or scare off storm wisps.</li>
+      <li>Brake inside the dock to land. Damage never erases a completed sector.</li>
+    </ul>
+    <button class="primary" id="close-help" type="button">Back to flight</button>
+  </dialog>
+  <dialog id="relay" aria-labelledby="relay-title">
+    <div class="eyebrow">Relay tuning</div>
+    <h2 id="relay-title">Match the signals</h2>
+    <p id="relay-note" aria-live="polite">Study the signals, then hide them and match the pairs.</p>
+    <div id="cards" class="cards"></div>
+    <button id="close-relay" type="button">Return to flight</button>
+  </dialog>
+  <dialog id="report" aria-labelledby="report-title">
+    <div class="eyebrow" id="report-kicker"></div>
+    <h2 id="report-title"></h2>
+    <p id="report-text"></p>
+    <canvas id="postcard" width="760" height="440" aria-label="Illustrated map of your flight path" hidden></canvas>
+    <div class="report-actions">
+      <button id="continue" class="primary" type="button"></button>
+      <button id="save" type="button" hidden>Save flight postcard</button>
+      <button id="hangar" type="button">Return to hangar</button>
+    </div>
+  </dialog>
+  <div id="announce" class="sr-only" aria-live="polite"></div>
+</body>
+</html>

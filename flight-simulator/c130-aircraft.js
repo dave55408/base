@@ -4,6 +4,8 @@ import {addAircraftLights} from './aircraft-lights.js';
 import {addLandingLights} from './landing-lights.js';
 import {C130,C130_GEAR,C130_FUEL_TANK_RADIUS} from './c130-flight.js';
 import {C130_CABIN_PHOTO} from './assets/c130-cabin-photo.js';
+import {C130_FLIGHT_DECK_LINER} from './assets/c130-flight-deck-liner.js';
+import {C130_WHEEL_FAIRING_LETTERING} from './assets/c130-wheel-fairing-lettering.js';
 
 const tau=2*Math.PI;
 const skinColor='#92979c',wingColor='#9ba0a5',ink='#272c32';
@@ -43,6 +45,10 @@ const fin=[
   [8.55,11.16,13.15,.11],[8.85,11.55,13.01,.07],[8.90,11.84,12.67,.012],
 ];
 const nose=fuselage[0][0],tailEnd=fuselage.at(-1)[0],radomeAftZ=-13.50;
+const airForceMarkCenterY=.37;
+const sideDoorSill=-1.47,sideDoorHeight=1.60,sideDoorRadius=.065;
+const frontSideDoor={z:-10.49,width:.83};
+const rearSideDoor={z:2.35,width:1.07};
 const mix=THREE.MathUtils.lerp;
 const material=(color,metalness=.16,roughness=.48)=>new THREE.MeshStandardMaterial({color,metalness,roughness});
 
@@ -127,18 +133,23 @@ const fuselagePoint=([z,width,bottom,top],angle)=>[
 ];
 const bodyUV=([,,z],turn)=>[(z-nose)/(tailEnd-nose),turn];
 
-// Distances are measured along horizontal slices of the skin, starting at the nose centerline.
-const flightDeckRows=[
-  {top:1.12,bottom:.69,gap:.16,center:[.384,.509],start:[.529,.654],
-    topWidths:[.427,.417,.772,.605],bottomWidths:[.556,.482,.790,.663]},
-  {top:1.47,bottom:1.195,gap:.16,start:[1.109,1.244],
-    topWidths:[.306,.564,.315],bottomWidths:[.432,.577,.552]},
-];
+// Measure the windshield along the curved nose and the side panes in side elevation.
+const flightDeckTop=1.12,flightDeckBottom=.69,upperSideWindowTop=1.47;
+// Photo-based window contours, spaced in side elevation from the nose toward the tail.
+const sideFlightDeckPanes=[
+  [[155,132],[184,132],[167,217],[131,217]],
+  [[191,132],[252,132],[253,217],[174,217]],
+  [[259,132],[319,132],[328,217],[260,217]],
+  [[177,81],[200,77],[185,119],[160,119]],
+  [[210,69],[250,69],[251,119],[192,119]],
+  [[257,69],[299,69],[315,119],[258,119]],
+].map((pane,index)=>pane.map(([x,y],corner)=>[
+  -12.68+(x-131)*.011,index>=3&&corner<2?upperSideWindowTop:flightDeckBottom+(217-y)*.0053,
+]));
 const lowerSidePanes=[
   [[-12.80,.573],[-13.03,.617],[-13.23,.333],[-12.95,.287]],
-  // The rectangular panes retain their upper-forward corners in side elevation.
   [[-12.4849,.15],[-12.1336,.15],[-12.1210,-.41],[-12.4851,-.41]],
-  [[-11.8871,.15],[-11.5218,.15],[-11.4832,-.41],[-11.8744,-.41]],
+  [[-11.9971,.15],[-11.6318,.15],[-11.5932,-.41],[-11.9844,-.41]],
 ];
 
 function windowSection(body,ray,altitude){
@@ -197,56 +208,47 @@ function paintFlightDeckWindows(ctx,body){
     }
   };
 
-  for(const row of flightDeckRows){
-    const sections=Array.from({length:steps+1},(_,i)=>windowSection(body,ray,mix(row.top,row.bottom,i/steps)));
-    const topSection=sections[0],bottomSection=sections[steps];
-    const pane=(topFrom,topTo,bottomFrom,bottomTo,center=false)=>{
-      const top=[],outer=[],bottom=[],inner=[];
-      const edge=(atTop,atBottom)=>{
-        const [,topX,topZ]=topSection.locate(atTop);
-        const [,bottomX,bottomZ]=bottomSection.locate(atBottom);
-        const side=Math.sign(atTop);
-        // Interpolate the upright edges in the same elevation used to design each pane.
-        return (section,t)=>center?section.fromFront(side*mix(topX,bottomX,t))
-          :section.fromSide(side,mix(topZ,bottomZ,t));
-      };
-      const outerEdge=edge(topTo,bottomTo),innerEdge=edge(topFrom,bottomFrom);
-      for(let i=0;i<steps;i++){
-        const t=i/steps;
-        top.push(topSection.point(mix(topFrom,topTo,t)));
-        outer.push(outerEdge(sections[i],t));
-        bottom.push(bottomSection.point(mix(bottomTo,bottomFrom,t)));
-        inner.push(innerEdge(sections[steps-i],1-t));
-      }
-      append([...top,...outer,...bottom,...inner]);
+  const sections=Array.from({length:steps+1},(_,i)=>windowSection(body,ray,mix(flightDeckTop,flightDeckBottom,i/steps)));
+  const topSection=sections[0],bottomSection=sections[steps];
+  const projectSide=(side,z,y)=>{
+    ray.ray.origin.set(side*5,y,z);
+    ray.ray.direction.set(-side,0,0);
+    return ray.intersectObject(body,false)[0]?.uv;
+  };
+  const windshieldPane=(topFrom,topTo,bottomFrom,bottomTo,center=false)=>{
+    const top=[],outer=[],bottom=[],inner=[];
+    const edge=(atTop,atBottom)=>{
+      const [,topX,topZ]=topSection.locate(atTop);
+      const [,bottomX,bottomZ]=bottomSection.locate(atBottom);
+      const side=Math.sign(atTop);
+      return (section,t)=>center?section.fromFront(side*mix(topX,bottomX,t))
+        :section.fromSide(side,mix(topZ,bottomZ,t));
     };
-    let [topStart,bottomStart]=row.start;
-    if(row.center){
-      const [top,bottom]=row.center;
-      pane(-top,top,-bottom,bottom,true);
+    const outerEdge=edge(topTo,bottomTo),innerEdge=edge(topFrom,bottomFrom);
+    for(let i=0;i<steps;i++){
+      const t=i/steps;
+      top.push(topSection.point(mix(topFrom,topTo,t)));
+      outer.push(outerEdge(sections[i],t));
+      bottom.push(bottomSection.point(mix(bottomTo,bottomFrom,t)));
+      inner.push(innerEdge(sections[steps-i],1-t));
     }
-    row.topWidths.forEach((topWidth,index)=>{
-      const topEnd=topStart+topWidth,bottomEnd=bottomStart+row.bottomWidths[index];
-      pane(topStart,topEnd,bottomStart,bottomEnd);
-      pane(-topStart,-topEnd,-bottomStart,-bottomEnd);
-      topStart=topEnd+row.gap;
-      bottomStart=bottomEnd+row.gap;
-    });
-  }
+    append([...top,...outer,...bottom,...inner]);
+  };
+  windshieldPane(-.384,.384,-.509,.509,true);
 
   for(const side of [-1,1]){
-    ray.ray.direction.set(-side,0,0);
-    for(const pane of lowerSidePanes){
-      const contour=pane.flatMap(([z,y],index)=>{
+    windshieldPane(side*.529,side*.956,side*.654,side*1.210);
+    const sidePane=pane=>{
+      append(pane.flatMap(([z,y],index)=>{
         const [nextZ,nextY]=pane[(index+1)%pane.length];
         return Array.from({length:steps},(_,i)=>{
           const t=i/steps;
-          ray.ray.origin.set(side*5,mix(y,nextY,t),mix(z,nextZ,t));
-          return ray.intersectObject(body,false)[0]?.uv;
+          return projectSide(side,mix(z,nextZ,t),mix(y,nextY,t));
         });
-      });
-      append(contour);
-    }
+      }));
+    };
+    sideFlightDeckPanes.forEach(sidePane);
+    lowerSidePanes.forEach(sidePane);
   }
   ctx.lineJoin='round';
   ctx.strokeStyle='#5e666b';ctx.lineWidth=5;ctx.stroke(paths);
@@ -258,52 +260,141 @@ function paintFlightDeckWindows(ctx,body){
   ctx.restore();
 }
 
-function starAndBars(ctx,x,y,size){
-  ctx.save();ctx.translate(x,y);ctx.scale(size,size);
-  ctx.strokeStyle=ink;ctx.lineWidth=.055;
-  ctx.strokeRect(-.78,-.115,1.56,.23);
-  ctx.beginPath();ctx.arc(0,0,.36,0,tau);ctx.fillStyle=skinColor;ctx.fill();ctx.stroke();
-  ctx.beginPath();
-  for(let i=0;i<10;i++){
-    const theta=i*Math.PI/5-Math.PI/2,r=i%2?.149:.32;
-    ctx.lineTo(r*Math.cos(theta),r*Math.sin(theta));
+// Trace the reference around the center of the disk, with the star pointing up.
+const insigniaWidth=578,insigniaDark='#494949',insigniaLight='#fcfcfa';
+const insigniaDisk=Array.from({length:64},(_,i)=>{
+  const angle=i*tau/64;
+  return [149*Math.cos(angle),153*Math.sin(angle)];
+});
+const insigniaStar=[[0,-132],[30,-40],[126,-40],[48,17],[80,109],
+  [0,51],[-79,109],[-47,17],[-125,-40],[-30,-40]];
+
+function paintStarAndBars(ctx,project){
+  const fill=(outline,color)=>{
+    ctx.beginPath();
+    outline.forEach(([x,y],index)=>{
+      const [nextX,nextY]=outline[(index+1)%outline.length];
+      for(let step=0;step<6;step++){
+        const t=step/6;
+        const [u,v]=project(mix(x,nextX,t),mix(y,nextY,t));
+        if(index===0&&step===0)ctx.moveTo(u,v);
+        else ctx.lineTo(u,v);
+      }
+    });
+    ctx.closePath();ctx.fillStyle=color;ctx.fill();
+  };
+  const bar=(left,top,right,bottom,color)=>fill([[left,top],[right,top],[right,bottom],[left,bottom]],color);
+  bar(-289,-64,289,58,insigniaDark);
+  bar(-271,-42,271,-16,insigniaLight);
+  bar(-271,13,271,41,insigniaLight);
+  fill(insigniaDisk,insigniaDark);
+  fill(insigniaStar,insigniaLight);
+}
+
+function hullPaintTurn(z,altitude,side){
+  const [,,bottom,top]=stationAt(fuselage,z);
+  return hullTurnAtHeight(altitude,bottom,top,side);
+}
+
+function hullTurnAtHeight(altitude,bottom,top,side){
+  const angle=Math.asin(THREE.MathUtils.clamp((2*altitude-bottom-top)/(top-bottom),-1,1));
+  return (side<0?Math.PI-angle:angle)/tau;
+}
+
+function sideDoorOutline(door,inset=0){
+  const front=door.z-door.width/2+inset,aft=door.z+door.width/2-inset;
+  const sill=sideDoorSill+inset,top=sideDoorSill+sideDoorHeight-inset,r=sideDoorRadius-inset;
+  const shape=new THREE.Shape();
+  shape.absarc(front+r,sill+r,r,Math.PI,1.5*Math.PI);
+  shape.absarc(aft-r,sill+r,r,1.5*Math.PI,tau);
+  shape.absarc(aft-r,top-r,r,0,Math.PI/2);
+  shape.absarc(front+r,top-r,r,Math.PI/2,Math.PI);
+  shape.closePath();
+  return shape;
+}
+
+function paintSideDoor(ctx,side,door){
+  const {width,height}=ctx.canvas;
+  const project=(z,y,wrap)=>[(z-nose)/(tailEnd-nose)*width,(hullPaintTurn(z,y,side)+wrap)*height];
+  for(const [inset,color,lineWidth] of [[0,'#56595d',3.5],[.025,'#d0cebf9e',1.5]]){
+    const outline=sideDoorOutline(door,inset).getPoints(4);
+    ctx.beginPath();
+    for(const wrap of [-1,0,1]){
+      ctx.moveTo(...project(outline[0].x,outline[0].y,wrap));
+      for(let i=1;i<outline.length;i++){
+        const a=outline[i-1],b=outline[i];
+        const steps=Math.max(1,Math.ceil(a.distanceTo(b)/.06));
+        for(let step=1;step<=steps;step++){
+          const t=step/steps;
+          ctx.lineTo(...project(mix(a.x,b.x,t),mix(a.y,b.y,t),wrap));
+        }
+      }
+      ctx.closePath();
+    }
+    ctx.strokeStyle=color;ctx.lineWidth=lineWidth;ctx.stroke();
   }
-  ctx.closePath();ctx.stroke();ctx.restore();
+  ctx.fillStyle=ink;
+  for(const wrap of [-1,0,1]){
+    const [u,v]=project(door.z-door.width*.30,sideDoorSill+sideDoorHeight*.55,wrap);
+    ctx.fillRect(u-7,v-1.5,14,3);
+  }
 }
 
 function paintHullInsignia(ctx,side){
   const {width,height}=ctx.canvas;
-  const insigniaZ=4.80,insigniaY=-.37,scale=.93;
-  const paths=new Path2D();
-  function trace(outline){
-    for(const wrap of [-1,0,1]){
-      outline.forEach(([x,y],index)=>{
-        const [nextX,nextY]=outline[(index+1)%outline.length];
-        for(let step=0;step<6;step++){
-          const t=step/6;
-          const z=insigniaZ+scale*mix(x,nextX,t);
-          const altitude=insigniaY+scale*mix(y,nextY,t);
-          const [,,bottom,top]=stationAt(fuselage,z);
-          const angle=Math.asin(THREE.MathUtils.clamp((2*altitude-bottom-top)/(top-bottom),-1,1));
-          const v=(side<0?Math.PI-angle:angle)/tau+wrap;
-          const u=(z-nose)/(tailEnd-nose);
-          if(index===0&&step===0)paths.moveTo(u*width,v*height);
-          else paths.lineTo(u*width,v*height);
-        }
-      });
-      paths.closePath();
-    }
+  const insigniaZ=4.80,scale=1.51/insigniaWidth;
+  for(const wrap of [-1,0,1]){
+    paintStarAndBars(ctx,(x,y)=>{
+      const z=insigniaZ+scale*x,altitude=airForceMarkCenterY-scale*y;
+      const v=hullPaintTurn(z,altitude,side)+wrap;
+      return [(z-nose)/(tailEnd-nose)*width,v*height];
+    });
   }
-  trace(Array.from({length:48},(_,i)=>[.38*Math.cos(i*tau/48),.38*Math.sin(i*tau/48)]));
-  trace(Array.from({length:10},(_,i)=>{
-    const angle=Math.PI/2-i*Math.PI/5,radius=i%2?.135:.317;
-    return [radius*Math.cos(angle),radius*Math.sin(angle)];
-  }));
-  for(const sign of [-1,1]){
-    trace([[sign*.37,-.13],[sign*.81,-.13],[sign*.81,.13],[sign*.37,.13]]);
-    trace([[sign*.45,-.035],[sign*.72,-.035],[sign*.72,.035],[sign*.45,.035]]);
+}
+
+// Letter outlines traced from the supplied U.S. AIR FORCE wordmark.
+const airForceWordmark=[
+  'M39 26H75V86Q75 108 99 108T123 86V26H159V84Q159 131 99 131T39 84Z',
+  'M169 101H202V127H169Z',
+  'M326 52L290 55Q287 44 271 44Q256 44 256 52Q256 59 282 64Q328 72 328 97Q328 130 273 130Q223 130 216 97L252 95Q257 108 274 108Q292 108 292 99Q292 91 267 86Q222 78 222 54Q222 22 274 22Q321 22 326 52Z',
+  'M340 101H373V127H340Z',
+  'M428 127L472 26H513L556 127H518L511 111H474L467 127ZM483 88H502L492 55Z',
+  'M570 26H607V127H570Z',
+  'M633 26H708Q748 26 748 57Q748 79 724 87L750 127H708L685 91H670V127H633ZM670 49V68H698Q712 68 712 58Q712 49 698 49Z',
+  'M804 26H903V50H840V68H898V91H840V127H804Z',
+  'M919 76Q919 22 984 22Q1051 22 1051 76Q1051 131 984 131Q919 131 919 76ZM955 76Q955 108 984 108Q1015 108 1015 76Q1015 45 984 45Q955 45 955 76Z',
+  'M1071 26H1146Q1186 26 1186 57Q1186 79 1162 87L1188 127H1146L1123 91H1108V127H1071ZM1108 49V68H1136Q1150 68 1150 58Q1150 49 1136 49Z',
+  'M1333 55L1298 60Q1290 45 1270 45Q1239 45 1239 76Q1239 108 1270 108Q1290 108 1299 91L1333 96Q1320 131 1270 131Q1203 131 1203 76Q1203 22 1270 22Q1320 22 1333 55Z',
+  'M1349 26H1455V49H1385V66H1450V87H1385V104H1457V127H1349Z',
+];
+
+function paintAirForceLettering(ctx,side){
+  const label=document.createElement('canvas'),baseline=107,inkCenter=(2+111)/2,pixelsPerMeter=285;
+  label.width=1424;label.height=116;
+  const lettering=label.getContext('2d');
+  lettering.translate(-36,-20);
+  lettering.fillStyle='#000000';
+  for(const outline of airForceWordmark)lettering.fill(new Path2D(outline),'evenodd');
+
+  // Project each column at the same top and baseline heights in the aircraft's side elevation.
+  const {width,height}=ctx.canvas;
+  const span=tailEnd-nose,centerZ=-8.02,baselineY=airForceMarkCenterY-(baseline-inkCenter)/pixelsPerMeter;
+  const columns=Math.round(label.width/pixelsPerMeter/span*width);
+  const left=Math.round((centerZ-nose)/span*width-columns/2);
+  const sourceWidth=label.width/columns;
+  ctx.save();
+  for(let column=0;column<columns;column++){
+    const u=left+column,z=nose+(u+.5)/width*span;
+    const top=hullPaintTurn(z,baselineY+baseline/pixelsPerMeter,side)*height;
+    const base=hullPaintTurn(z,baselineY,side)*height;
+    const bottom=hullPaintTurn(z,baselineY-(label.height-baseline)/pixelsPerMeter,side)*height;
+    const source=side<0?column:columns-1-column;
+    ctx.setTransform(side<0?1:-1,0,0,Math.sign(bottom-top),u+(side<0?0:1),top);
+    const capHeight=Math.abs(base-top);
+    ctx.drawImage(label,source*sourceWidth,0,sourceWidth,baseline,0,0,1,capHeight);
+    ctx.drawImage(label,source*sourceWidth,baseline,sourceWidth,label.height-baseline,0,capHeight,1,Math.abs(bottom-base));
   }
-  ctx.strokeStyle=ink;ctx.lineJoin='round';ctx.lineWidth=3.1;ctx.stroke(paths);
+  ctx.restore();
 }
 
 const bodyPanelStations=[radomeAftZ,-12.18,-11.45,-9.42,-7.45,-5.20,-3.18,-1.05,1.6,2.9,4.55,5.85,7.45,9.35,11.0,12.6,13.85];
@@ -399,11 +490,12 @@ function paintBodyFinish(ctx){
   paintBodyJoints(ctx);
 }
 
-function fuselagePaint(body){
+function fuselagePaint(body,fairingSkin){
   return paintTexture(4096,1024,ctx=>{
     const {width,height}=ctx.canvas;
     const u=z=>(z-nose)/(tailEnd-nose)*width;
     paintBodyFinish(ctx);
+    fairingSkin.color=readWheelPodSkin(ctx);
     for(const side of [-1,1]){
       const mark=(z,altitude,draw)=>{
         const [, ,bottom,top]=stationAt(fuselage,z);
@@ -416,10 +508,7 @@ function fuselagePaint(body){
           draw();ctx.restore();
         }
       };
-      mark(-8.02,.39,()=>{
-        ctx.fillStyle=ink;ctx.font='600 .62px Arial';ctx.textAlign='center';
-        ctx.fillText('U.S. AIR FORCE',0,.20);
-      });
+      paintAirForceLettering(ctx,side);
       mark(-11.1,-.78,()=>{
         ctx.fillStyle=ink;ctx.font='bold .205px Arial';
         ['1351','175 WG','135 AG'].forEach((label,i)=>ctx.fillText(label,-.33,i*.24));
@@ -433,14 +522,14 @@ function fuselagePaint(body){
           for(const x of [-w*.36,w*.36])for(const y of [-h*.33,h*.33])ctx.fillRect(x,y,.026,.026);
         });
       }
-      for(const [z,altitude,w,h] of [[-10.49,-.67,.83,1.48],[2.35,-.65,1.07,2.05],[.89,-.67,.67,.52]]){
-        mark(z,altitude,()=>{
-          ctx.beginPath();ctx.roundRect(-w/2,-h/2,w,h,.10);ctx.strokeStyle='#56595d';ctx.lineWidth=.035;ctx.stroke();
-          ctx.beginPath();ctx.roundRect(-w/2+.027,-h/2+.027,w-.054,h-.054,.082);
-          ctx.strokeStyle='#d0cebf9e';ctx.lineWidth=.017;ctx.stroke();
-          ctx.fillStyle=ink;ctx.fillRect(w*.17,-.065,.15,.041);
-        });
-      }
+      for(const door of [frontSideDoor,rearSideDoor])paintSideDoor(ctx,side,door);
+      mark(.89,-.67,()=>{
+        const w=.67,h=.52;
+        ctx.beginPath();ctx.roundRect(-w/2,-h/2,w,h,.10);ctx.strokeStyle='#56595d';ctx.lineWidth=.035;ctx.stroke();
+        ctx.beginPath();ctx.roundRect(-w/2+.027,-h/2+.027,w-.054,h-.054,.082);
+        ctx.strokeStyle='#d0cebf9e';ctx.lineWidth=.017;ctx.stroke();
+        ctx.fillStyle=ink;ctx.fillRect(w*.17,-.065,.15,.041);
+      });
       for(const [z,altitude,length] of [[-9.43,-.46,1.10],[3.69,-.82,1.42]]){
         mark(z,altitude,()=>{
           ctx.fillStyle='#55585b';ctx.fillRect(-length/2-.045,-.065,length+.09,.13);
@@ -472,16 +561,16 @@ function wingPaint(side,upper=false){
       ctx.fillStyle='#30373d';ctx.fillRect(973,34,37,33);
       ctx.save();
       if(side>0)paintWingLettering(ctx);
-      else paintWingInsignia(ctx);
+      else paintWingInsignia(ctx,599,254);
       ctx.restore();
       return;
     }
     ctx.fillStyle='#272c32';ctx.fillRect(970,8,52,30);
-    ctx.save();ctx.translate(721,243);
     if(side>0){
+      ctx.save();ctx.translate(721,243);
       ctx.rotate(-.07);ctx.fillStyle=ink;ctx.font='bold 108px Arial';ctx.textAlign='center';ctx.fillText('USAF',0,38);
-    }else starAndBars(ctx,0,0,145);
-    ctx.restore();
+      ctx.restore();
+    }else paintWingInsignia(ctx,721,243);
   });
 }
 
@@ -503,32 +592,45 @@ function paintWingLettering(ctx){
   }
 }
 
-function paintWingInsignia(ctx){
-  ctx.translate(599,254);
-  // The outline and center stripe are painted gray-on-gray, as in the photograph.
-  ctx.scale(143,246);
-  ctx.lineWidth=.032;
-  ctx.strokeStyle='#30373d';
-  ctx.lineJoin='round';
-  for(const side of [-1,1]){
-    ctx.beginPath();
-    ctx.moveTo(side*.25,-.104);
-    ctx.lineTo(side*.77,-.104);
-    ctx.lineTo(side*.77,.104);
-    ctx.lineTo(side*.25,.104);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(side*.345,0);
-    ctx.lineTo(side*.77,0);
-    ctx.stroke();
+function paintWingInsignia(ctx,u,v){
+  const {width,height}=ctx.canvas;
+  const halfSpan=C130.span/2,centerX=u/width*halfSpan,scale=3.25/insigniaWidth;
+  const [,,leading,trailing]=stationAt(wing,centerX);
+  const centerZ=mix(leading,trailing,v/height);
+  paintStarAndBars(ctx,(x,y)=>{
+    const [s,t]=foilUV(wing,[centerX+x*scale,0,centerZ+y*scale]);
+    return [s*width,t*height];
+  });
+}
+
+function paintTailFlag(ctx,centerX,centerY,side){
+  const width=92,height=51;
+  const left=centerX-width/2,top=centerY-height/2,stripeHeight=height/13;
+  const cantonWidth=width*.40,cantonHeight=stripeHeight*7;
+  const cantonX=side<0?left:left+width-cantonWidth;
+  const white='#fffdfb';
+  ctx.fillStyle=white;ctx.fillRect(left,top,width,height);
+  ctx.fillStyle='#b31942';
+  for(let stripe=0;stripe<13;stripe+=2){
+    ctx.fillRect(left,top+stripe*stripeHeight,width,stripeHeight);
   }
-  ctx.beginPath();ctx.arc(0,0,.34,0,tau);ctx.fillStyle=wingColor;ctx.fill();ctx.stroke();
+  ctx.fillStyle='#0a3161';ctx.fillRect(cantonX,top,cantonWidth,cantonHeight);
+  ctx.fillStyle=white;
   ctx.beginPath();
-  for(let i=0;i<10;i++){
-    const angle=i*Math.PI/5-Math.PI/2,radius=i%2?.121:.30;
-    ctx.lineTo(radius*Math.cos(angle),radius*Math.sin(angle));
+  for(let row=0;row<9;row++){
+    const stagger=row%2,y=top+(row+1)*cantonHeight/10;
+    for(let column=0;column<6-stagger;column++){
+      const x=cantonX+(2*column+1+stagger)*cantonWidth/12;
+      for(let point=0;point<10;point++){
+        const angle=point*Math.PI/5-Math.PI/2,radius=point%2?.382:1;
+        const starX=x+1.43*radius*Math.cos(angle),starY=y+1.50*radius*Math.sin(angle);
+        if(point===0)ctx.moveTo(starX,starY);
+        else ctx.lineTo(starX,starY);
+      }
+      ctx.closePath();
+    }
   }
-  ctx.closePath();ctx.stroke();
+  ctx.fill();
 }
 
 function tailPaint(side){
@@ -556,13 +658,7 @@ function tailPaint(side){
     const center=side<0?588:180;
     ctx.fillText('ANG',center,stripeY-15);
     ctx.font='25px Arial';ctx.fillText('71351',center,stripeY+58);
-    for(let row=0;row<13;row++){
-      ctx.fillStyle=row%2?'#d8d4cf':'#a15152';
-      ctx.fillRect(center-46,181+row*2.4,92,2.4);
-    }
-    ctx.fillStyle='#3c465d';ctx.fillRect(side<0?center-46:center+8,181,38,16.8);
-    ctx.fillStyle='#e8e6df';
-    for(let row=0;row<4;row++)for(let column=0;column<6;column++)ctx.fillRect((side<0?center-43:center+11)+column*6,183+row*3.7,1.4,1.4);
+    paintTailFlag(ctx,center,197,side);
   });
 }
 
@@ -742,22 +838,89 @@ function makePropeller(parent,finish,tip,metal,x,y,z){
 const wheelPodStations=[
   [-5.55,0,0,-1.31],[-5.22,.29,.26,-1.37],[-4.35,.52,.54,-1.42],
   [-3.30,.62,.58,-1.43],[-1.20,.63,.57,-1.42],[.85,.55,.49,-1.38],
-  [1.65,.35,.31,-1.29],[2.22,0,0,-1.18],
+  [1.36,.42,.37,-1.32],[1.49,.39,.34,-1.30],[1.57,0,0,-1.28],
 ];
 const wheelPodU=z=>(z-wheelPodStations[0][0])/(wheelPodStations.at(-1)[0]-wheelPodStations[0][0]);
 
-function wheelPodPaint(side){
-  return paintTexture(1024,256,ctx=>{
-    const {width,height}=ctx.canvas;
-    ctx.fillStyle=skinColor;ctx.fillRect(0,0,width,height);
-    ctx.fillStyle=ink;ctx.font='600 38.4px Arial';
-    ctx.textAlign='center';ctx.textBaseline='middle';
+function readWheelPodSkin(ctx){
+  const {width,height}=ctx.canvas;
+  const pixelsPerMeter=width/(tailEnd-nose);
+  const start=Math.floor((wheelPodStations[0][0]-nose)*pixelsPerMeter);
+  const end=Math.ceil((wheelPodStations.at(-1)[0]-nose)*pixelsPerMeter);
+  return {start,pixelsPerMeter,image:ctx.getImageData(start,0,end-start,height)};
+}
+
+function paintWheelPodSkin(ctx,side,source){
+  const {width,height}=ctx.canvas;
+  const {start,pixelsPerMeter,image}=source;
+  const projected=ctx.createImageData(width,height);
+  const sin=Array.from({length:height},(_,row)=>Math.sin(tau*(row+.5)/height));
+  const front=wheelPodStations[0][0],aft=wheelPodStations.at(-1)[0];
+  for(let column=0;column<width;column++){
+    const z=mix(front,aft,(column+.5)/width);
+    const [,,radius,center]=stationAt(wheelPodStations,z);
+    const [,,bottom,top]=stationAt(fuselage,z);
+    const hullColumn=Math.floor((z-nose)*pixelsPerMeter)-start;
+    for(let row=0;row<height;row++){
+      // Sample the hull at the same height as this point on the fairing.
+      const turn=hullTurnAtHeight(center+radius*sin[row],bottom,top,side);
+      const hullRow=Math.floor((turn+1)%1*image.height);
+      const from=(hullRow*image.width+hullColumn)*4,to=(row*width+column)*4;
+      for(let channel=0;channel<4;channel++)projected.data[to+channel]=image.data[from+channel];
+    }
+  }
+  ctx.putImageData(projected,0,0);
+}
+
+let wheelPodLettering;
+function wheelPodPaint(side,skin){
+  const map=paintTexture(1024,256,ctx=>paintWheelPodSkin(ctx,side,skin));
+  if(!map)return null;
+  wheelPodLettering??=new Promise(resolve=>{
+    const image=new Image();
+    image.onload=()=>resolve(image);
+    image.onerror=()=>resolve(null);
+    image.src=C130_WHEEL_FAIRING_LETTERING;
+  });
+  wheelPodLettering.then(image=>{
+    if(!image)return;
+    const {width,height}=map.image,ctx=map.image.getContext('2d');
+    const scale=28/72;
     // The lettering crosses the texture seam along the outboard center of the pod.
     for(const y of [0,height]){
-      ctx.save();ctx.translate(wheelPodU(-1.62)*width,y);ctx.scale(-side,-1);
-      ctx.fillText('MARYLAND AIR GUARD',0,0);ctx.restore();
+      ctx.save();ctx.translate(wheelPodU(-1.62)*width,y);ctx.scale(-side*scale,-scale);
+      ctx.drawImage(image,-image.width/2,-image.height/2);
+      ctx.restore();
     }
+    map.needsUpdate=true;
   });
+  return map;
+}
+
+function addRearSideDoor(parent,side,finish){
+  const aft=rearSideDoor.z+rearSideDoor.width/2;
+  const skinWidth=(z,y)=>{
+    const [,width,bottom,top]=stationAt(fuselage,z);
+    const sine=(2*y-bottom-top)/(top-bottom);
+    return width*Math.sqrt(Math.max(0,1-sine*sine));
+  };
+  const hingeX=skinWidth(aft,sideDoorSill+sideDoorHeight/2);
+  const hinge=new THREE.Group();hinge.name='Rear side door hinge';
+  hinge.position.set(side*hingeX,sideDoorSill,aft);hinge.visible=false;parent.add(hinge);
+  const panel=new THREE.ShapeGeometry(sideDoorOutline(rearSideDoor),10);
+  const vertices=panel.attributes.position;
+  for(let i=0;i<vertices.count;i++){
+    const z=vertices.getX(i),y=vertices.getY(i);
+    vertices.setXYZ(i,side*(skinWidth(z,y)-hingeX),y-sideDoorSill,z-aft);
+  }
+  panel.computeVertexNormals();
+  const doorFinish=finish.clone();doorFinish.side=THREE.DoubleSide;
+  part(hinge,'Rear side door panel',panel,doorFinish);
+  const handleY=sideDoorSill+sideDoorHeight*.55,handleZ=rearSideDoor.z-rearSideDoor.width*.30;
+  part(hinge,'Rear side door handle',new THREE.BoxGeometry(.025,.045,.13),
+    new THREE.MeshStandardMaterial({color:ink}),
+    [side*(skinWidth(handleZ,handleY)-hingeX+.020),handleY-sideDoorSill,handleZ-aft]);
+  return hinge;
 }
 
 function addCockpitBulkhead(parent){
@@ -773,7 +936,7 @@ function addCockpitBulkhead(parent){
   wall.rotation.y=Math.PI;
   wall.castShadow=wall.receiveShadow=false;
 
-  if(typeof document==='undefined')return;
+  if(typeof document==='undefined')return wall;
   new THREE.TextureLoader().load(C130_CABIN_PHOTO,map=>{
     map.colorSpace=THREE.SRGBColorSpace;
     map.anisotropy=8;
@@ -790,6 +953,55 @@ function addCockpitBulkhead(parent){
     wall.material.map=map;
     wall.material.needsUpdate=true;
   });
+  return wall;
+}
+
+function addFlightDeckBackdrop(parent,bulkhead){
+  const room=new THREE.Group();room.name='Hercules flight deck backdrop';parent.add(room);
+  const forward=-14.08,aft=bulkhead.position.z-.03,floorY=-.65,ceilingY=1.80;
+  const photoMap={value:null},photoReady={value:false};
+  const stations=spanSection(fuselage,forward,aft);
+  const photo=new THREE.MeshBasicMaterial({color:0x293136,toneMapped:false});
+  const photoU=(panel,u)=>(panel+mix(.018,.982,THREE.MathUtils.clamp(u,0,1)))/3;
+  const photoV=y=>THREE.MathUtils.clamp((y-floorY)/(ceilingY-floorY),0,1);
+  const wallWidth=([,width,bottom,top],y)=>{
+    const sine=(2*y-top-bottom)/(top-bottom);
+    return .92*width*Math.sqrt(Math.max(0,1-sine*sine));
+  };
+  const rearWall=part(room,'Flight deck rear photo',bulkhead.geometry.clone(),photo,[0,0,aft]);
+  rearWall.rotation.y=Math.PI;
+  rearWall.castShadow=rearWall.receiveShadow=false;
+  const {position,uv}=rearWall.geometry.attributes;
+  const rearHalfWidth=wallWidth(stations.at(-1),(floorY+ceilingY)/2);
+  for(let i=0;i<position.count;i++){
+    uv.setXY(i,photoU(1,.5+position.getX(i)/(2*rearHalfWidth)),photoV(position.getY(i)));
+  }
+
+  const floorOutline=new THREE.Shape();
+  for(const side of [-1,1]){
+    const edge=side<0?stations:[...stations].reverse();
+    edge.forEach((station,i)=>{
+      const x=side*wallWidth(station,floorY),z=station[0];
+      if(side<0&&i===0)floorOutline.moveTo(x,-z);
+      else floorOutline.lineTo(x,-z);
+    });
+  }
+  floorOutline.closePath();
+  const floor=part(room,'Flight deck floor',new THREE.ShapeGeometry(floorOutline),
+    new THREE.MeshBasicMaterial({color:0x22282c,side:THREE.DoubleSide}),[0,floorY,0]);
+  floor.rotation.x=-Math.PI/2;
+  floor.castShadow=floor.receiveShadow=false;
+
+  if(typeof document!=='undefined')new THREE.TextureLoader().load(C130_FLIGHT_DECK_LINER,map=>{
+    map.colorSpace=THREE.SRGBColorSpace;
+    map.anisotropy=8;
+    photo.color.setHex(0xffffff);
+    photo.map=map;
+    photo.needsUpdate=true;
+    photoMap.value=map;
+    photoReady.value=true;
+  });
+  return {room,photoMap,photoReady,forward,aft,floorY,ceilingY};
 }
 
 export function makeC130Aircraft(){
@@ -805,11 +1017,16 @@ export function makeC130Aircraft(){
   ]);
   const shell=material(0xffffff,.14,.48);
   const body=part(group,'Tapered fuselage',loft(fuselage,fuselagePoint,bodyUV),shell);
-  addCockpitBulkhead(group);
-  shell.map=fuselagePaint(body);
+  const rearDoorsOpen={value:false};
+  const rearDoors=[-1,1].map(side=>addRearSideDoor(group,side,gray));
+  const deck=addFlightDeckBackdrop(group,addCockpitBulkhead(group));
+  const fairingSkin={};
+  shell.map=fuselagePaint(body,fairingSkin);
+  shell.side=THREE.DoubleSide;
   shell.bumpMap=paintTexture(2048,512,ctx=>{
     ctx.fillStyle='#808080';ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);
     paintBodyJoints(ctx,true);
+    fairingSkin.bump=readWheelPodSkin(ctx);
   });
   if(shell.bumpMap){
     shell.bumpMap.colorSpace=THREE.NoColorSpace;
@@ -819,9 +1036,38 @@ export function makeC130Aircraft(){
   shell.alphaTest=.5;
   shell.onBeforeCompile=shader=>{
     shader.uniforms.c130CabinView=cabinView;
-    shader.fragmentShader='uniform float c130CabinView;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+    shader.uniforms.c130RearDoorsOpen=rearDoorsOpen;
+    shader.uniforms.c130FlightDeckMap=deck.photoMap;
+    shader.uniforms.c130FlightDeckReady=deck.photoReady;
+    shader.vertexShader='varying vec3 c130CabinPosition;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      c130CabinPosition=position;
+    `);
+    shader.fragmentShader=`
+      uniform float c130CabinView;
+      uniform bool c130RearDoorsOpen;
+      uniform sampler2D c130FlightDeckMap;
+      uniform bool c130FlightDeckReady;
+      varying vec3 c130CabinPosition;
+    `+shader.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
-      if(c130CabinView>.5 && !gl_FrontFacing)diffuseColor.rgb=vec3(.090,.099,.094);
+      if(c130RearDoorsOpen){
+        vec2 door=abs(c130CabinPosition.zy-vec2(${rearSideDoor.z.toFixed(3)},${(sideDoorSill+sideDoorHeight/2).toFixed(3)}));
+        vec2 rounded=door-vec2(${(rearSideDoor.width/2-sideDoorRadius).toFixed(3)},${(sideDoorHeight/2-sideDoorRadius).toFixed(3)});
+        if(length(max(rounded,0.0))<${sideDoorRadius.toFixed(3)})discard;
+      }
+      bool flightDeckWall=c130CabinPosition.z>=${deck.forward.toFixed(3)} &&
+        c130CabinPosition.z<=${deck.aft.toFixed(3)} && c130CabinPosition.y>=${deck.floorY.toFixed(3)};
+      if(!gl_FrontFacing && (c130CabinView>.5 || flightDeckWall))diffuseColor.rgb=vec3(.090,.099,.094);
+    `).replace('#include <opaque_fragment>',`
+      // The fuselage alpha test has already opened the real windows on both sides.
+      if(!gl_FrontFacing && flightDeckWall && c130FlightDeckReady){
+        float along=(c130CabinPosition.z-(${deck.forward.toFixed(3)}))/${(deck.aft-deck.forward).toFixed(3)};
+        float across=c130CabinPosition.x>0.0?mix(.018,.982,along):2.0+mix(.018,.982,1.0-along);
+        float height=clamp((c130CabinPosition.y-(${deck.floorY.toFixed(3)}))/${(deck.ceilingY-deck.floorY).toFixed(3)},0.0,1.0);
+        outgoingLight=texture2D(c130FlightDeckMap,vec2(across/3.0,height)).rgb;
+      }
+      #include <opaque_fragment>
     `);
   };
   addAirframeWeathering(shell,[
@@ -830,8 +1076,10 @@ export function makeC130Aircraft(){
   ]);
   group.userData.cockpitShell=shell;group.userData.cockpitGlass=[];
   if(shell.map){
-    const glazing=new THREE.MeshPhysicalMaterial({map:shell.map,color:0x263a4a,roughness:.15,
-      metalness:0,clearcoat:.76,depthWrite:true,side:THREE.DoubleSide});
+    const exteriorOpacity=.42;
+    const glazing=new THREE.MeshPhysicalMaterial({map:shell.map,color:0x2c4353,roughness:.15,
+      metalness:0,clearcoat:.76,transparent:true,opacity:exteriorOpacity,depthWrite:false,side:THREE.DoubleSide});
+    glazing.userData.exteriorOpacity=exteriorOpacity;
     glazing.onBeforeCompile=shader=>{
       shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
         'if(texture2D(map,vMapUv).a>=.5)discard;');
@@ -892,9 +1140,14 @@ export function makeC130Aircraft(){
     fixedFoil(mirror,'Fixed stabilizer root',tail,spanSection(tail,tail[0][0],elevatorPanel[0]),gray);
     fixedFoil(mirror,'Fixed stabilizer tip',tail,spanSection(tail,elevatorPanel[1],tail.at(-1)[0]),gray);
     elevators.push(control(mirror,'Elevator',tail,elevatorPanel,gray,side,'Horizontal stabilizer'));
-    const wheelPodFinish=gray.clone();
-    wheelPodFinish.map=wheelPodPaint(side);
+    const wheelPodFinish=material(skinColor,shell.metalness,shell.roughness);
+    wheelPodFinish.map=wheelPodPaint(side,fairingSkin.color);
     if(wheelPodFinish.map)wheelPodFinish.color.set(0xffffff);
+    wheelPodFinish.bumpMap=paintTexture(512,128,ctx=>paintWheelPodSkin(ctx,side,fairingSkin.bump));
+    if(wheelPodFinish.bumpMap){
+      wheelPodFinish.bumpMap.colorSpace=shell.bumpMap.colorSpace;
+      wheelPodFinish.bumpScale=shell.bumpScale;
+    }
     pod(mirror,'Main gear sponson',wheelPodStations,wheelPodFinish,[1.93,0,0],
       ([,,z],turn)=>[wheelPodU(z),turn]);
     const tankPylon=addWingFuelTank(mirror,tankFinish,gray);
@@ -934,7 +1187,16 @@ export function makeC130Aircraft(){
     }
     part(leg,'Landing gear strut',new THREE.CylinderGeometry(.085,.105,index===0?1.21:.72,16),metal,[0,.58,0]);
   }
-  const aircraft={group,flaps,ailerons,elevators,rudder,rudderAxis:new THREE.Vector3(0,1,rudderSweep).normalize(),wheels,
+  const aircraft={group,cockpitBackdrop:deck.room,
+    get rearDoorsOpen(){return rearDoorsOpen.value;},
+    setRearDoors(open){
+      rearDoorsOpen.value=open;
+      for(const [i,hinge] of rearDoors.entries()){
+        hinge.rotation.y=open?(i===0?1:-1)*THREE.MathUtils.degToRad(95):0;
+        hinge.visible=open;
+      }
+    },
+    flaps,ailerons,elevators,rudder,rudderAxis:new THREE.Vector3(0,1,rudderSweep).normalize(),wheels,
     propeller:propellers[0],propellers,bodyPoint:point=>point.slice(),
     updatePropellerBlur:rpm=>{for(const update of propellerBlurUpdates)update(rpm);},
     pilotEye:[-.68,1.01,-12.39],cockpitEye:[-.68,1.01,-12.12],cockpitFov:73,

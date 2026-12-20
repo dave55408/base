@@ -820,9 +820,9 @@ export function makeGooneyAircraft(){
     addWingTruss(wingSide,interplaneBraceX);
 
     const tail=new THREE.Group();mirror.add(tail);tailGroups.push(tail);
-    fixedFoil(tail,'Fixed stabilizer root',tailplane,spanSection(tailplane,tailplane[0][0],tailControl[0]),metal);
+    fixedFoil(tail,'Fixed stabilizer root',tailplane,spanSection(tailplane,tailplane[0][0],tailControl[0]),wingFinish);
     fixedFoil(tail,'Fixed stabilizer tip',tailplane,spanSection(tailplane,tailControl[1],tailplane.at(-1)[0]),tipFinish);
-    elevators.push(control(tail,'Elevator',tailplane,tailControl,metal,side,'Horizontal stabilizer',seamFinish));
+    elevators.push(control(tail,'Elevator',tailplane,tailControl,wingFinish,side,'Horizontal stabilizer',seamFinish));
     addTopPanelLines(tail,tailplane,tailPanelLines,panelFinish);
 
     strut(wingSide,'High-wing support strut',wingBraceRoot,wingBraceTip,.081,metal);
