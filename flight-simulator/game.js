@@ -925,8 +925,11 @@ function updateAircraft(){
 function prepareCockpitShell(){
   // Render the inside of the existing skin, opening only the fitted window areas.
   const fuselage=aircraft.group.getObjectByName('Tapered fuselage'),material=fuselage.material.clone();
+  const compile=fuselage.material.onBeforeCompile,cacheKey=fuselage.material.customProgramCacheKey();
   const cabinView={value:0};material.userData.cabinView=cabinView;
-  material.onBeforeCompile=shader=>{
+  material.customProgramCacheKey=()=>cacheKey+'|cessna-cabin';
+  material.onBeforeCompile=function(shader,renderer){
+    compile.call(this,shader,renderer);
     shader.uniforms.cabinView=cabinView;
     shader.uniforms.cabinFloorColor=cabinFloorColor;
     shader.vertexShader='attribute vec3 originalCabinPosition;\nvarying vec3 cabinPosition;\nuniform float cabinView;\n'+shader.vertexShader;
@@ -1182,6 +1185,7 @@ function updateScene(dt){
   for(const propeller of aircraft.propellers??(aircraft.propeller?[aircraft.propeller]:[])){
     propeller.rotation.z=(propeller.rotation.z+dt*s.engineRPM*Math.PI/30)%(Math.PI*2);
   }
+  aircraft.updatePropellerBlur?.(s.engineRPM);
   cameraPositions();
   // Follow translation immediately; smooth only changes in the relative camera pose.
   // Otherwise dragging snaps away the accumulated follow lag and the plane appears to leap.

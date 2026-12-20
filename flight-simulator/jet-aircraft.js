@@ -1,4 +1,5 @@
 import * as THREE from './vendor/three.module.js';
+import {addAirframeWeathering,addPanelFasteners} from './airframe-detail.js';
 import {JET} from './jet-flight.js';
 import {roundedWingGeometry} from './rounded-wing.js';
 import {glowTexture,addAircraftLights} from './aircraft-lights.js';
@@ -82,15 +83,15 @@ export function createJetCoreGlow(){
 
 export function makeJetAircraft(){
   const group=new THREE.Group();group.name='Swept-wing jet';group.userData.livery='jet';group.rotation.order='YXZ';
-  const paint=new THREE.MeshStandardMaterial({color:0x929fa8,roughness:.48,metalness:.55});
-  const darkPaint=new THREE.MeshStandardMaterial({color:0x525f69,roughness:.6,metalness:.3});
+  const paint=new THREE.MeshStandardMaterial({color:0x929fa8,roughness:.53,metalness:.17});
+  const darkPaint=new THREE.MeshStandardMaterial({color:0x525f69,roughness:.59,metalness:.15});
   const plainPaint=paint.clone(),plainDarkPaint=darkPaint.clone();
   const controlPaint=paint.clone(),finPaint=paint.clone(),nosePaint=plainDarkPaint.clone();
   nosePaint.color.setHex(0x8799a8);
   const exteriorPaint=new Set([paint,darkPaint,controlPaint,finPaint]);
   const steel=new THREE.MeshStandardMaterial({color:0x66737a,roughness:.32,metalness:.8});
-  const black=new THREE.MeshStandardMaterial({color:0x101719,roughness:.85});
-  const glass=new THREE.MeshStandardMaterial({color:0x123c2b,roughness:.10,metalness:.25,side:THREE.DoubleSide});
+  const black=new THREE.MeshStandardMaterial({color:0x101719,roughness:.90});
+  const glass=new THREE.MeshStandardMaterial({color:0x123c2b,roughness:.11,metalness:0,side:THREE.DoubleSide});
   const add=(parent,geometry,material,name,position=[0,0,0])=>{const mesh=new THREE.Mesh(geometry,material);mesh.name=name;mesh.position.set(...position);mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);return mesh;};
   function loft(stations,material,name,aftMaterial,aftStation=stations.length-2){
     const vertices=[],indices=[],uv=[],segments=40;
@@ -252,7 +253,16 @@ export function makeJetAircraft(){
     add(group,housing,housingPaint,(side<0?'Left':'Right')+' side intake housing');
   }
   const engineCenterY=-.09;
-  add(group,createJetNozzleGeometry(),steel,'Jet exhaust nozzle',[0,engineCenterY,5.34]);
+  const nozzleFinish=addAirframeWeathering(steel.clone(),[
+    [[.31,0,.16],[.55,.63,.25],.56],
+  ]);
+  add(group,createJetNozzleGeometry(),nozzleFinish,'Jet exhaust nozzle',[0,engineCenterY,5.34]);
+  for(const side of [-1,1]){
+    addPanelFasteners(hull,'Wing root access fasteners',
+      [-.05,.18,.40,.63,.85,1.08].map(z=>[0,-.29,z]),[side,0,0],.018);
+    addPanelFasteners(hull,'Exhaust fairing access fasteners',
+      [4.39,4.54,4.69,4.84,4.99].map(z=>[0,.12,z]),[side,0,0],.018);
+  }
   add(group,new THREE.CircleGeometry(.425,40),new THREE.MeshBasicMaterial({color:0x080c14,side:THREE.DoubleSide}),'Jet exhaust interior',[0,engineCenterY,5.315]);
   const coreMaterial=createJetCoreMaterial();
   const ripplePhase={value:0},rippleStrength={value:.10};
@@ -369,6 +379,13 @@ export function makeJetAircraft(){
     cameraSpan:15.5,chaseTargetHeight:-1.2,chaseTargetZ:-.8,chaseAimDrop:.08,cockpitEye:[-.18,.24,-2.85],pilotEye:[0,.80,-4.2],cockpitPitch:.25,cockpitFov:74,dashboardPose:{position:[0,-.72,-2.75],scale:[.78,.85,.75]}};
   let plumeExtent=0;
   applyJetCamouflage(group,exteriorPaint,finPaint);
+  addAirframeWeathering(paint,[
+    [[.68,-.15,-1.41],[.40,.22,.82],.20],
+    [[.67,.12,4.22],[.45,.53,.75],.26],
+  ]);
+  addAirframeWeathering(plainPaint,[
+    [[.43,0,4.90],[.55,.65,.65],.41],
+  ]);
   addAircraftLights(aircraft,{tailLights:false,rearStrobeZ:4.63});
   aircraft.updateEngine=(throttle,speed=0,dt=0,onRunway=false)=>{
     const power=THREE.MathUtils.clamp(throttle,0,1);

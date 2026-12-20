@@ -1,4 +1,5 @@
 import * as THREE from './vendor/three.module.js';
+import {addAirframeWeathering,addPanelFasteners,addRotorBlur} from './airframe-detail.js';
 import {addAircraftLights} from './aircraft-lights.js';
 import {addLandingLights} from './landing-lights.js';
 import {C130,C130_GEAR,C130_FUEL_TANK_RADIUS} from './c130-flight.js';
@@ -715,7 +716,7 @@ export function addWingFuelTank(parent,tankFinish,pylonFinish,span=7.55,{tankLif
   const pylon=loft(pylonStations,([z,width,height,center],angle)=>[
     width*roundedSide(Math.cos(angle)),center+height*roundedSide(Math.sin(angle)),z,
   ],(_vertex,turn)=>[0,turn],48,false,Boolean(pylonProfileFor));
-  part(parent,'External fuel tank pylon',pylon,pylonFinish,[span,0,0]);
+  return part(parent,'External fuel tank pylon',pylon,pylonFinish,[span,0,0]);
 }
 
 function makePropeller(parent,finish,tip,metal,x,y,z){
@@ -793,9 +794,15 @@ function addCockpitBulkhead(parent){
 
 export function makeC130Aircraft(){
   const group=new THREE.Group();group.name='C-130 Hercules';group.userData.livery='c130';
-  const gray=material(skinColor),metal=material('#a5adb2',.40),
-    dark=material('#292f36',.10,.40),rubber=material('#23272b',0,.86),propTip=material('#aeb2b2');
+  const gray=material(skinColor,.10,.52),metal=material('#a5adb2',.52,.36),
+    dark=material('#292f36',.10,.40),rubber=material('#23272b',0,.90),propTip=material('#aeb2b2');
   const tankFinish=fuelTankFinish();
+  const nacelleFinish=addAirframeWeathering(gray.clone(),[
+    [[.43,-.11,-3.40],[.23,.20,.56],.54],
+  ],{mirror:false});
+  const exhaustFinish=addAirframeWeathering(metal.clone(),[
+    [[0,-.08,0],[.22,.20,.22],.40],
+  ]);
   const shell=material(0xffffff,.14,.48);
   const body=part(group,'Tapered fuselage',loft(fuselage,fuselagePoint,bodyUV),shell);
   addCockpitBulkhead(group);
@@ -817,10 +824,14 @@ export function makeC130Aircraft(){
       if(c130CabinView>.5 && !gl_FrontFacing)diffuseColor.rgb=vec3(.090,.099,.094);
     `);
   };
+  addAirframeWeathering(shell,[
+    [[1.61,-.72,-10.20],[.38,.17,.76],.20],
+    [[1.11,-.90,10.77],[.50,.25,1.14],.24],
+  ]);
   group.userData.cockpitShell=shell;group.userData.cockpitGlass=[];
   if(shell.map){
-    const glazing=new THREE.MeshPhysicalMaterial({map:shell.map,color:0x263a4a,roughness:.17,
-      metalness:.24,clearcoat:.72,depthWrite:true,side:THREE.DoubleSide});
+    const glazing=new THREE.MeshPhysicalMaterial({map:shell.map,color:0x263a4a,roughness:.15,
+      metalness:0,clearcoat:.76,depthWrite:true,side:THREE.DoubleSide});
     glazing.onBeforeCompile=shader=>{
       shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
         'if(texture2D(map,vMapUv).a>=.5)discard;');
@@ -830,6 +841,7 @@ export function makeC130Aircraft(){
     group.userData.cockpitGlass.push(glazing);
   }
   const flaps=[],ailerons=[],elevators=[],propellers=[],wheels=[],gearLegs=[];
+  const propellerBlurUpdates=[];
   const finFinishes=[-1,1].map(side=>{
     const finish=material(0xffffff);finish.map=tailPaint(side);return finish.map?finish:gray;
   });
@@ -885,17 +897,29 @@ export function makeC130Aircraft(){
     if(wheelPodFinish.map)wheelPodFinish.color.set(0xffffff);
     pod(mirror,'Main gear sponson',wheelPodStations,wheelPodFinish,[1.93,0,0],
       ([,,z],turn)=>[wheelPodU(z),turn]);
-    addWingFuelTank(mirror,tankFinish,gray);
+    const tankPylon=addWingFuelTank(mirror,tankFinish,gray);
+    for(const face of [-1,1]){
+      addPanelFasteners(tankPylon,'Fuel tank pylon fasteners',
+        [-3.12,-2.86,-2.60,-2.34,-2.08,-1.82].map(z=>[0,1.54,z]),[face,0,0],.022);
+    }
     for(const [x,y] of [[5.10,1.46],[10.15,1.70]]){
       const engine=pod(mirror,'Turboprop nacelle',[
         [-5.72,.39,.37,0],[-5.41,.48,.47,0],[-4.92,.50,.49,.015],[-4.05,.50,.48,.08],
         [-3.37,.47,.43,.13],[-2.82,.40,.37,.20],[-2.45,.22,.20,.23],[-2.33,.02,.02,.26]
-      ],gray,[x,y,0]);
+      ],nacelleFinish,[x,y,0]);
+      for(const face of [-1,1]){
+        addPanelFasteners(engine,'Turboprop nacelle access fasteners',
+          [-5.14,-4.91,-4.68,-4.45,-4.22].map(z=>[0,.18,z]),[face,0,0],.024);
+      }
       const intake=part(engine,'Turboprop intake',new THREE.SphereGeometry(1,24,16),dark,[0,-.31,-5.38]);
       intake.scale.set(.26,.145,.35);
-      const exhaust=part(engine,'Turboprop exhaust',new THREE.CylinderGeometry(.15,.19,.25,18),metal,[.39,-.11,-3.86]);
+      const exhaust=part(engine,'Turboprop exhaust',new THREE.CylinderGeometry(.15,.19,.25,18),exhaustFinish,[.39,-.11,-3.86]);
       exhaust.rotation.z=Math.PI/2;
-      propellers.push(makePropeller(mirror,dark,propTip,metal,x,y,-5.79));
+      const propeller=makePropeller(mirror,dark,propTip,metal,x,y,-5.79);
+      propellers.push(propeller);
+      propellerBlurUpdates.push(addRotorBlur(propeller,propeller.children.filter(part=>part.isGroup),{
+        radius:2.13,from:1170,to:2020,tipBands:[[.90,'rgba(174,178,178,.14)'],[.94,'rgba(174,178,178,.09)']],
+      }));
     }
   }
   for(const [index,{x,z,radius,width,track}] of C130_GEAR.entries()){
@@ -912,6 +936,7 @@ export function makeC130Aircraft(){
   }
   const aircraft={group,flaps,ailerons,elevators,rudder,rudderAxis:new THREE.Vector3(0,1,rudderSweep).normalize(),wheels,
     propeller:propellers[0],propellers,bodyPoint:point=>point.slice(),
+    updatePropellerBlur:rpm=>{for(const update of propellerBlurUpdates)update(rpm);},
     pilotEye:[-.68,1.01,-12.39],cockpitEye:[-.68,1.01,-12.12],cockpitFov:73,
     dashboardPose:{position:[0,.0,-12.54],scale:[1.88,.95,1.02]},
     cameraSpan:C130.span,chaseTargetHeight:.22,chaseTargetZ:0,chaseFrameRadius:20.2,

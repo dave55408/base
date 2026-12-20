@@ -31794,19 +31794,19 @@ void main() {
     for (let i = 0; i < position.count; i++) uv.setXY(i, 0.05 + position.getX(i) / 8, 0.08 + position.getZ(i) / 5);
     return geometry;
   }
-  function addFloatWheel(group, hardware, rubber, hubcap, side, { name, radius, width, outboard, hingeY, hingeZ, axleOffsetZ, fold }) {
+  function addFloatWheel(group, hardware2, rubber, hubcap, side, { name, radius, width, outboard, hingeY, hingeZ, axleOffsetZ, fold }) {
     const pivot = new Group();
     pivot.name = "Pontoon " + name + " wheel hinge";
     pivot.position.set(side * (FLOAT_HALF_SPAN + outboard), hingeY, hingeZ);
     group.add(pivot);
     const axle = [0, -FLOAT_KEEL_DEPTH - FLOAT_WHEEL_EXTENSION + radius - hingeY, axleOffsetZ];
-    brace(pivot, hardware, [0, 0, 0], axle, radius * 0.22);
+    brace(pivot, hardware2, [0, 0, 0], axle, radius * 0.22);
     const wheel = new Group();
     wheel.name = "Pontoon " + name + " wheel";
     wheel.position.set(...axle);
     pivot.add(wheel);
     const tire = part(wheel, "Pontoon tire", new CylinderGeometry(radius, radius, width, 16), rubber);
-    const hubGeometry = hubcap === hardware ? new CylinderGeometry(radius * 0.55, radius * 0.55, width + 0.012, 12) : paintedHubcapGeometry(radius, width);
+    const hubGeometry = hubcap === hardware2 ? new CylinderGeometry(radius * 0.55, radius * 0.55, width + 0.012, 12) : paintedHubcapGeometry(radius, width);
     const hub = part(wheel, "Pontoon wheel hub", hubGeometry, hubcap);
     tire.rotation.z = hub.rotation.z = Math.PI / 2;
     return { pivot, wheel, radius, fold };
@@ -31830,13 +31830,13 @@ void main() {
       const offsetY = profile2.offsetY ?? 0;
       group.position.set(0, offsetY, profile2.offsetZ);
       const finish = aircraft2.floatFinish;
-      const hull = finish.skin.clone(), hardware = finish.hardware.clone();
-      const detailPaint = finish.redTrim?.clone() ?? hardware;
+      const hull = finish.skin.clone(), hardware2 = finish.hardware.clone();
+      const detailPaint = finish.redTrim?.clone() ?? hardware2;
       const rubber = new MeshStandardMaterial({ color: 2106405, roughness: 0.86 });
       const noseHubcap = aircraft2.group.userData.livery === "silver-red" ? rubber : detailPaint;
       hull.side = DoubleSide;
       const waterLevel = { value: southdellLakeLevel };
-      for (const surface2 of /* @__PURE__ */ new Set([hull, hardware, rubber, detailPaint])) shadeSubmergedParts(surface2, lakeColor, waterLevel);
+      for (const surface2 of /* @__PURE__ */ new Set([hull, hardware2, rubber, detailPaint])) shadeSubmergedParts(surface2, lakeColor, waterLevel);
       paintPontoon(hull, finish, jet ? makeJetFloatCamouflage() : null);
       const geometry = floatGeometry();
       const rudders = [], floatWheels = [];
@@ -31847,19 +31847,19 @@ void main() {
         part(group, side < 0 ? "Port pontoon" : "Starboard pontoon", geometry, hull, x);
         for (const wheel of FLOAT_WHEELS) {
           const hubcap = wheel.name === "nose" ? noseHubcap : detailPaint;
-          floatWheels.push(addFloatWheel(group, hardware, rubber, hubcap, side, wheel));
+          floatWheels.push(addFloatWheel(group, hardware2, rubber, hubcap, side, wheel));
         }
         for (const [z, wingZ] of dc3 ? [[-1.48, -1.65], [1.02, 0.22]] : [[-1.34, -1.15], [0.84, 1.03]]) {
-          brace(group, hardware, [mountX, mountY, wingZ], [x, -1.88, z], dc3 ? 0.056 : 0.046);
-          box(group, "Float mounting plate", hardware, [0.27, 0.034, 0.22], x, -1.86, z);
+          brace(group, hardware2, [mountX, mountY, wingZ], [x, -1.88, z], dc3 ? 0.056 : 0.046);
+          box(group, "Float mounting plate", hardware2, [0.27, 0.034, 0.22], x, -1.86, z);
         }
         if (dc3) {
-          brace(group, hardware, [mountX, mountY, -1.16], [x, -1.88, 1.02], 0.049);
-          brace(group, hardware, [side * 0.3, mountY - 0.01, -1.42], [x, -1.88, -1.48], 0.046);
-          brace(group, hardware, [side * 0.3, mountY - 0.05, 0.23], [x, -1.88, 1.02], 0.046);
+          brace(group, hardware2, [mountX, mountY, -1.16], [x, -1.88, 1.02], 0.049);
+          brace(group, hardware2, [side * 0.3, mountY - 0.01, -1.42], [x, -1.88, -1.48], 0.046);
+          brace(group, hardware2, [side * 0.3, mountY - 0.05, 0.23], [x, -1.88, 1.02], 0.046);
         } else {
-          brace(group, hardware, [mountX, mountY + 0.01, -0.86], [x, -1.88, 0.84]);
-          brace(group, hardware, [mountX, mountY - 0.01, 0.65], [x, -1.88, -1.34], 0.023);
+          brace(group, hardware2, [mountX, mountY + 0.01, -0.86], [x, -1.88, 0.84]);
+          brace(group, hardware2, [mountX, mountY - 0.01, 0.65], [x, -1.88, -1.34], 0.023);
         }
         const rudder = new Group();
         rudder.position.set(x, -FLOAT_CLEARANCE - 0.03, 2.94);
@@ -31871,7 +31871,7 @@ void main() {
         rudders.push(rudder);
       }
       for (const z of dc3 ? [-1.48, 1.02] : [-1.34, 0.84]) {
-        brace(group, hardware, [-FLOAT_HALF_SPAN, -1.82, z], [FLOAT_HALF_SPAN, -1.82, z], dc3 ? 0.06 : 0.053);
+        brace(group, hardware2, [-FLOAT_HALF_SPAN, -1.82, z], [FLOAT_HALF_SPAN, -1.82, z], dc3 ? 0.06 : 0.053);
       }
       aircraft2.group.add(group);
       aircraft2.floatGear = { group, rudders, waterLevel, wheels: floatWheels };
@@ -35356,6 +35356,123 @@ void main(){
     document.body.classList.add("scenery-enabled");
   }
 
+  // airframe-detail.js
+  function addRotorBlur(rotor, blades, { radius, from, to, tipBands = [], z = -0.02, name = "Propeller motion blur", sweepColor = "38,39,42" }) {
+    if (typeof document === "undefined") return () => {
+    };
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 256;
+    const ctx = canvas.getContext("2d");
+    const sweep2 = ctx.createRadialGradient(128, 128, 0, 128, 128, 126);
+    for (const [stop, alpha] of [[0, 0], [0.16, 0], [0.3, 0.27], [0.65, 0.2], [0.87, 0.12], [1, 0]]) {
+      sweep2.addColorStop(stop, `rgba(${sweepColor},${alpha})`);
+    }
+    for (const [stop, color] of tipBands) sweep2.addColorStop(stop, color);
+    ctx.fillStyle = sweep2;
+    ctx.fillRect(0, 0, 256, 256);
+    const map = new CanvasTexture(canvas);
+    map.colorSpace = SRGBColorSpace;
+    const finish = new MeshBasicMaterial({ map, transparent: true, opacity: 0, depthWrite: false, side: DoubleSide });
+    const disc = new Mesh(new CircleGeometry(radius, 64), finish);
+    disc.name = name;
+    disc.position.z = z;
+    disc.visible = false;
+    rotor.add(disc);
+    const bladeFinishes = /* @__PURE__ */ new Map();
+    const fadeable = (material4) => {
+      if (!bladeFinishes.has(material4)) {
+        const finish2 = material4.clone();
+        finish2.alphaHash = true;
+        bladeFinishes.set(material4, finish2);
+      }
+      return bladeFinishes.get(material4);
+    };
+    for (const blade of blades) blade.traverse((part3) => {
+      if (part3.isMesh) part3.material = Array.isArray(part3.material) ? part3.material.map(fadeable) : fadeable(part3.material);
+    });
+    return (rpm) => {
+      const blend = MathUtils.smoothstep(rpm, from, to);
+      for (const material4 of bladeFinishes.values()) material4.opacity = 1 - blend;
+      for (const blade of blades) blade.visible = blend < 1;
+      disc.visible = blend > 0;
+      finish.opacity = blend;
+    };
+  }
+  function addAirframeWeathering(material4, patches, { mirror = true } = {}) {
+    const compile = material4.onBeforeCompile, key = material4.customProgramCacheKey();
+    const centers = patches.map(([center, , strength]) => new Vector4(...center, strength));
+    const sizes = patches.map(([, size]) => new Vector3(...size));
+    material4.customProgramCacheKey = () => key + "|airframe-wear-" + patches.length + "-" + mirror;
+    material4.onBeforeCompile = function(shader, renderer2) {
+      compile.call(this, shader, renderer2);
+      shader.uniforms.wearCenters = { value: centers };
+      shader.uniforms.wearSizes = { value: sizes };
+      shader.vertexShader = "varying vec3 wearPoint;\n" + shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nwearPoint=position;"
+      );
+      shader.fragmentShader = `
+      varying vec3 wearPoint;
+      uniform vec4 wearCenters[${patches.length}];
+      uniform vec3 wearSizes[${patches.length}];
+    ` + shader.fragmentShader.replace("#include <roughnessmap_fragment>", `
+      #include <roughnessmap_fragment>
+      if(gl_FrontFacing){
+        vec3 surface=${mirror ? "vec3(abs(wearPoint.x),wearPoint.yz)" : "wearPoint"};
+        float wear=0.0;
+        for(int i=0;i<${patches.length};i++){
+          vec3 p=(surface-wearCenters[i].xyz)/wearSizes[i];
+          float streak=.82+.12*sin(17.0*p.y+3.0*p.z)+.06*sin(33.0*p.y);
+          wear=max(wear,wearCenters[i].w*streak*(1.0-smoothstep(.14,1.0,length(p))));
+        }
+        diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.43,.36,.30),wear);
+        roughnessFactor=mix(roughnessFactor,.82,wear);
+      }
+    `);
+    };
+    return material4;
+  }
+  var hardware = new MeshStandardMaterial({ color: 8620940, metalness: 0.55, roughness: 0.41 });
+  var fittingGeometry = new CylinderGeometry(0.68, 1, 1, 12);
+  function addStrutFitting(parent, foot, otherEnd, radius) {
+    const axis = new Vector3().subVectors(otherEnd, foot).normalize();
+    const fitting = new Mesh(fittingGeometry, hardware);
+    fitting.name = "Tapered strut end fitting";
+    fitting.position.copy(foot).addScaledVector(axis, 1.2 * radius);
+    fitting.scale.set(1.65 * radius, 2.8 * radius, 1.65 * radius);
+    fitting.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), axis);
+    parent.add(fitting);
+  }
+  function addPanelFasteners(surface2, name, points, outward, radius) {
+    surface2.updateWorldMatrix(true, false);
+    const direction = new Vector3(...outward);
+    const ray = new Raycaster();
+    const vertices = [], indices = [];
+    for (const coordinates of points) {
+      const origin = new Vector3(...coordinates).addScaledVector(direction, 3);
+      ray.set(surface2.localToWorld(origin), direction.clone().negate().transformDirection(surface2.matrixWorld));
+      const hit = ray.intersectObject(surface2, false)[0];
+      if (!hit) continue;
+      const normal = hit.face.normal;
+      const center = surface2.worldToLocal(hit.point).addScaledVector(normal, radius * 0.23);
+      const rotation = new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), normal);
+      const start = vertices.length / 3;
+      for (let i = 0; i < 6; i++) {
+        const angle = i * Math.PI / 3;
+        vertices.push(...new Vector3(Math.cos(angle) * radius, Math.sin(angle) * radius, 0).applyQuaternion(rotation).add(center).toArray());
+        if (i >= 2) indices.push(start, start + i - 1, start + i);
+      }
+    }
+    if (!indices.length) return;
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute(vertices, 3));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    const fasteners = new Mesh(geometry, hardware);
+    fasteners.name = name;
+    surface2.add(fasteners);
+  }
+
   // strobe-lights.js
   var unlitLensColor = 1514272;
   var flashColor = 16777215;
@@ -35814,15 +35931,15 @@ void main(){
     group.name = "Swept-wing jet";
     group.userData.livery = "jet";
     group.rotation.order = "YXZ";
-    const paint = new MeshStandardMaterial({ color: 9609128, roughness: 0.48, metalness: 0.55 });
-    const darkPaint = new MeshStandardMaterial({ color: 5398377, roughness: 0.6, metalness: 0.3 });
+    const paint = new MeshStandardMaterial({ color: 9609128, roughness: 0.53, metalness: 0.17 });
+    const darkPaint = new MeshStandardMaterial({ color: 5398377, roughness: 0.59, metalness: 0.15 });
     const plainPaint = paint.clone(), plainDarkPaint = darkPaint.clone();
     const controlPaint = paint.clone(), finPaint2 = paint.clone(), nosePaint = plainDarkPaint.clone();
     nosePaint.color.setHex(8886696);
     const exteriorPaint = /* @__PURE__ */ new Set([paint, darkPaint, controlPaint, finPaint2]);
     const steel = new MeshStandardMaterial({ color: 6714234, roughness: 0.32, metalness: 0.8 });
-    const black = new MeshStandardMaterial({ color: 1054489, roughness: 0.85 });
-    const glass = new MeshStandardMaterial({ color: 1195051, roughness: 0.1, metalness: 0.25, side: DoubleSide });
+    const black = new MeshStandardMaterial({ color: 1054489, roughness: 0.9 });
+    const glass = new MeshStandardMaterial({ color: 1195051, roughness: 0.11, metalness: 0, side: DoubleSide });
     const add = (parent, geometry, material4, name, position = [0, 0, 0]) => {
       const mesh4 = new Mesh(geometry, material4);
       mesh4.name = name;
@@ -36059,7 +36176,26 @@ void main(){
       add(group, housing, housingPaint, (side < 0 ? "Left" : "Right") + " side intake housing");
     }
     const engineCenterY = -0.09;
-    add(group, createJetNozzleGeometry(), steel, "Jet exhaust nozzle", [0, engineCenterY, 5.34]);
+    const nozzleFinish = addAirframeWeathering(steel.clone(), [
+      [[0.31, 0, 0.16], [0.55, 0.63, 0.25], 0.56]
+    ]);
+    add(group, createJetNozzleGeometry(), nozzleFinish, "Jet exhaust nozzle", [0, engineCenterY, 5.34]);
+    for (const side of [-1, 1]) {
+      addPanelFasteners(
+        hull,
+        "Wing root access fasteners",
+        [-0.05, 0.18, 0.4, 0.63, 0.85, 1.08].map((z) => [0, -0.29, z]),
+        [side, 0, 0],
+        0.018
+      );
+      addPanelFasteners(
+        hull,
+        "Exhaust fairing access fasteners",
+        [4.39, 4.54, 4.69, 4.84, 4.99].map((z) => [0, 0.12, z]),
+        [side, 0, 0],
+        0.018
+      );
+    }
     add(group, new CircleGeometry(0.425, 40), new MeshBasicMaterial({ color: 527380, side: DoubleSide }), "Jet exhaust interior", [0, engineCenterY, 5.315]);
     const coreMaterial = createJetCoreMaterial();
     const ripplePhase = { value: 0 }, rippleStrength = { value: 0.1 };
@@ -36234,6 +36370,13 @@ void main(){
     };
     let plumeExtent = 0;
     applyJetCamouflage(group, exteriorPaint, finPaint2);
+    addAirframeWeathering(paint, [
+      [[0.68, -0.15, -1.41], [0.4, 0.22, 0.82], 0.2],
+      [[0.67, 0.12, 4.22], [0.45, 0.53, 0.75], 0.26]
+    ]);
+    addAirframeWeathering(plainPaint, [
+      [[0.43, 0, 4.9], [0.55, 0.65, 0.65], 0.41]
+    ]);
     addAircraftLights(aircraft2, { tailLights: false, rearStrobeZ: 4.63 });
     aircraft2.updateEngine = (throttle, speed = 0, dt = 0, onRunway = false) => {
       const power = MathUtils.clamp(throttle, 0, 1);
@@ -36782,12 +36925,14 @@ void main(){
     controlMetal.userData.cessnaCoat = 0.1;
     const bright = paint(15132903, 0.65, 0.27);
     const blueCowling = paint(liveryNavy, 0.12, 0.34);
-    const rubber = paint(1579808, 0.05, 0.77);
+    const rubber = paint(1579808, 0, 0.89);
     const steel = paint(6845052, 0.65, 0.35), dark = paint(2436147, 0.2, 0.65);
     const glass = dark.clone(), windowFrame = paint(11121853, 0.48, 0.33);
     const panelBase = mesh(group, "Flight deck lower panel", new BoxGeometry(1.72, 0.46, 0.17), dark, [0, -0.31, -8.46]);
     panelBase.castShadow = false;
     glass.side = DoubleSide;
+    glass.metalness = 0;
+    glass.roughness = 0.19;
     const yellow = paint(14857778, 0.1, 0.38);
     const shell = aluminum.clone();
     const cabinView = { value: 0 };
@@ -36888,6 +37033,10 @@ dc3SkinAngle=uv.y*${tau};`
       normals.setXYZ(b, normal.x, normal.y, normal.z);
     }
     const fuselage3 = mesh(group, "Tapered fuselage", body2, shell);
+    addAirframeWeathering(shell, [
+      [[1.06, -0.25, -7.48], [0.31, 0.1, 0.44], 0.18],
+      [[1.28, 0.25, 4.33], [0.28, 0.12, 0.51], 0.19]
+    ]);
     const seams = paint(9608101, 0.48, 0.5);
     const addWindshieldPane = (project, grid) => {
       const glazing = project(0.024, 0, 0);
@@ -36953,6 +37102,10 @@ dc3SkinAngle=uv.y*${tau};`
     rod(group, "Dorsal antenna mast", steel, [0, 1.69, -6.14], [0, 1.96, -6.14], 0.034);
     mesh(group, "Dorsal loop antenna", new TorusGeometry(0.14, 0.026, 8, 24), steel, [0, 2.04, -6.14]).rotation.y = Math.PI / 2;
     const flaps = [], ailerons = [], elevators = [], propellers = [], mainGear = [], wheelGear = [], wheels = [], centerWings = [];
+    const propellerBlurUpdates = [];
+    const nacelleFinish = addAirframeWeathering(aluminum.clone(), [
+      [[0.6, -0.34, -4.7], [0.41, 0.24, 1.13], 0.48]
+    ]);
     const outerWing = mainWing.slice(4, -2), elevatorStations2 = tailplane.slice(1, -2);
     const wingSkin = panelMaterial(aluminum, [
       ...[0.22, 0.47, 0.67].map((fraction) => mainWing.slice(1, -2).map(([x, , le, te]) => [x, MathUtils.lerp(le, te, fraction)])),
@@ -37018,7 +37171,16 @@ dc3SkinAngle=uv.y*${tau};`
         [-2.55, 0.12, 0.04, 0.1]
       ];
       const ringEnd = 3;
-      mesh(engine2, sideName + " radial engine nacelle", loft(cowling.slice(ringEnd), sectionPoint), aluminum);
+      const nacelle = mesh(engine2, sideName + " radial engine nacelle", loft(cowling.slice(ringEnd), sectionPoint), nacelleFinish);
+      for (const face2 of [-1, 1]) {
+        addPanelFasteners(
+          nacelle,
+          "Cowling attachment fasteners",
+          [-5.76, -5.54, -5.32, -5.1].map((z) => [0, -0.23, z]),
+          [face2, 0, 0],
+          0.024
+        );
+      }
       mesh(engine2, sideName + " blue cowl ring", loft(cowling.slice(0, ringEnd + 1), sectionPoint), blueCowling);
       mesh(engine2, sideName + " cowl band", loft([[-5.89, 0, 0.795, 0.717], [-5.85, 0, 0.795, 0.717]], sectionPoint), seams);
       const backing = mesh(engine2, sideName + " opaque radial engine backing", new CircleGeometry(1, 48), dark, [0, 0, -6.19]);
@@ -37030,7 +37192,14 @@ dc3SkinAngle=uv.y*${tau};`
         const angle = i / 14 * tau, x = Math.cos(angle), y = Math.sin(angle);
         rod(engine2, "Radial cylinder fins", steel, [x * 0.22, y * 0.22, -6.49], [x * 0.46, y * 0.46, -6.49], 0.05);
       }
-      propellers.push(addDC3Propeller(engine2, sideName + " three-blade propeller", [0, 0, -6.67], { bright, dark, yellow }));
+      const propeller2 = addDC3Propeller(engine2, sideName + " three-blade propeller", [0, 0, -6.67], { bright, dark, yellow });
+      propellers.push(propeller2);
+      propellerBlurUpdates.push(addRotorBlur(propeller2, propeller2.children.filter((part3) => part3.isGroup), {
+        radius: 1.8,
+        from: 980,
+        to: 2050,
+        tipBands: [[0.93, "rgba(226,182,50,.20)"], [0.98, "rgba(226,182,50,.12)"]]
+      }));
       const gear = new Group();
       gear.name = sideName + " retractable main gear";
       gear.position.set(Math.abs(engineX), gearHingeY, -3.94);
@@ -37156,6 +37325,9 @@ dc3SkinAngle=uv.y*${tau};`
       wheels,
       wheelGear,
       bodyPoint: identity,
+      updatePropellerBlur: (rpm) => {
+        for (const update of propellerBlurUpdates) update(rpm);
+      },
       floatFinish: { skin: paint(9605778, 0.36, 0.54), hardware: paint(8421504, 0.32, 0.54) },
       pilotEye: [-0.35, 0.95, -8.77],
       cockpitEye: [-0.34, 0.865, -7.28],
@@ -38200,7 +38372,7 @@ dc3SkinAngle=uv.y*${tau};`
     mesh2(hinge, name, mapFoilPaint(skin, material4, rest.x, rest.z), material4);
     return { hinge, axis };
   }
-  function addSpoiler(parent, name, wingSkin, material4, { start, end, front: front2, back: back2 }, hardware) {
+  function addSpoiler(parent, name, wingSkin, material4, { start, end, front: front2, back: back2 }, hardware2) {
     const ray = new Raycaster(new Vector3(), new Vector3(0, -1, 0));
     const height = (x, z) => {
       ray.ray.origin.set(x, 3, z);
@@ -38230,17 +38402,17 @@ dc3SkinAngle=uv.y*${tau};`
       const z = MathUtils.lerp(front2(x), back2(x), chord2);
       return [x, height(x, z) + 5e-3 + 3e-3 * Math.sin(angle), z];
     }, 20);
-    mesh2(mechanism, name + " dark bay", bay, hardware.dark).castShadow = false;
+    mesh2(mechanism, name + " dark bay", bay, hardware2.dark).castShadow = false;
     const point = (span2, chord2, offset) => {
       const x = MathUtils.lerp(start, end, span2), z = MathUtils.lerp(front2(x), back2(x), chord2);
       return new Vector3(x, height(x, z) + offset, z);
     };
     for (const span2 of [0.23, 0.77]) {
-      mesh2(mechanism, name + " hinge mount", hardware.mount, hardware.steel, point(span2, 0.13, 0.017).toArray());
+      mesh2(mechanism, name + " hinge mount", hardware2.mount, hardware2.steel, point(span2, 0.13, 0.017).toArray());
     }
     const base = point(0.5, 0.72, 0.021), lug = point(0.5, 0.47, -7e-3).sub(pivot);
-    const barrel = mesh2(mechanism, name + " hydraulic cylinder", hardware.barrel, hardware.dark);
-    const piston = mesh2(mechanism, name + " hydraulic piston", hardware.piston, hardware.steel);
+    const barrel = mesh2(mechanism, name + " hydraulic cylinder", hardware2.barrel, hardware2.dark);
+    const piston = mesh2(mechanism, name + " hydraulic piston", hardware2.piston, hardware2.steel);
     return { hinge, mechanism, base, lug, barrel, piston };
   }
   var fairingSeam = -0.16;
@@ -38257,6 +38429,9 @@ dc3SkinAngle=uv.y*${tau};`
     addCockpitRearWall(group);
     const finish = (color, metalness = 0.12, roughness = 0.42) => new MeshStandardMaterial({ color, metalness, roughness });
     const silver = finish(13095123, 0.48, 0.38), white = finish(15725297), dark = finish(1844525, 0.16, 0.65);
+    const nacellePaint = addAirframeWeathering(white.clone(), [
+      [[1.35, -0.42, 1.05], [0.69, 0.46, 0.67], 0.25]
+    ]);
     const spoilerOutlines = trailingPanels.flatMap(({ spoilers: spoilers2 }) => spoilers2.map(({ start, end, front: front2, back: back2 }) => [
       [start, front2(start)],
       [end, front2(end)],
@@ -38288,7 +38463,7 @@ dc3SkinAngle=uv.y*${tau};`
       #endif
     `);
     };
-    const rubber = finish(1777701, 0.02, 0.85);
+    const rubber = finish(1777701, 0, 0.89);
     const shell = finish(16777215, 0.14, 0.32), cabinView = { value: 0 };
     const windowCutoff = 0.65;
     shell.alphaTest = windowCutoff;
@@ -38300,6 +38475,11 @@ dc3SkinAngle=uv.y*${tau};`
       if(maxCabinView>.5)diffuseColor.rgb=vec3(.14,.17,.19);
     `);
     };
+    addAirframeWeathering(shell, [
+      [[1.76, 0.12, -14.76], [0.57, 0.15, 0.7], 0.15],
+      [[1.64, 0.12, 12.15], [0.6, 0.15, 0.75], 0.16],
+      [[0.85, -1.57, 1.82], [0.75, 0.53, 2.75], 0.17]
+    ]);
     group.userData.cockpitShell = shell;
     group.userData.cockpitGlass = [];
     const skin = loft2(body, ([z, width, height, center], angle) => [width * Math.cos(angle), center + height * Math.sin(angle), z], 80);
@@ -38406,6 +38586,10 @@ dc3SkinAngle=uv.y*${tau};`
       [3.17, 0]
     ], exhaustPoint, 72);
     const exhaustConeFinish = finish(7431259, 0.66, 0.47);
+    const exhaustFinish = addAirframeWeathering(steel.clone(), [
+      [[0, 0, 1.58], [1.1, 1.1, 0.52], 0.49]
+    ]);
+    const fanBlurUpdates = [];
     const pylonSkin = loft2([
       [-6.06, 0, -0.43, -0.43],
       [-5.98, 0.16, -0.59, -0.39],
@@ -38526,7 +38710,7 @@ dc3SkinAngle=uv.y*${tau};`
         const serration = z === 1.49 ? 0.15 * Math.cos(a * 12) : 0;
         return [rx * Math.cos(a), ry * Math.sin(a), z + serration];
       };
-      mesh2(engine2, name + " LEAP-1B nacelle", loft2(nacelle, nacellePoint, 72), white);
+      const cowling = mesh2(engine2, name + " LEAP-1B nacelle", loft2(nacelle, nacellePoint, 72), nacellePaint);
       mesh2(engine2, name + " inlet lip", loft2([
         [-1.31, 1.11, 1.1],
         [-1.52, 1.13, 1.12],
@@ -38546,8 +38730,16 @@ dc3SkinAngle=uv.y*${tau};`
         const angle = i / 18 * tau2;
         mesh2(fan, name + " turbofan blade", blade, steel, [Math.sin(angle) * 0.7, Math.cos(angle) * 0.7, 0]).rotation.z = -angle + 0.31;
       }
+      fanBlurUpdates.push(addRotorBlur(fan, fan.children.slice(), {
+        radius: 1.03,
+        from: 15,
+        to: 54,
+        z: -0.023,
+        name: "Turbofan motion blur",
+        sweepColor: "119,133,141"
+      }));
       mesh2(fan, name + " fan spinner", new SphereGeometry(0.235, 20, 14), dark, [0, 0, -0.06]).scale.z = 1.38;
-      mesh2(engine2, name + " exhaust nozzle", exhaustNozzle, steel);
+      mesh2(engine2, name + " exhaust nozzle", exhaustNozzle, exhaustFinish);
       mesh2(engine2, name + " exhaust collar", exhaustCollar, silver);
       mesh2(engine2, name + " exhaust plug", exhaustCone, exhaustConeFinish);
       const [exitZ, exitWidth, exitHeight] = nacelle.at(-2);
@@ -38557,7 +38749,24 @@ dc3SkinAngle=uv.y*${tau};`
       const exitLiner = nacelle.slice(-2).reverse().map(([z, rx, ry]) => [z, rx - 0.025, ry - 0.025]);
       mesh2(engine2, name + " inner exhaust liner", loft2(exitLiner, nacellePoint, 72), dark);
       mesh2(engine2, name + " exhaust rim", loft2([nacelle.at(-1), exitLiner[0]], nacellePoint, 72), dark);
-      wingMounts.push(mesh2(group, name + " engine pylon", pylonSkin, silver, [side * enginePylonX, 0, 0]));
+      const pylon = mesh2(group, name + " engine pylon", pylonSkin, silver, [side * enginePylonX, 0, 0]);
+      wingMounts.push(pylon);
+      for (const face of [-1, 1]) {
+        addPanelFasteners(
+          pylon,
+          "Engine pylon access fasteners",
+          [-5.62, -5.37, -5.12, -4.87, -4.62, -4.37].map((z) => [0, -0.71, z]),
+          [face, 0, 0],
+          0.026
+        );
+        addPanelFasteners(
+          cowling,
+          "Fan cowl access fasteners",
+          [-0.98, -0.74, -0.5, -0.26, -0.02, 0.22].map((z) => [0, -0.54, z]),
+          [face, 0, 0],
+          0.023
+        );
+      }
     }
     const rudder = new Group();
     const rudderHinge = (y) => finTrailing(y) - MathUtils.lerp(0.98, 0.63, finHeightFraction(y));
@@ -38675,7 +38884,9 @@ dc3SkinAngle=uv.y*${tau};`
       }
     };
     aircraft2.updateEngine = (throttle, speed, dt) => {
-      for (const fan of fans) fan.rotation.z = (fan.rotation.z + (8 + 45 * throttle) * dt) % tau2;
+      const rate = 8 + 45 * throttle;
+      for (const fan of fans) fan.rotation.z = (fan.rotation.z + rate * dt) % tau2;
+      for (const update of fanBlurUpdates) update(rate);
     };
     aircraft2.updateSpoilers = (state) => {
       const braking = state.speedbrakeTarget || state.speedbrake > 5e-3;
@@ -39631,7 +39842,7 @@ dc3SkinAngle=uv.y*${tau};`
       center + height * roundedSide(Math.sin(angle)),
       z
     ], (_vertex, turn) => [0, turn], 48, false, Boolean(pylonProfileFor));
-    part2(parent, "External fuel tank pylon", pylon, pylonFinish, [span2, 0, 0]);
+    return part2(parent, "External fuel tank pylon", pylon, pylonFinish, [span2, 0, 0]);
   }
   function makePropeller(parent, finish, tip, metal, x, y, z) {
     const prop = new Group();
@@ -39727,8 +39938,14 @@ dc3SkinAngle=uv.y*${tau};`
     const group = new Group();
     group.name = "C-130 Hercules";
     group.userData.livery = "c130";
-    const gray = material(skinColor), metal = material("#a5adb2", 0.4), dark = material("#292f36", 0.1, 0.4), rubber = material("#23272b", 0, 0.86), propTip = material("#aeb2b2");
+    const gray = material(skinColor, 0.1, 0.52), metal = material("#a5adb2", 0.52, 0.36), dark = material("#292f36", 0.1, 0.4), rubber = material("#23272b", 0, 0.9), propTip = material("#aeb2b2");
     const tankFinish = fuelTankFinish();
+    const nacelleFinish = addAirframeWeathering(gray.clone(), [
+      [[0.43, -0.11, -3.4], [0.23, 0.2, 0.56], 0.54]
+    ], { mirror: false });
+    const exhaustFinish = addAirframeWeathering(metal.clone(), [
+      [[0, -0.08, 0], [0.22, 0.2, 0.22], 0.4]
+    ]);
     const shell = material(16777215, 0.14, 0.48);
     const body2 = part2(group, "Tapered fuselage", loft3(fuselage, fuselagePoint, bodyUV), shell);
     addCockpitBulkhead(group);
@@ -39752,15 +39969,19 @@ dc3SkinAngle=uv.y*${tau};`
       if(c130CabinView>.5 && !gl_FrontFacing)diffuseColor.rgb=vec3(.090,.099,.094);
     `);
     };
+    addAirframeWeathering(shell, [
+      [[1.61, -0.72, -10.2], [0.38, 0.17, 0.76], 0.2],
+      [[1.11, -0.9, 10.77], [0.5, 0.25, 1.14], 0.24]
+    ]);
     group.userData.cockpitShell = shell;
     group.userData.cockpitGlass = [];
     if (shell.map) {
       const glazing = new MeshPhysicalMaterial({
         map: shell.map,
         color: 2505290,
-        roughness: 0.17,
-        metalness: 0.24,
-        clearcoat: 0.72,
+        roughness: 0.15,
+        metalness: 0,
+        clearcoat: 0.76,
         depthWrite: true,
         side: DoubleSide
       });
@@ -39775,6 +39996,7 @@ dc3SkinAngle=uv.y*${tau};`
       group.userData.cockpitGlass.push(glazing);
     }
     const flaps = [], ailerons = [], elevators = [], propellers = [], wheels = [], gearLegs = [];
+    const propellerBlurUpdates = [];
     const finFinishes = [-1, 1].map((side) => {
       const finish = material(16777215);
       finish.map = tailPaint(side);
@@ -39843,7 +40065,16 @@ dc3SkinAngle=uv.y*${tau};`
         [1.93, 0, 0],
         ([, , z], turn) => [wheelPodU(z), turn]
       );
-      addWingFuelTank(mirror, tankFinish, gray);
+      const tankPylon = addWingFuelTank(mirror, tankFinish, gray);
+      for (const face of [-1, 1]) {
+        addPanelFasteners(
+          tankPylon,
+          "Fuel tank pylon fasteners",
+          [-3.12, -2.86, -2.6, -2.34, -2.08, -1.82].map((z) => [0, 1.54, z]),
+          [face, 0, 0],
+          0.022
+        );
+      }
       for (const [x, y] of [[5.1, 1.46], [10.15, 1.7]]) {
         const engine2 = pod(mirror, "Turboprop nacelle", [
           [-5.72, 0.39, 0.37, 0],
@@ -39854,12 +40085,28 @@ dc3SkinAngle=uv.y*${tau};`
           [-2.82, 0.4, 0.37, 0.2],
           [-2.45, 0.22, 0.2, 0.23],
           [-2.33, 0.02, 0.02, 0.26]
-        ], gray, [x, y, 0]);
+        ], nacelleFinish, [x, y, 0]);
+        for (const face of [-1, 1]) {
+          addPanelFasteners(
+            engine2,
+            "Turboprop nacelle access fasteners",
+            [-5.14, -4.91, -4.68, -4.45, -4.22].map((z) => [0, 0.18, z]),
+            [face, 0, 0],
+            0.024
+          );
+        }
         const intake = part2(engine2, "Turboprop intake", new SphereGeometry(1, 24, 16), dark, [0, -0.31, -5.38]);
         intake.scale.set(0.26, 0.145, 0.35);
-        const exhaust = part2(engine2, "Turboprop exhaust", new CylinderGeometry(0.15, 0.19, 0.25, 18), metal, [0.39, -0.11, -3.86]);
+        const exhaust = part2(engine2, "Turboprop exhaust", new CylinderGeometry(0.15, 0.19, 0.25, 18), exhaustFinish, [0.39, -0.11, -3.86]);
         exhaust.rotation.z = Math.PI / 2;
-        propellers.push(makePropeller(mirror, dark, propTip, metal, x, y, -5.79));
+        const propeller2 = makePropeller(mirror, dark, propTip, metal, x, y, -5.79);
+        propellers.push(propeller2);
+        propellerBlurUpdates.push(addRotorBlur(propeller2, propeller2.children.filter((part3) => part3.isGroup), {
+          radius: 2.13,
+          from: 1170,
+          to: 2020,
+          tipBands: [[0.9, "rgba(174,178,178,.14)"], [0.94, "rgba(174,178,178,.09)"]]
+        }));
       }
     }
     for (const [index, { x, z, radius, width, track }] of C130_GEAR.entries()) {
@@ -39888,6 +40135,9 @@ dc3SkinAngle=uv.y*${tau};`
       propeller: propellers[0],
       propellers,
       bodyPoint: (point) => point.slice(),
+      updatePropellerBlur: (rpm) => {
+        for (const update of propellerBlurUpdates) update(rpm);
+      },
       pilotEye: [-0.68, 1.01, -12.39],
       cockpitEye: [-0.68, 1.01, -12.12],
       cockpitFov: 73,
@@ -39952,7 +40202,7 @@ dc3SkinAngle=uv.y*${tau};`
     { name: "Rear cargo observation dome", station: aftHatchStation }
   ];
   var { observationDomeSize: observationDomeSize2 } = GOONEY;
-  var glazingFinish = { color: 2704720, roughness: 0.14, metalness: 0.19, clearcoat: 0.65, side: DoubleSide };
+  var glazingFinish = { color: 3426899, roughness: 0.12, metalness: 0, clearcoat: 0.8, clearcoatRoughness: 0.08, side: DoubleSide };
   var alloy = "#d7d4c8";
   var upperFuselage = "#e6e2d6";
   var navy = "#173a4c";
@@ -40215,6 +40465,12 @@ dc3SkinAngle=uv.y*${tau};`
       ctx.fillStyle = "#666a64";
       ctx.fillRect(0, 0, x(-10.05), height);
       paintBelt(ctx, true);
+      const heat = ctx.createLinearGradient(x(tailEndZ - 0.95), 0, x(tailEndZ), 0);
+      heat.addColorStop(0, "rgba(96,74,58,0)");
+      heat.addColorStop(0.7, "rgba(106,78,56,.12)");
+      heat.addColorStop(1, "rgba(66,62,62,.37)");
+      ctx.fillStyle = heat;
+      ctx.fillRect(x(tailEndZ - 0.95), 0, x(tailEndZ) - x(tailEndZ - 0.95), height);
       ctx.strokeStyle = "#4a505348";
       ctx.lineWidth = 1.7;
       for (const z of [-10.05, -7.47, -5.5, -3.7, -1.7, 0.55, 2.57, 4.3, aftScoopPanelStation, 7.36, 8.7, 9.65]) {
@@ -40269,10 +40525,21 @@ dc3SkinAngle=uv.y*${tau};`
           ctx.stroke();
         });
         for (const [z, angle, w, h] of [[-6.99, 0.2, 0.92, 1.47], [aftHatchStation, aftHatchAngle, 1.36, aftHatchHeight]]) mark(z, angle, () => {
+          const doorWidth = w * width / (tailTip2 - nose2), halfHeight = h * hatchHalfHeightPixels;
           ctx.strokeStyle = "#5a615b";
           ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.roundRect(-w * width / (tailTip2 - nose2) / 2, -h * hatchHalfHeightPixels, w * width / (tailTip2 - nose2), 2 * h * hatchHalfHeightPixels, 8);
+          ctx.roundRect(-doorWidth / 2, -halfHeight, doorWidth, 2 * halfHeight, 8);
+          ctx.stroke();
+          ctx.strokeStyle = "rgba(237,230,208,.42)";
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(-doorWidth * 0.26, halfHeight - 2);
+          ctx.lineTo(doorWidth * 0.31, halfHeight - 2);
+          for (const [offset, length] of [[-5, 13], [1, 18], [5, 9]]) {
+            ctx.moveTo(-11, offset);
+            ctx.lineTo(-11 - length, offset + 1.5);
+          }
           ctx.stroke();
           ctx.fillStyle = gold;
           ctx.fillRect(-9, -2, 18, 4);
@@ -40306,8 +40573,8 @@ dc3SkinAngle=uv.y*${tau};`
       ctx.restore();
     });
   }
-  function axial(parent, name, stations2, finish, position) {
-    const geometry = loft3(stations2, ([z, rx, ry], angle) => [rx * Math.cos(angle), ry * Math.sin(angle), z], (_point, turn) => [0, turn], 56);
+  function axial(parent, name, stations2, finish, position, uv = (_point, turn) => [0, turn]) {
+    const geometry = loft3(stations2, ([z, rx, ry], angle) => [rx * Math.cos(angle), ry * Math.sin(angle), z], uv, 56);
     return part2(parent, name, geometry, finish, position);
   }
   function addSideAirScoop(parent, finish, dark) {
@@ -40482,12 +40749,50 @@ dc3SkinAngle=uv.y*${tau};`
       [0.05, 0.34, 0.34],
       [0.12, 0.325, 0.325]
     ], spinnerFinish, [0, 0, 0]);
+    const blades = new Group();
+    blades.name = "Solid propeller blades";
+    propeller2.add(blades);
     for (let blade = 0; blade < 6; blade++) {
-      part2(propeller2, "Swept propeller blade", bladeGeometry, bladeFinish).rotation.z = blade * tau4 / 6;
+      part2(blades, "Swept propeller blade", bladeGeometry, bladeFinish).rotation.z = blade * tau4 / 6;
     }
-    return propeller2;
+    const updateBlur = addRotorBlur(propeller2, [blades], { radius: 1.88, from: 1e3, to: 1950, z: -0.04, tipBands: [
+      [0.915, "rgba(188,51,56,.14)"],
+      [0.945, "rgba(242,238,228,.19)"],
+      [0.975, "rgba(188,51,56,.11)"]
+    ] });
+    return { propeller: propeller2, updateBlur };
   }
-  function addRadialNacelle(parent, finish, dark) {
+  function radialCowlingFinish() {
+    const finish = material2(green, 0.12, 0.45);
+    finish.map = paintTexture(512, 256, (ctx) => {
+      const { width, height } = ctx.canvas;
+      const x = (z) => width * (z + 4.49) / 3.87;
+      ctx.fillStyle = green;
+      ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = "rgba(30,46,43,.46)";
+      ctx.fillRect(x(-3.32), 0, 2, height);
+      ctx.fillStyle = "rgba(220,224,191,.19)";
+      ctx.fillRect(x(-3.32) + 2, 0, 1, height);
+      for (const center of [0.59, 0.91]) {
+        const y = center * height, start = x(-3.32), end = x(-1.2);
+        const soot = ctx.createLinearGradient(start, 0, end, 0);
+        soot.addColorStop(0, "rgba(34,29,24,.63)");
+        soot.addColorStop(0.35, "rgba(34,29,24,.31)");
+        soot.addColorStop(1, "rgba(34,29,24,0)");
+        ctx.fillStyle = soot;
+        ctx.beginPath();
+        ctx.moveTo(start, y - 4);
+        ctx.bezierCurveTo(start + 55, y - 10, end - 46, y - 16, end, y - 5);
+        ctx.bezierCurveTo(end - 52, y + 6, start + 38, y + 9, start, y + 4);
+        ctx.fill();
+        ctx.fillStyle = "#28322d";
+        ctx.fillRect(start - 5, y - 4, 7, 8);
+      }
+    });
+    if (finish.map) finish.color.set(16777215);
+    return finish;
+  }
+  function addRadialNacelle(parent, finish, rimFinish, dark) {
     axial(parent, "Radial-style nacelle", [
       [-4.49, 0.49, 0.48],
       [-4.28, 0.57, 0.55],
@@ -40497,8 +40802,8 @@ dc3SkinAngle=uv.y*${tau};`
       [-1.48, 0.41, 0.39],
       [-0.9, 0.25, 0.23],
       [-0.62, 0, 0]
-    ], finish, [4.05, 1.02, 0]);
-    axial(parent, "Radial intake rim", [[-4.43, 0.38, 0.38], [-4.52, 0.42, 0.42], [-4.49, 0.49, 0.48], [-4.28, 0.57, 0.55]], finish, [4.05, 1.02, 0]);
+    ], finish, [engineStation, 1.02, 0], ([, , z], turn) => [(z + 4.49) / 3.87, turn]);
+    axial(parent, "Radial intake rim", [[-4.43, 0.38, 0.38], [-4.52, 0.42, 0.42], [-4.49, 0.49, 0.48], [-4.28, 0.57, 0.55]], rimFinish, [engineStation, 1.02, 0]);
     const face = part2(parent, "Radial intake", new CircleGeometry(0.42, 36), dark, [4.05, 1.02, -4.43]);
     face.rotation.y = Math.PI;
   }
@@ -40552,15 +40857,16 @@ dc3SkinAngle=uv.y*${tau};`
     const group = new Group();
     group.name = "Gooney Bird";
     group.userData.livery = "gooney";
-    const metal = material2(alloy, 0.4, 0.36), goldFinish = material2(gold, 0.31, 0.4), dark = material2("#2a3236", 0.2), rubber = material2("#27292a", 0, 0.86), shell = material2(16777215, 0.25, 0.43);
+    const metal = material2(alloy, 0.55, 0.35), goldFinish = material2(gold, 0.31, 0.4), dark = material2("#2a3236", 0.2), rubber = material2("#2c2d2c", 0, 0.91), shell = material2(16777215, 0.1, 0.49);
     const bladeGeometry = scimitarBladeGeometry(), bladeFinish = scimitarBladeFinish();
     const spinnerFinish = material2("#202225", 0.045, 0.68);
-    const wingFinish = material2(upperFuselage, 0.25, 0.43);
+    const wingFinish = material2(upperFuselage, 0.12, 0.49);
     const seamFinish = material2("#81857d", 0.15, 0.53);
     const panelFinish = material2("#b6b4aa", 0.05, 0.65);
     panelFinish.side = DoubleSide;
     const tipFinish = material2(green, 0.4, 0.36);
     const gearFairingFinish = material2(navy);
+    const cowlingFinish = radialCowlingFinish(), intakeRimFinish = material2("#899891", 0.53, 0.32);
     const tankFinish = fuelTankFinish(void 0, green);
     const body2 = part2(group, "Tapered fuselage", loft3(fuselage2, ([z, w, h, y], a) => [w * Math.cos(a), y + h * Math.sin(a), z], bodyUV2, 64), shell);
     addTailJetEngine(group, metal, dark);
@@ -40604,6 +40910,7 @@ dc3SkinAngle=uv.y*${tau};`
     }
     for (const dome of observationDomes) addObservationDome(group, seamFinish, dome);
     const flaps = [], ailerons = [], elevators = [], propellers = [], wheels = [], gearLegs = [];
+    const propellerBlurUpdates = [];
     const wingGroups = [], upperWings = [], tailGroups = [], wingtipLights = [];
     const fuelTankMounts = [];
     const finHinge = (y) => 9.5 + (y - 1.62) * 0.22;
@@ -40707,7 +41014,36 @@ dc3SkinAngle=uv.y*${tau};`
         fuelTankMounts.push(tankMount);
       }
     }
-    const bracePlate = new BoxGeometry(0.34, 0.06, 0.28);
+    const bracePlate = new CylinderGeometry(0.78, 1, 0.064, 16);
+    const braceSleeve = new CylinderGeometry(0.69, 1, 1, 12);
+    const boltHead = new CylinderGeometry(0.024, 0.027, 0.024, 6);
+    const fittingFinish = material2("#848d8a", 0.6, 0.36), boltFinish = material2("#bfc1b7", 0.58, 0.3);
+    const up = new Vector3(0, 1, 0);
+    function addBraceSleeve(parent, foot, otherEnd, radius) {
+      const direction = new Vector3(...otherEnd).sub(new Vector3(...foot)).normalize();
+      const length = radius * 2.8;
+      const center = new Vector3(...foot).addScaledVector(direction, length * 0.48);
+      const sleeve = part2(parent, "Tapered strut end fitting", braceSleeve, fittingFinish, center.toArray());
+      sleeve.scale.set(radius * 1.68, length, radius * 1.68);
+      sleeve.quaternion.setFromUnitVectors(up, direction);
+    }
+    function addWingBraceFoot(parent, point, otherEnd, radius, upper2) {
+      const [x, y, z] = point, delta = 0.05;
+      const slopeX = (wingBracePoint(x + delta, z, upper2)[1] - wingBracePoint(x - delta, z, upper2)[1]) / (2 * delta);
+      const slopeZ = (wingBracePoint(x, z + delta, upper2)[1] - wingBracePoint(x, z - delta, upper2)[1]) / (2 * delta);
+      const normal = new Vector3(-slopeX, 1, -slopeZ).normalize().multiplyScalar(upper2 ? -1 : 1);
+      const mount = new Group();
+      mount.name = "Bolted wing brace fitting";
+      mount.position.set(x, y, z);
+      mount.quaternion.setFromUnitVectors(up, normal);
+      parent.add(mount);
+      const plate = part2(mount, "Wing brace mounting plate", bracePlate, fittingFinish, [0, 0.012, 0]);
+      plate.scale.set(2.9 * radius, 1, 2.5 * radius);
+      for (const side of [-1, 1]) {
+        part2(mount, "Wing brace bolt head", boltHead, boltFinish, [side * radius * 1.92, 0.05, 0]);
+      }
+      addBraceSleeve(parent, point, otherEnd, radius);
+    }
     const trussPostRadius = 0.072;
     function addWingTruss(parent, x, postRadius = trussPostRadius, postFinish = metal) {
       const [, , lowerLeading, lowerTrailing] = wingSection(mainWing2, x);
@@ -40720,8 +41056,8 @@ dc3SkinAngle=uv.y*${tau};`
       for (let i = 0; i < 2; i++) {
         strut(parent, "Upper wing post", lower2[i], upper2[i], postRadius, postFinish);
         strut(parent, "Upper wing cross brace", lower2[i], upper2[1 - i], 0.036, metal);
-        part2(parent, "Wing brace mounting plate", bracePlate, metal, lower2[i]);
-        part2(parent, "Wing brace mounting plate", bracePlate, metal, upper2[i]);
+        addWingBraceFoot(parent, lower2[i], upper2[i], postRadius, false);
+        addWingBraceFoot(parent, upper2[i], lower2[i], postRadius, true);
       }
       return mounts;
     }
@@ -40770,9 +41106,15 @@ dc3SkinAngle=uv.y*${tau};`
       addTopPanelLines(tail3, tailplane2, tailPanelLines, panelFinish);
       strut(wingSide, "High-wing support strut", wingBraceRoot, wingBraceTip, 0.081, metal);
       strut(wingSide, "Engine support strut", engineBraceRoot, engineBraceTip, 0.081, metal);
+      addBraceSleeve(wingSide, wingBraceRoot, wingBraceTip, 0.081);
+      addBraceSleeve(wingSide, wingBraceTip, wingBraceRoot, 0.081);
+      addBraceSleeve(wingSide, engineBraceRoot, engineBraceTip, 0.081);
+      addBraceSleeve(wingSide, engineBraceTip, engineBraceRoot, 0.081);
       wingtipLights.push(part2(group, "Wingtip light", new SphereGeometry(0.075, 12, 8), goldFinish, primaryWingletLight(MAX8_WINGTIP_LIGHT, side)));
-      addRadialNacelle(wingSide, tipFinish, dark);
-      propellers.push(addScimitarPropeller(wingSide, bladeGeometry, bladeFinish, spinnerFinish));
+      addRadialNacelle(wingSide, cowlingFinish, intakeRimFinish, dark);
+      const { propeller: propeller2, updateBlur } = addScimitarPropeller(wingSide, bladeGeometry, bladeFinish, spinnerFinish);
+      propellers.push(propeller2);
+      propellerBlurUpdates.push(updateBlur);
       addPrimaryFuelTanks(wingSide);
       axial(mirror, "Main landing gear sponson", [
         [-2.34, 0.035, 0.035],
@@ -40812,6 +41154,9 @@ dc3SkinAngle=uv.y*${tau};`
       wheels,
       wheelGear: gearLegs,
       bodyPoint: (point) => point.slice(),
+      updatePropellerBlur: (rpm) => {
+        for (const update of propellerBlurUpdates) update(rpm);
+      },
       floatFinish: { skin: wingFinish, hardware: tipFinish, stripe: tipFinish, pinstripe: goldFinish },
       pilotEye: [-0.42, 0.74, -8.9],
       cockpitEye: [-0.42, 0.75, -8.52],
@@ -44609,10 +44954,10 @@ ${windshieldOpeningShader(-8e-3)}
     door.scale.set(0.8, 0.89, 1);
     add(new BoxGeometry(0.14, 6.6, 0.12), edging, 0, 3.96, 22.71);
     const insetWood = new MeshStandardMaterial({ color: 4469031, roughness: 0.87 });
-    const hardware = new MeshStandardMaterial({ color: 10322e3, roughness: 0.55 });
+    const hardware2 = new MeshStandardMaterial({ color: 10322e3, roughness: 0.55 });
     for (const sign2 of [-1, 1]) {
       add(new BoxGeometry(1.84, 3.22, 0.11), insetWood, sign2 * 1.3, 2.78, 22.72);
-      add(new BoxGeometry(0.11, 0.59, 0.2), hardware, sign2 * 0.45, 2.85, 22.82);
+      add(new BoxGeometry(0.11, 0.59, 0.2), hardware2, sign2 * 0.45, 2.85, 22.82);
     }
     const towerEntrance = new Group();
     towerEntrance.name = "Cloudrest church tower entrance";
@@ -44626,7 +44971,7 @@ ${windshieldOpeningShader(-8e-3)}
     towerDoor.scale.set(0.58, 0.69, 1);
     add(new BoxGeometry(4.9, 0.23, 1.65), limestone, 0, 0.25, 0.61, towerEntrance);
     add(new BoxGeometry(2.65, 2.82, 0.12), insetWood, 0, 2.17, 0.11, towerEntrance);
-    add(new BoxGeometry(0.12, 0.54, 0.18), hardware, 1.14, 2.64, 0.23, towerEntrance);
+    add(new BoxGeometry(0.12, 0.54, 0.18), hardware2, 1.14, 2.64, 0.23, towerEntrance);
   }
   function makeDetailedConiferCrown() {
     const positions = [], colors = [], indices = [];
@@ -45829,12 +46174,14 @@ ${windshieldOpeningShader(-8e-3)}
     bladeGeometry.addGroup(0, darkIndices.length, 0);
     bladeGeometry.addGroup(darkIndices.length, tipIndices.length, 1);
     const bladeMaterials = [dark, standard(15921901, { roughness: 0.55 })];
+    const propellerBlades = [];
     for (const side of [-1, 1]) {
       const geometry = side < 0 ? bladeGeometry.clone().rotateX(Math.PI) : bladeGeometry;
       const blade = mesh3(propeller2, geometry, bladeMaterials, 0, side * 0.73, 0);
       blade.scale.set(0.095, 0.77, 0.035);
       blade.rotation.z = side * 0.06;
       blade.name = "Propeller blade";
+      propellerBlades.push(blade);
     }
     const cowlingFace = (bodyPoint([0, 0, sections[0][0]])[2] - CESSNA_PROPELLER_Z) / CESSNA_PROPELLER_SCALE;
     const spinnerDepth = 0.405;
@@ -46000,6 +46347,25 @@ ${windshieldOpeningShader(-8e-3)}
       wheelGear,
       floatFinish: { skin: hullMaterial, hardware: polished ? cream : teal, redTrim: polished ? gold2 : null, stripe: polished ? null : teal, pinstripe: polished ? null : gold2 }
     });
+    aircraft2.updatePropellerBlur = addRotorBlur(propeller2, propellerBlades, {
+      radius: 1.15,
+      from: 1e3,
+      to: 2050,
+      tipBands: [[0.92, "rgba(238,234,218,.14)"], [0.97, "rgba(238,234,218,.12)"]]
+    });
+    addAirframeWeathering(fuselageMaterial, [
+      [fuselage3.worldToLocal(new Vector3(0.43, -1.07, -2.56)).toArray(), [0.31, 0.21, 0.93], 0.23],
+      [fuselage3.worldToLocal(new Vector3(0.62, -1.33, -1.15)).toArray(), [0.26, 0.12, 0.65], 0.12]
+    ]);
+    for (const strut2 of group.children.filter((part3) => part3.userData.wingStrut)) {
+      const [bodyEnd, wingEnd] = strut2.userData.rodEnds;
+      const bodyMount = new Vector3(...bodyPoint(bodyEnd)), wingMount = new Vector3(...wingPoint(wingEnd));
+      addStrutFitting(group, bodyMount, wingMount, 0.05);
+      addStrutFitting(group, wingMount, bodyMount, 0.05);
+      const side = Math.sign(bodyMount.x);
+      addPanelFasteners(fuselage3, "Strut fuselage attachment screws", [-0.075, 0.075].map((z) => fuselage3.worldToLocal(bodyMount.clone().add(new Vector3(0, 0, z))).toArray()), [side, 0, 0], 0.017);
+      addPanelFasteners(wing4, "Strut wing attachment screws", [-0.085, 0.085].map((z) => wing4.worldToLocal(wingMount.clone().add(new Vector3(0, 0, z))).toArray()), [0, -1, 0], 0.017);
+    }
     addDoorOutlines();
     return addCessnaLandingLights(addAircraftLights(addRudderDetails(aircraft2)));
   }
@@ -49767,9 +50133,12 @@ if(aircraftReflectionStrength>0.0 && reflectedPosition.w>0.0){
   }
   function prepareCockpitShell() {
     const fuselage3 = aircraft.group.getObjectByName("Tapered fuselage"), material4 = fuselage3.material.clone();
+    const compile = fuselage3.material.onBeforeCompile, cacheKey = fuselage3.material.customProgramCacheKey();
     const cabinView = { value: 0 };
     material4.userData.cabinView = cabinView;
-    material4.onBeforeCompile = (shader) => {
+    material4.customProgramCacheKey = () => cacheKey + "|cessna-cabin";
+    material4.onBeforeCompile = function(shader, renderer2) {
+      compile.call(this, shader, renderer2);
       shader.uniforms.cabinView = cabinView;
       shader.uniforms.cabinFloorColor = cabinFloorColor;
       shader.vertexShader = "attribute vec3 originalCabinPosition;\nvarying vec3 cabinPosition;\nuniform float cabinView;\n" + shader.vertexShader;
@@ -50063,6 +50432,7 @@ ${SIDE_WINDOW_SHADER}  return false;
     for (const propeller2 of aircraft.propellers ?? (aircraft.propeller ? [aircraft.propeller] : [])) {
       propeller2.rotation.z = (propeller2.rotation.z + dt * s.engineRPM * Math.PI / 30) % (Math.PI * 2);
     }
+    aircraft.updatePropellerBlur?.(s.engineRPM);
     cameraPositions();
     cameraFollowDelta.set(s.x, s.y, s.z).sub(cameraAnchor);
     camera.position.add(cameraFollowDelta);

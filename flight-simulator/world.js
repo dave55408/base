@@ -16,6 +16,7 @@ import {makeDirtRunwaySurface} from './dirt-runway.js';
 import {addCessnaLandingLights} from './landing-lights.js';
 import {addRudderDetails} from './rudder-details.js';
 import {addControlSurfaceRibs,applyPaintFinish,createBareMetalFinish,createRivetedMetalTexture} from './paint-finish.js';
+import {addAirframeWeathering,addPanelFasteners,addRotorBlur,addStrutFitting} from './airframe-detail.js';
 import {addRecessedIntakes,roundCowling,SPINNER_RING_COLOR} from './nose-intakes.js';
 import {addRedCowling} from './side-stripe.js';
 import {applyReferenceProportions,bodyPoint,bodySourceYAt,bodySourceZAt,CABIN_KEEL_BREAK,CESSNA_PROPELLER_SCALE,CESSNA_PROPELLER_Z,FIN_HEIGHT_SCALE,wingPoint} from './aircraft-proportions.js';
@@ -678,9 +679,11 @@ export function makeAircraft({livery='classic'}={}){
   bladeGeometry.addGroup(0,darkIndices.length,0);
   bladeGeometry.addGroup(darkIndices.length,tipIndices.length,1);
   const bladeMaterials=[dark,standard(0xf2f2ed,{roughness:.55})];
+  const propellerBlades=[];
   for(const side of [-1,1]){
     const geometry=side<0?bladeGeometry.clone().rotateX(Math.PI):bladeGeometry;
     const blade=mesh(propeller,geometry,bladeMaterials,0,side*.73,0);blade.scale.set(.095,.77,.035);blade.rotation.z=side*.06;blade.name='Propeller blade';
+    propellerBlades.push(blade);
   }
   // Align the spinner shoulder with the cowling and keep its original forward reach.
   const cowlingFace=(bodyPoint([0,0,sections[0][0]])[2]-CESSNA_PROPELLER_Z)/CESSNA_PROPELLER_SCALE;
@@ -797,6 +800,24 @@ export function makeAircraft({livery='classic'}={}){
   if(polished)applyPaintFinish(group,fuselage,hullMaterial);
   const aircraft=applyReferenceProportions({group,propeller,flaps,ailerons,elevators,rudder,rudderAxis,wheels,wheelGear,
     floatFinish:{skin:hullMaterial,hardware:polished?cream:teal,redTrim:polished?gold:null,stripe:polished?null:teal,pinstripe:polished?null:gold}});
+  aircraft.updatePropellerBlur=addRotorBlur(propeller,propellerBlades,{
+    radius:1.15,from:1000,to:2050,tipBands:[[.92,'rgba(238,234,218,.14)'],[.97,'rgba(238,234,218,.12)']],
+  });
+  addAirframeWeathering(fuselageMaterial,[
+    [fuselage.worldToLocal(new THREE.Vector3(.43,-1.07,-2.56)).toArray(),[.31,.21,.93],.23],
+    [fuselage.worldToLocal(new THREE.Vector3(.62,-1.33,-1.15)).toArray(),[.26,.12,.65],.12],
+  ]);
+  for(const strut of group.children.filter(part=>part.userData.wingStrut)){
+    const [bodyEnd,wingEnd]=strut.userData.rodEnds;
+    const bodyMount=new THREE.Vector3(...bodyPoint(bodyEnd)),wingMount=new THREE.Vector3(...wingPoint(wingEnd));
+    addStrutFitting(group,bodyMount,wingMount,.050);
+    addStrutFitting(group,wingMount,bodyMount,.050);
+    const side=Math.sign(bodyMount.x);
+    addPanelFasteners(fuselage,'Strut fuselage attachment screws',[-.075,.075].map(z=>
+      fuselage.worldToLocal(bodyMount.clone().add(new THREE.Vector3(0,0,z))).toArray()),[side,0,0],.017);
+    addPanelFasteners(wing,'Strut wing attachment screws',[-.085,.085].map(z=>
+      wing.worldToLocal(wingMount.clone().add(new THREE.Vector3(0,0,z))).toArray()),[0,-1,0],.017);
+  }
   addDoorOutlines();
   return addCessnaLandingLights(addAircraftLights(addRudderDetails(aircraft)));
 }

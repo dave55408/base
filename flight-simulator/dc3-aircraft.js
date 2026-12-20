@@ -1,4 +1,5 @@
 import * as THREE from './vendor/three.module.js';
+import {addAirframeWeathering,addPanelFasteners,addRotorBlur} from './airframe-detail.js';
 import {addAircraftLights} from './aircraft-lights.js';
 import {addLandingLights} from './landing-lights.js';
 import {DC3,DC3_MAIN_WHEELS,DC3_TAIL_WHEEL,DC3_MAIN_TIRE_RADIUS,DC3_TAIL_TIRE_RADIUS,DC3_MAIN_TIRE_WIDTH,DC3_TAIL_TIRE_WIDTH} from './dc3-flight.js';
@@ -423,12 +424,14 @@ export function makeDC3Aircraft(){
   controlMetal.userData.cessnaCoat=.10;
   const bright=paint(0xe6e8e7,.65,.27);
   const blueCowling=paint(liveryNavy,.12,.34);
-  const rubber=paint(0x181b20,.05,.77);
+  const rubber=paint(0x181b20,0,.89);
   const steel=paint(0x68727c,.65,.35),dark=paint(0x252c33,.20,.65);
   const glass=dark.clone(),windowFrame=paint(0xa9b4bd,.48,.33);
   const panelBase=mesh(group,'Flight deck lower panel',new THREE.BoxGeometry(1.72,.46,.17),dark,[0,-.31,-8.46]);
   panelBase.castShadow=false;
   glass.side=THREE.DoubleSide;
+  glass.metalness=0;
+  glass.roughness=.19;
   const yellow=paint(0xe2b632,.10,.38);
   const shell=aluminum.clone();
   const cabinView={value:0};
@@ -526,6 +529,10 @@ export function makeDC3Aircraft(){
     normals.setXYZ(b,normal.x,normal.y,normal.z);
   }
   const fuselage=mesh(group,'Tapered fuselage',body,shell);
+  addAirframeWeathering(shell,[
+    [[1.06,-.25,-7.48],[.31,.10,.44],.18],
+    [[1.28,.25,4.33],[.28,.12,.51],.19],
+  ]);
   const seams=paint(0x929ba5,.48,.50);
   const addWindshieldPane=(project,grid)=>{
     const glazing=project(.024,0,0);
@@ -581,6 +588,10 @@ export function makeDC3Aircraft(){
   rod(group,'Dorsal antenna mast',steel,[0,1.69,-6.14],[0,1.96,-6.14],.034);
   mesh(group,'Dorsal loop antenna',new THREE.TorusGeometry(.14,.026,8,24),steel,[0,2.04,-6.14]).rotation.y=Math.PI/2;
   const flaps=[],ailerons=[],elevators=[],propellers=[],mainGear=[],wheelGear=[],wheels=[],centerWings=[];
+  const propellerBlurUpdates=[];
+  const nacelleFinish=addAirframeWeathering(aluminum.clone(),[
+    [[.60,-.34,-4.70],[.41,.24,1.13],.48],
+  ]);
   const outerWing=mainWing.slice(4,-2),elevatorStations=tailplane.slice(1,-2);
   const wingSkin=panelMaterial(aluminum,[
     ...[.22,.47,.67].map(fraction=>mainWing.slice(1,-2).map(([x,,le,te])=>
@@ -637,7 +648,11 @@ export function makeDC3Aircraft(){
     const cowling=[[-6.48,0,.60,.55],[-6.43,0,.71,.65],[-6.32,0,.77,.70],[-6.22,0,.781,.707],[-5.80,0,.79,.71],
       [-5.11,0,.76,.68],[-4.47,.01,.66,.62],[-3.68,.06,.51,.51],[-2.95,.11,.32,.35],[-2.55,.12,.04,.10]];
     const ringEnd=3;
-    mesh(engine,sideName+' radial engine nacelle',loft(cowling.slice(ringEnd),sectionPoint),aluminum);
+    const nacelle=mesh(engine,sideName+' radial engine nacelle',loft(cowling.slice(ringEnd),sectionPoint),nacelleFinish);
+    for(const face of [-1,1]){
+      addPanelFasteners(nacelle,'Cowling attachment fasteners',
+        [-5.76,-5.54,-5.32,-5.10].map(z=>[0,-.23,z]),[face,0,0],.024);
+    }
     mesh(engine,sideName+' blue cowl ring',loft(cowling.slice(0,ringEnd+1),sectionPoint),blueCowling);
     mesh(engine,sideName+' cowl band',loft([[-5.89,0,.795,.717],[-5.85,0,.795,.717]],sectionPoint),seams);
     const backing=mesh(engine,sideName+' opaque radial engine backing',new THREE.CircleGeometry(1,48),dark,[0,0,-6.19]);
@@ -649,7 +664,11 @@ export function makeDC3Aircraft(){
       const angle=i/14*tau,x=Math.cos(angle),y=Math.sin(angle);
       rod(engine,'Radial cylinder fins',steel,[x*.22,y*.22,-6.49],[x*.46,y*.46,-6.49],.050);
     }
-    propellers.push(addDC3Propeller(engine,sideName+' three-blade propeller',[0,0,-6.67],{bright,dark,yellow}));
+    const propeller=addDC3Propeller(engine,sideName+' three-blade propeller',[0,0,-6.67],{bright,dark,yellow});
+    propellers.push(propeller);
+    propellerBlurUpdates.push(addRotorBlur(propeller,propeller.children.filter(part=>part.isGroup),{
+      radius:1.80,from:980,to:2050,tipBands:[[.93,'rgba(226,182,50,.20)'],[.98,'rgba(226,182,50,.12)']],
+    }));
 
     const gear=new THREE.Group();
     gear.name=sideName+' retractable main gear';
@@ -764,6 +783,7 @@ export function makeDC3Aircraft(){
   const identity=point=>point.slice();
   const aircraft={group,flaps,ailerons,elevators,rudder,rudderAxis:new THREE.Vector3(0,1,rudderHingeSlope).normalize(),
     propeller:propellers[0],propellers,wheels,wheelGear,bodyPoint:identity,
+    updatePropellerBlur:rpm=>{for(const update of propellerBlurUpdates)update(rpm);},
     floatFinish:{skin:paint(0x929292,.36,.54),hardware:paint(0x808080,.32,.54)},
     pilotEye:[-.35,.95,-8.77],cockpitEye:[-.34,.865,-7.28],cockpitPitch:.075,cockpitFov:74,
     dashboardPose:{position:[0,-.32,-7.44],scale:[1.37,1.14,.77]},

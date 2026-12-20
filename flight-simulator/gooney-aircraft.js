@@ -1,4 +1,5 @@
 import * as THREE from './vendor/three.module.js';
+import {addRotorBlur} from './airframe-detail.js';
 import {addAircraftLights} from './aircraft-lights.js';
 import {addLandingLights} from './landing-lights.js';
 import {addWingFlex} from './max8-wing-flex.js';
@@ -23,7 +24,7 @@ const observationDomes=[
   {name:'Rear cargo observation dome',station:aftHatchStation},
 ];
 const {observationDomeSize}=GOONEY;
-const glazingFinish={color:0x294550,roughness:.14,metalness:.19,clearcoat:.65,side:THREE.DoubleSide};
+const glazingFinish={color:0x344a53,roughness:.12,metalness:0,clearcoat:.8,clearcoatRoughness:.08,side:THREE.DoubleSide};
 const alloy='#d7d4c8',upperFuselage='#e6e2d6',navy='#173a4c',green='#3e675a',red='#973f35',gold='#c9a16a';
 const material=(color,metalness=.15,roughness=.44)=>new THREE.MeshStandardMaterial({color,metalness,roughness});
 
@@ -265,6 +266,14 @@ function livery(body){
     ctx.fillStyle=gradient;ctx.fillRect(0,0,width,height);
     ctx.fillStyle='#666a64';ctx.fillRect(0,0,x(-10.05),height);
     paintBelt(ctx,true);
+    // Heat discoloration gathers close to the auxiliary jet's nozzle.
+    const heat=ctx.createLinearGradient(x(tailEndZ-.95),0,x(tailEndZ),0);
+    heat.addColorStop(0,'rgba(96,74,58,0)');
+    heat.addColorStop(.70,'rgba(106,78,56,.12)');
+    heat.addColorStop(1,'rgba(66,62,62,.37)');
+    ctx.fillStyle=heat;
+    ctx.fillRect(x(tailEndZ-.95),0,x(tailEndZ)-x(tailEndZ-.95),height);
+
     ctx.strokeStyle='#4a505348';ctx.lineWidth=1.7;
     for(const z of [-10.05,-7.47,-5.5,-3.7,-1.7,.55,2.57,4.30,aftScoopPanelStation,7.36,8.7,9.65]){
       ctx.beginPath();ctx.moveTo(x(z),0);ctx.lineTo(x(z),height);ctx.stroke();
@@ -306,8 +315,16 @@ function livery(body){
         ctx.beginPath();ctx.roundRect(-9,-10,18,20,4);ctx.fill();ctx.stroke();
       });
       for(const [z,angle,w,h] of [[-6.99,.20,.92,1.47],[aftHatchStation,aftHatchAngle,1.36,aftHatchHeight]])mark(z,angle,()=>{
+        const doorWidth=w*width/(tailTip-nose),halfHeight=h*hatchHalfHeightPixels;
         ctx.strokeStyle='#5a615b';ctx.lineWidth=3;
-        ctx.beginPath();ctx.roundRect(-w*width/(tailTip-nose)/2,-h*hatchHalfHeightPixels,w*width/(tailTip-nose),2*h*hatchHalfHeightPixels,8);ctx.stroke();
+        ctx.beginPath();ctx.roundRect(-doorWidth/2,-halfHeight,doorWidth,2*halfHeight,8);ctx.stroke();
+        ctx.strokeStyle='rgba(237,230,208,.42)';ctx.lineWidth=1.2;
+        ctx.beginPath();
+        ctx.moveTo(-doorWidth*.26,halfHeight-2);ctx.lineTo(doorWidth*.31,halfHeight-2);
+        for(const [offset,length] of [[-5,13],[1,18],[5,9]]){
+          ctx.moveTo(-11,offset);ctx.lineTo(-11-length,offset+1.5);
+        }
+        ctx.stroke();
         ctx.fillStyle=gold;ctx.fillRect(-9,-2,18,4);
       });
     }
@@ -336,8 +353,8 @@ function livery(body){
   });
 }
 
-function axial(parent,name,stations,finish,position){
-  const geometry=loft(stations,([z,rx,ry],angle)=>[rx*Math.cos(angle),ry*Math.sin(angle),z],(_point,turn)=>[0,turn],56);
+function axial(parent,name,stations,finish,position,uv=(_point,turn)=>[0,turn]){
+  const geometry=loft(stations,([z,rx,ry],angle)=>[rx*Math.cos(angle),ry*Math.sin(angle),z],uv,56);
   return part(parent,name,geometry,finish,position);
 }
 
@@ -476,18 +493,51 @@ function addScimitarPropeller(parent,bladeGeometry,bladeFinish,spinnerFinish){
     [-.58,0,0],[-.56,.102,.102],[-.51,.186,.186],[-.43,.254,.254],
     [-.32,.312,.312],[-.20,.347,.347],[-.07,.355,.355],[.05,.340,.340],[.12,.325,.325],
   ],spinnerFinish,[0,0,0]);
+  const blades=new THREE.Group();
+  blades.name='Solid propeller blades';
+  propeller.add(blades);
   for(let blade=0;blade<6;blade++){
-    part(propeller,'Swept propeller blade',bladeGeometry,bladeFinish).rotation.z=blade*tau/6;
+    part(blades,'Swept propeller blade',bladeGeometry,bladeFinish).rotation.z=blade*tau/6;
   }
-  return propeller;
+  const updateBlur=addRotorBlur(propeller,[blades],{radius:1.88,from:1000,to:1950,z:-.04,tipBands:[
+    [.915,'rgba(188,51,56,.14)'],[.945,'rgba(242,238,228,.19)'],[.975,'rgba(188,51,56,.11)'],
+  ]});
+  return {propeller,updateBlur};
 }
 
-function addRadialNacelle(parent,finish,dark){
+function radialCowlingFinish(){
+  const finish=material(green,.12,.45);
+  finish.map=paintTexture(512,256,ctx=>{
+    const {width,height}=ctx.canvas;
+    const x=z=>width*(z+4.49)/3.87;
+    ctx.fillStyle=green;ctx.fillRect(0,0,width,height);
+    ctx.fillStyle='rgba(30,46,43,.46)';ctx.fillRect(x(-3.32),0,2,height);
+    ctx.fillStyle='rgba(220,224,191,.19)';ctx.fillRect(x(-3.32)+2,0,1,height);
+    for(const center of [.59,.91]){
+      const y=center*height,start=x(-3.32),end=x(-1.20);
+      const soot=ctx.createLinearGradient(start,0,end,0);
+      soot.addColorStop(0,'rgba(34,29,24,.63)');
+      soot.addColorStop(.35,'rgba(34,29,24,.31)');
+      soot.addColorStop(1,'rgba(34,29,24,0)');
+      ctx.fillStyle=soot;
+      ctx.beginPath();
+      ctx.moveTo(start,y-4);
+      ctx.bezierCurveTo(start+55,y-10,end-46,y-16,end,y-5);
+      ctx.bezierCurveTo(end-52,y+6,start+38,y+9,start,y+4);
+      ctx.fill();
+      ctx.fillStyle='#28322d';ctx.fillRect(start-5,y-4,7,8);
+    }
+  });
+  if(finish.map)finish.color.set(0xffffff);
+  return finish;
+}
+
+function addRadialNacelle(parent,finish,rimFinish,dark){
   axial(parent,'Radial-style nacelle',[
     [-4.49,.49,.48],[-4.28,.57,.55],[-3.89,.62,.58],[-3.12,.62,.59],
     [-2.28,.56,.52],[-1.48,.41,.39],[-.90,.25,.23],[-.62,0,0]
-  ],finish,[4.05,1.02,0]);
-  axial(parent,'Radial intake rim',[[-4.43,.38,.38],[-4.52,.42,.42],[-4.49,.49,.48],[-4.28,.57,.55]],finish,[4.05,1.02,0]);
+  ],finish,[engineStation,1.02,0],([,,z],turn)=>[(z+4.49)/3.87,turn]);
+  axial(parent,'Radial intake rim',[[-4.43,.38,.38],[-4.52,.42,.42],[-4.49,.49,.48],[-4.28,.57,.55]],rimFinish,[engineStation,1.02,0]);
   const face=part(parent,'Radial intake',new THREE.CircleGeometry(.42,36),dark,[4.05,1.02,-4.43]);
   face.rotation.y=Math.PI;
 }
@@ -545,17 +595,18 @@ function paintTailBird(ctx){
 
 export function makeGooneyAircraft(){
   const group=new THREE.Group();group.name='Gooney Bird';group.userData.livery='gooney';
-  const metal=material(alloy,.40,.36),
+  const metal=material(alloy,.55,.35),
     goldFinish=material(gold,.31,.4),dark=material('#2a3236',.20),
-    rubber=material('#27292a',0,.86),shell=material(0xffffff,.25,.43);
+    rubber=material('#2c2d2c',0,.91),shell=material(0xffffff,.10,.49);
   const bladeGeometry=scimitarBladeGeometry(),bladeFinish=scimitarBladeFinish();
   const spinnerFinish=material('#202225',.045,.68);
-  const wingFinish=material(upperFuselage,.25,.43);
+  const wingFinish=material(upperFuselage,.12,.49);
   const seamFinish=material('#81857d',.15,.53);
   const panelFinish=material('#b6b4aa',.05,.65);
   panelFinish.side=THREE.DoubleSide;
   const tipFinish=material(green,.40,.36);
   const gearFairingFinish=material(navy);
+  const cowlingFinish=radialCowlingFinish(),intakeRimFinish=material('#899891',.53,.32);
   const tankFinish=fuelTankFinish(undefined,green);
   const body=part(group,'Tapered fuselage',loft(fuselage,([z,w,h,y],a)=>[w*Math.cos(a),y+h*Math.sin(a),z],bodyUV,64),shell);
   addTailJetEngine(group,metal,dark);
@@ -599,6 +650,7 @@ export function makeGooneyAircraft(){
   for(const dome of observationDomes)addObservationDome(group,seamFinish,dome);
 
   const flaps=[],ailerons=[],elevators=[],propellers=[],wheels=[],gearLegs=[];
+  const propellerBlurUpdates=[];
   const wingGroups=[],upperWings=[],tailGroups=[],wingtipLights=[];
   const fuelTankMounts=[];
   const finHinge=y=>9.50+(y-1.62)*.22;
@@ -684,7 +736,39 @@ export function makeGooneyAircraft(){
     }
   }
 
-  const bracePlate=new THREE.BoxGeometry(.34,.06,.28);
+  const bracePlate=new THREE.CylinderGeometry(.78,1,.064,16);
+  const braceSleeve=new THREE.CylinderGeometry(.69,1,1,12);
+  const boltHead=new THREE.CylinderGeometry(.024,.027,.024,6);
+  const fittingFinish=material('#848d8a',.60,.36),boltFinish=material('#bfc1b7',.58,.30);
+  const up=new THREE.Vector3(0,1,0);
+
+  function addBraceSleeve(parent,foot,otherEnd,radius){
+    const direction=new THREE.Vector3(...otherEnd).sub(new THREE.Vector3(...foot)).normalize();
+    const length=radius*2.8;
+    const center=new THREE.Vector3(...foot).addScaledVector(direction,length*.48);
+    const sleeve=part(parent,'Tapered strut end fitting',braceSleeve,fittingFinish,center.toArray());
+    sleeve.scale.set(radius*1.68,length,radius*1.68);
+    sleeve.quaternion.setFromUnitVectors(up,direction);
+  }
+
+  function addWingBraceFoot(parent,point,otherEnd,radius,upper){
+    const [x,y,z]=point,delta=.05;
+    const slopeX=(wingBracePoint(x+delta,z,upper)[1]-wingBracePoint(x-delta,z,upper)[1])/(2*delta);
+    const slopeZ=(wingBracePoint(x,z+delta,upper)[1]-wingBracePoint(x,z-delta,upper)[1])/(2*delta);
+    const normal=new THREE.Vector3(-slopeX,1,-slopeZ).normalize().multiplyScalar(upper?-1:1);
+    const mount=new THREE.Group();
+    mount.name='Bolted wing brace fitting';
+    mount.position.set(x,y,z);
+    mount.quaternion.setFromUnitVectors(up,normal);
+    parent.add(mount);
+    const plate=part(mount,'Wing brace mounting plate',bracePlate,fittingFinish,[0,.012,0]);
+    plate.scale.set(2.9*radius,1,2.5*radius);
+    for(const side of [-1,1]){
+      part(mount,'Wing brace bolt head',boltHead,boltFinish,[side*radius*1.92,.050,0]);
+    }
+    addBraceSleeve(parent,point,otherEnd,radius);
+  }
+
   const trussPostRadius=.072;
   function addWingTruss(parent,x,postRadius=trussPostRadius,postFinish=metal){
     const [,,lowerLeading,lowerTrailing]=wingSection(mainWing,x);
@@ -698,8 +782,8 @@ export function makeGooneyAircraft(){
     for(let i=0;i<2;i++){
       strut(parent,'Upper wing post',lower[i],upper[i],postRadius,postFinish);
       strut(parent,'Upper wing cross brace',lower[i],upper[1-i],.036,metal);
-      part(parent,'Wing brace mounting plate',bracePlate,metal,lower[i]);
-      part(parent,'Wing brace mounting plate',bracePlate,metal,upper[i]);
+      addWingBraceFoot(parent,lower[i],upper[i],postRadius,false);
+      addWingBraceFoot(parent,upper[i],lower[i],postRadius,true);
     }
     return mounts;
   }
@@ -743,10 +827,16 @@ export function makeGooneyAircraft(){
 
     strut(wingSide,'High-wing support strut',wingBraceRoot,wingBraceTip,.081,metal);
     strut(wingSide,'Engine support strut',engineBraceRoot,engineBraceTip,.081,metal);
+    addBraceSleeve(wingSide,wingBraceRoot,wingBraceTip,.081);
+    addBraceSleeve(wingSide,wingBraceTip,wingBraceRoot,.081);
+    addBraceSleeve(wingSide,engineBraceRoot,engineBraceTip,.081);
+    addBraceSleeve(wingSide,engineBraceTip,engineBraceRoot,.081);
     wingtipLights.push(part(group,'Wingtip light',new THREE.SphereGeometry(.075,12,8),goldFinish,primaryWingletLight(MAX8_WINGTIP_LIGHT,side)));
 
-    addRadialNacelle(wingSide,tipFinish,dark);
-    propellers.push(addScimitarPropeller(wingSide,bladeGeometry,bladeFinish,spinnerFinish));
+    addRadialNacelle(wingSide,cowlingFinish,intakeRimFinish,dark);
+    const {propeller,updateBlur}=addScimitarPropeller(wingSide,bladeGeometry,bladeFinish,spinnerFinish);
+    propellers.push(propeller);
+    propellerBlurUpdates.push(updateBlur);
     addPrimaryFuelTanks(wingSide);
 
     axial(mirror,'Main landing gear sponson',[
@@ -770,6 +860,7 @@ export function makeGooneyAircraft(){
 
   const aircraft={group,flaps,ailerons,elevators,rudder,rudderAxis:new THREE.Vector3(0,1,.22).normalize(),
     propellers,propeller:propellers[0],wheels,wheelGear:gearLegs,bodyPoint:point=>point.slice(),
+    updatePropellerBlur:rpm=>{for(const update of propellerBlurUpdates)update(rpm);},
     floatFinish:{skin:wingFinish,hardware:tipFinish,stripe:tipFinish,pinstripe:goldFinish},
     pilotEye:[-.42,.74,-8.90],cockpitEye:[-.42,.75,-8.52],cockpitPitch:.14,cockpitFov:72,
     dashboardPose:{position:[0,-.17,-8.85],scale:[1.16,.75,.84]},

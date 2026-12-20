@@ -1,4 +1,5 @@
 import * as THREE from './vendor/three.module.js';
+import {addAirframeWeathering,addPanelFasteners,addRotorBlur} from './airframe-detail.js';
 import {addMax8WingFlex} from './max8-wing-flex.js';
 import {MAX8_SLAT_TUNING} from './max8-flaps.js';
 import {addAircraftLights} from './aircraft-lights.js';
@@ -940,6 +941,9 @@ export function makeMax8Aircraft(){
   addCockpitRearWall(group);
   const finish=(color,metalness=.12,roughness=.42)=>new THREE.MeshStandardMaterial({color,metalness,roughness});
   const silver=finish(0xc7d0d3,.48,.38),white=finish(0xeff2f1),dark=finish(0x1c252d,.16,.65);
+  const nacellePaint=addAirframeWeathering(white.clone(),[
+    [[1.35,-.42,1.05],[.69,.46,.67],.25],
+  ]);
   const spoilerOutlines=trailingPanels.flatMap(({spoilers})=>spoilers.map(({start,end,front,back})=>[
     [start,front(start)],[end,front(end)],[end,back(end)],[start,back(start)],[start,front(start)],
   ]));
@@ -964,7 +968,7 @@ export function makeMax8Aircraft(){
       #endif
     `);
   };
-  const rubber=finish(0x1b2025,.02,.85);
+  const rubber=finish(0x1b2025,0,.89);
   const shell=finish(0xffffff,.14,.32),cabinView={value:0};
   const windowCutoff=.65;
   shell.alphaTest=windowCutoff;
@@ -976,6 +980,11 @@ export function makeMax8Aircraft(){
       if(maxCabinView>.5)diffuseColor.rgb=vec3(.14,.17,.19);
     `);
   };
+  addAirframeWeathering(shell,[
+    [[1.76,.12,-14.76],[.57,.15,.70],.15],
+    [[1.64,.12,12.15],[.60,.15,.75],.16],
+    [[.85,-1.57,1.82],[.75,.53,2.75],.17],
+  ]);
   group.userData.cockpitShell=shell;group.userData.cockpitGlass=[];
   const skin=loft(body,([z,width,height,center],angle)=>[width*Math.cos(angle),center+height*Math.sin(angle),z],80);
   const uv=skin.attributes.uv;
@@ -1065,6 +1074,10 @@ export function makeMax8Aircraft(){
     [1.90,.581],[1.97,.565],[3.10,.067],[3.15,.061],[3.17,.044],[3.17,0]
   ],exhaustPoint,72);
   const exhaustConeFinish=finish(0x71645b,.66,.47);
+  const exhaustFinish=addAirframeWeathering(steel.clone(),[
+    [[0,0,1.58],[1.1,1.1,.52],.49],
+  ]);
+  const fanBlurUpdates=[];
   // Longitudinal station, half-width, underside, and crown of the nacelle-to-wing fairing.
   const pylonSkin=loft([
     [-6.06,0,-.43,-.43],[-5.98,.16,-.59,-.39],[-5.83,.26,-.81,-.34],
@@ -1173,7 +1186,7 @@ export function makeMax8Aircraft(){
       const serration=z===1.49?.15*Math.cos(a*12):0;
       return [rx*Math.cos(a),ry*Math.sin(a),z+serration];
     };
-    mesh(engine,name+' LEAP-1B nacelle',loft(nacelle,nacellePoint,72),white);
+    const cowling=mesh(engine,name+' LEAP-1B nacelle',loft(nacelle,nacellePoint,72),nacellePaint);
     mesh(engine,name+' inlet lip',loft([
       [-1.31,1.11,1.10],[-1.52,1.13,1.12],[-1.60,1.20,1.17],[-1.56,1.34,1.29],[-1.49,1.40,1.35]
     ],([z,rx,ry],a)=>[rx*Math.cos(a),ry*Math.sin(a),z]),steel).material.side=THREE.DoubleSide;
@@ -1185,8 +1198,11 @@ export function makeMax8Aircraft(){
       const angle=i/18*tau;
       mesh(fan,name+' turbofan blade',blade,steel,[Math.sin(angle)*.70,Math.cos(angle)*.70,0]).rotation.z=-angle+.31;
     }
+    fanBlurUpdates.push(addRotorBlur(fan,fan.children.slice(),{
+      radius:1.03,from:15,to:54,z:-.023,name:'Turbofan motion blur',sweepColor:'119,133,141',
+    }));
     mesh(fan,name+' fan spinner',new THREE.SphereGeometry(.235,20,14),dark,[0,0,-.06]).scale.z=1.38;
-    mesh(engine,name+' exhaust nozzle',exhaustNozzle,steel);
+    mesh(engine,name+' exhaust nozzle',exhaustNozzle,exhaustFinish);
     mesh(engine,name+' exhaust collar',exhaustCollar,silver);
     mesh(engine,name+' exhaust plug',exhaustCone,exhaustConeFinish);
     // Close the bypass annulus behind the chevrons without flattening the exit silhouette.
@@ -1197,7 +1213,14 @@ export function makeMax8Aircraft(){
     const exitLiner=nacelle.slice(-2).reverse().map(([z,rx,ry])=>[z,rx-.025,ry-.025]);
     mesh(engine,name+' inner exhaust liner',loft(exitLiner,nacellePoint,72),dark);
     mesh(engine,name+' exhaust rim',loft([nacelle.at(-1),exitLiner[0]],nacellePoint,72),dark);
-    wingMounts.push(mesh(group,name+' engine pylon',pylonSkin,silver,[side*enginePylonX,0,0]));
+    const pylon=mesh(group,name+' engine pylon',pylonSkin,silver,[side*enginePylonX,0,0]);
+    wingMounts.push(pylon);
+    for(const face of [-1,1]){
+      addPanelFasteners(pylon,'Engine pylon access fasteners',
+        [-5.62,-5.37,-5.12,-4.87,-4.62,-4.37].map(z=>[0,-.71,z]),[face,0,0],.026);
+      addPanelFasteners(cowling,'Fan cowl access fasteners',
+        [-.98,-.74,-.50,-.26,-.02,.22].map(z=>[0,-.54,z]),[face,0,0],.023);
+    }
   }
   const rudder=new THREE.Group();
   const rudderHinge=y=>finTrailing(y)-THREE.MathUtils.lerp(.98,.63,finHeightFraction(y));
@@ -1285,7 +1308,9 @@ export function makeMax8Aircraft(){
     }
   };
   aircraft.updateEngine=(throttle,speed,dt)=>{
-    for(const fan of fans)fan.rotation.z=(fan.rotation.z+(8+45*throttle)*dt)%tau;
+    const rate=8+45*throttle;
+    for(const fan of fans)fan.rotation.z=(fan.rotation.z+rate*dt)%tau;
+    for(const update of fanBlurUpdates)update(rate);
   };
   aircraft.updateSpoilers=state=>{
     const braking=state.speedbrakeTarget||state.speedbrake>.005;
