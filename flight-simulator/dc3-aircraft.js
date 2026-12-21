@@ -2,19 +2,22 @@ import * as THREE from './vendor/three.module.js';
 import {addAirframeWeathering,addPanelFasteners,addRotorBlur} from './airframe-detail.js';
 import {addAircraftLights} from './aircraft-lights.js';
 import {addLandingLights} from './landing-lights.js';
+import {addFlightDeckBackdrop,applyFlightDeckInterior} from './c130-aircraft.js';
+import {DC3_FLIGHT_DECK_LINER} from './assets/dc3-flight-deck-liner.js';
+import {airlinerWindowRim,makeAirlinerWindowGlass} from './max8-aircraft.js';
 import {DC3,DC3_MAIN_WHEELS,DC3_TAIL_WHEEL,DC3_MAIN_TIRE_RADIUS,DC3_TAIL_TIRE_RADIUS,DC3_MAIN_TIRE_WIDTH,DC3_TAIL_TIRE_WIDTH} from './dc3-flight.js';
 
 // The nose points down -Z. Each station gives the belt line, half-width,
 // upper rise and lower depth so the rounded nose and raised flight deck share one skin.
-const noseTip=-DC3.length/2-.18,tailTip=10.26,tailCenterY=.67;
-const noseCap=[noseTip,.01,.002,.002,.002],forwardBelly=[-5.60,.26,1.27,1.45,1.45];
+const noseTip=-DC3.length/2-.185,tailTip=10.26,tailCenterY=.67;
+const noseCap=[noseTip,.155,0,0,0],forwardBelly=[-5.60,.26,1.27,1.45,1.45];
 const fuselageStations=[
-  noseCap,[-10.003,.01,.20,.13,.15],
-  [-9.90,.01,.39,.28,.30],[-9.71,.02,.58,.42,.47],[-9.45,.04,.77,.51,.63],
-  [-9.15,.07,.92,.56,.76],[-8.91,.09,1.02,.58,.88],[-8.78,.10,1.06,.67,.94],
-  [-8.70,.105,1.08,.84,.97],[-8.60,.115,1.11,1.08,1.01],[-8.51,.12,1.13,1.21,1.04],
-  [-8.30,.14,1.16,1.29,1.12],[-8.02,.17,1.19,1.35,1.20],
-  [-7.55,.22,1.22,1.40,1.30],[-6.60,.27,1.25,1.41,1.38],
+  noseCap,[noseTip+.028,.153,.20,.13,.15],
+  [-9.87,.144,.39,.28,.30],[-9.71,.126,.58,.42,.47],[-9.45,.098,.77,.51,.63],
+  [-9.15,.07,.92,.624,.76],[-8.91,.09,1.02,.617,.88],[-8.78,.10,1.06,.70,.94],
+  [-8.70,.105,1.08,.86,.97],[-8.60,.115,1.11,1.12,1.01],[-8.51,.12,1.13,1.30,1.04],
+  [-8.30,.14,1.16,1.44,1.12],[-8.02,.17,1.19,1.49,1.20],
+  [-7.55,.22,1.22,1.46,1.30],[-6.60,.27,1.25,1.42,1.38],
   forwardBelly,[-2.0,.29,1.27,1.42,1.35],[1,.34,1.26,1.37,1.29],
   [2.8,.43,1.19,1.28,1.21],[4.3,.56,1.02,1.18,1.12],[5.8,.68,.79,1.02,1.01],
   [7.2,.73,.53,.79,.89],[7.84,.73,.40,.63,.78],[8.5,.72,.30,.46,.67],[9.3,.69,.18,.28,.51],
@@ -23,19 +26,30 @@ const fuselageStations=[
 // The outer divider follows the shoulder where the skin turns toward the
 // side. The side panes deepen below the shared front sill.
 const windshieldSill=.725,windshieldHeader=1.015;
+const cockpitSetback=.42,flightDeckLead=.30;
+const dorsalAntennaZ=-6.14,roofStartY=windshieldHeader+.045,roofEndZ=dorsalAntennaZ-.18;
 const windshieldShoulder={sillX:.982,headerX:.838};
-const frontPanes=[
-  [[.014,windshieldSill],[.550,windshieldSill],[.550,windshieldHeader],[.014,windshieldHeader]],
-  [[.569,windshieldSill],[windshieldShoulder.sillX-.010,windshieldSill],
-    [windshieldShoulder.headerX-.010,windshieldHeader],[.569,windshieldHeader]],
+const frontPane=[
+  [.014,windshieldSill],[windshieldShoulder.sillX-.010,windshieldSill],
+  [windshieldShoulder.headerX-.010,windshieldHeader],[.014,windshieldHeader],
 ];
 const paneClearance=.006;
 const sidePane={sillX:windshieldShoulder.sillX+.010,headerX:windshieldShoulder.headerX+.010,
-  kneeZ:-8.43,kneeSill:.59,aftZ:-7.87,aftSill:.62};
-const frontPaneGrid=[16,10],sidePaneGrid=[24,12];
-const liveryNavy=0x122b4b;
+  kneeZ:-8.43,kneeSill:.59,aftZ:-7.87,aftSill:.62,aftEdgeZ:-7.707,aftRake:.08};
+const frontPaneGrid=[32,10],sidePaneGrid=[24,12];
+const liveryBlue=0x101e34,liveryIvory=0xb6a995;
 const tau=2*Math.PI;
 const fuselagePanelStations=[-6.97,-5.45,-3.69,-1.56,.51,2.61,4.89,6.26,7.57];
+const cabinFirstWindow=-4.185,cabinWindowSpacing=1.04,cabinWindowCount=7;
+const cabinWindowMask=`
+  float cabinWindowDistance(float z,float angle){
+    float row=clamp(floor((z-(${cabinFirstWindow}))/${cabinWindowSpacing}+.5),0.0,${(cabinWindowCount-1).toFixed(1)});
+    float center=${cabinFirstWindow}+row*${cabinWindowSpacing};
+    vec2 point=abs(vec2(z-center,(asin(clamp(sin(angle),-1.0,1.0))-.175)*1.46));
+    vec2 corner=point-vec2(.205,.120)+.056;
+    return length(max(corner,0.0))+min(max(corner.x,corner.y),0.0)-.056;
+  }
+`;
 const rudderBaseY=1.28,rudderBaseZ=8.461,rudderHingeSlope=.051;
 const finMergeY=2.17,finMergeZ=6.66;
 const finShoulderY=2.95,finShoulderZ=7.28;
@@ -149,7 +163,7 @@ function skinPoint(z,angle,offset=0){
   const prev=fuselageStations[index-2],next=fuselageStations[index+1];
   const length=b[0]-a[0],t=THREE.MathUtils.clamp((z-a[0])/length,0,1);
   const t2=t*t,t3=t2*t;
-  const [y,width,upper,lower]=[1,2,3,4].map(column=>{
+  const [y,stationWidth,upper,lower]=[1,2,3,4].map(column=>{
     const slope=stationSlope(a,b,column);
     const start=prev?tangent(stationSlope(prev,a,column),slope):slope;
     const end=next?tangent(slope,stationSlope(b,next,column)):slope;
@@ -158,22 +172,144 @@ function skinPoint(z,angle,offset=0){
   });
   const sin=Math.sin(angle);
   const crown=THREE.MathUtils.smoothstep(z,-9.12,-8.80)*(1-THREE.MathUtils.smoothstep(z,-7.55,-6.3));
-  let lowerDepth=lower;
-  if(sin<0&&z<forwardBelly[0]){
-    // An elliptical keel has a rounded tip and a horizontal tangent where
-    // it meets the cabin floor profile, without a dip between loft stations.
-    const t=THREE.MathUtils.clamp((z-noseTip)/(forwardBelly[0]-noseTip),0,1);
-    const keel=THREE.MathUtils.lerp(noseCap[1]-noseCap[4],forwardBelly[1]-forwardBelly[4],Math.sqrt(t*(2-t)));
-    lowerDepth=y-keel;
-  }
-  const rise=sin>=0?(upper+offset)*Math.pow(sin,1-.28*crown):(lowerDepth+offset)*sin;
+  // The hood and keel meet at the forwardmost belt-line point.
+  const noseRun=z-noseTip;
+  const roundedRun=noseRun*(1.16-.16*THREE.MathUtils.smootherstep(noseRun,.12,.92));
+  const tipArc=ellipseProgress(roundedRun,1.12);
+  const width=THREE.MathUtils.lerp(noseCap[2]+.96*tipArc,stationWidth,THREE.MathUtils.smootherstep(z,-9.65,-9.15));
+  const capTop=noseCap[1]+noseCap[3]+.565*ellipseProgress(roundedRun,1.50,.47);
+  const upperRise=THREE.MathUtils.lerp(capTop-y,upper,THREE.MathUtils.smootherstep(z,-9.14,-8.91));
+  const bellyLength=forwardBelly[0]-noseTip;
+  const bellyRun=THREE.MathUtils.clamp(noseRun,0,bellyLength);
+  const fullerRun=bellyRun+.36*bellyRun*(1-bellyRun/bellyLength);
+  const keel=THREE.MathUtils.lerp(noseCap[1]-noseCap[4],forwardBelly[1]-forwardBelly[4],
+    ellipseProgress(fullerRun,bellyLength,.44));
+  const lowerDepth=z<forwardBelly[0]?y-keel:lower;
+  const rise=sin>=0?(upperRise+offset)*Math.pow(sin,1-.28*crown):(lowerDepth+offset)*sin;
   const x=(width+offset)*Math.cos(angle);
   return [x,y+rise+(sin>0?dorsalRise(z,x,y+upper):0),z];
 }
 
-function patch(parent,name,material,z0,z1,a0,a1,offset=.015){
-  return mesh(parent,name,surface(24,8,(u,v)=>skinPoint(
-    THREE.MathUtils.lerp(z0,z1,u),THREE.MathUtils.lerp(a0,a1,v),offset)),material);
+function ellipseProgress(distance,length,power=.5){
+  const t=THREE.MathUtils.clamp(distance/length,0,1);
+  return Math.pow(t*(2-t),power);
+}
+
+function cockpitNoseZ(x,y,z){
+  const smooth=THREE.MathUtils.smoothstep,ease=THREE.MathUtils.smootherstep;
+  if(z<=-9.79||z>=-6.45||y<=.25)return z;
+  const span=Math.hypot(x,.025)-.025;
+  const noseBlend=ease(z,-9.79,-8.88);
+  const aftLimit=THREE.MathUtils.lerp(-7.02,-6.45,smooth(y,.90,1.50));
+  const rake=(.45*span-.31)*(1-smooth(span,.96,1.24));
+  const roofBlend=1-ease(y,1.075,1.72);
+  const roofAft=THREE.MathUtils.lerp(-7.56,-6.90,1-roofBlend);
+  const sweep=rake*(1-smooth(z,-8.10,roofAft))*smooth(y,.25,.67)*roofBlend;
+  const setback=cockpitSetback*(1-smooth(z,-7.85,aftLimit))*smooth(y,.25,.59);
+  // Recline the windshield above the hood and carry the same slope into the forehead.
+  const browHeight=ease(y,windshieldSill,windshieldHeader);
+  const browAft=THREE.MathUtils.lerp(-7.96,-6.65,ease(y,1.07,1.57));
+  const frontShift=(.11+.045*browHeight)*smooth(y,.48,.70)*(1-ease(y,1.25,1.73));
+  const browBlend=ease(z,-9.48,-8.83)*(1-ease(z,-8.27,browAft));
+  // The hood uses one smooth sweep ahead of the windshield rather than separate nose and roof bends.
+  const hoodShift=(.22+.075*x*x)*noseBlend*ease(y,.25,.70);
+  const hoodMask=(1-ease(z,-8.94,-8.72))*(1-ease(y,.65,.72));
+  const cockpitShift=noseBlend*(sweep+setback)+frontShift*browBlend;
+  // Move the glass and its surrounding skin together and keep the lower nose fixed.
+  const deckLead=flightDeckLead*smooth(y,.25,.70)*smooth(z,-9.74,-8.96)*(1-ease(z,-8.03,-6.45));
+  return z+THREE.MathUtils.lerp(cockpitShift,hoodShift,hoodMask)-deckLead;
+}
+
+function roofCenter(station){
+  const [x,y,z]=skinPoint(station,Math.PI/2);
+  return new THREE.Vector2(cockpitNoseZ(x,y,z),y);
+}
+
+function makeCockpitRoof(startStation){
+  const start=roofCenter(startStation),end=roofCenter(roofEndZ);
+  const startTangent=roofCenter(startStation+.005).sub(roofCenter(startStation-.005));
+  const endTangent=roofCenter(roofEndZ+.005).sub(roofCenter(roofEndZ-.005));
+  // Match both tangents so the forehead and the cabin roof share one curve.
+  return new THREE.CubicBezierCurve(start,
+    start.clone().addScaledVector(startTangent,.105/startTangent.x),
+    end.clone().addScaledVector(endTangent,-.80/endTangent.x),end);
+}
+
+const roofStartStation=windshieldPoint(0,roofStartY,0)[2];
+const cockpitRoof=makeCockpitRoof(roofStartStation);
+
+function roofHeightAt(roof,z){
+  let lo=0,hi=1;
+  for(let i=0;i<21;i++){
+    const middle=(lo+hi)/2;
+    if(roof.getPoint(middle).x<z)lo=middle;
+    else hi=middle;
+  }
+  return roof.getPoint((lo+hi)/2).y;
+}
+
+function sweepCockpitNose(geometry,keepStations=false){
+  const positions=geometry.attributes.position;
+  const stations=keepStations?new Float32Array(positions.count):null;
+  const offsets=new Map();
+  for(let i=0;i<positions.count;i++){
+    const y=positions.getY(i),z=positions.getZ(i);
+    if(stations)stations[i]=z;
+    positions.setZ(i,cockpitNoseZ(positions.getX(i),y,z));
+    if(keepStations&&y>roofStartY&&z>roofStartStation&&z<roofEndZ){
+      if(!offsets.has(z)){
+        const center=roofCenter(z);
+        offsets.set(z,{height:center.y,delta:roofHeightAt(cockpitRoof,center.x)-center.y});
+      }
+      const {height,delta}=offsets.get(z);
+      const crown=THREE.MathUtils.smoothstep(y,roofStartY,height);
+      positions.setY(i,y+delta*crown);
+    }
+  }
+  if(stations)geometry.setAttribute('dc3SkinZ',new THREE.BufferAttribute(stations,1));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function addPassengerCabin(group,body,cabinView){
+  const glass=makeAirlinerWindowGlass();
+  glass.onBeforeCompile=shader=>{
+    shader.uniforms.dc3PassengerCabinView=cabinView;
+    shader.vertexShader='varying vec2 dc3CabinWindow;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      dc3CabinWindow=vec2(position.z,uv.y*${tau});
+    `);
+    shader.fragmentShader='uniform float dc3PassengerCabinView; varying vec2 dc3CabinWindow;\n'+cabinWindowMask+
+      shader.fragmentShader.replace('#include <clipping_planes_fragment>',`
+        #include <clipping_planes_fragment>
+        if(cabinWindowDistance(dc3CabinWindow.x,dc3CabinWindow.y)>=0.0)discard;
+      `).replace('#include <opaque_fragment>',`
+        ${airlinerWindowRim}
+        if(dc3PassengerCabinView>.5)diffuseColor.a*=.32;
+        outgoingLight+=rim*vec3(.21,.32,.39);
+        diffuseColor.a=mix(diffuseColor.a,dc3PassengerCabinView>.5?.29:.78,rim);
+        #include <opaque_fragment>
+      `);
+  };
+  const windows=mesh(group,'DC-3 passenger glazing',body,glass);
+  windows.castShadow=windows.receiveShadow=false;
+  const seats=new THREE.InstancedMesh(new THREE.BoxGeometry(.32,.80,.12),new THREE.MeshStandardMaterial({color:0x394e62,roughness:.84}),cabinWindowCount*3);
+  seats.name='DC-3 passenger seat backs';
+  const transform=new THREE.Matrix4();
+  let index=0;
+  for(let row=0;row<cabinWindowCount;row++){
+    for(const x of [-.79,.39,.79])seats.setMatrixAt(index++,transform.makeTranslation(x,.12,
+      cabinFirstWindow+row*cabinWindowSpacing+.20));
+  }
+  group.add(seats);
+  const floorHeight=-.45;
+  const floor=surface(24,1,(u,v)=>{
+    const z=THREE.MathUtils.lerp(-4.75,2.40,u);
+    const [width]=skinPoint(z,angleAtHeight(z,floorHeight));
+    return [width*.93*(2*v-1),floorHeight,z];
+  });
+  const floorFinish=new THREE.MeshStandardMaterial({color:0x626c73,roughness:.8,side:THREE.DoubleSide});
+  mesh(group,'DC-3 cabin floor',floor,floorFinish).castShadow=false;
 }
 
 function angleAtHeight(z,height){
@@ -214,17 +350,27 @@ function sideWindshieldGeometry(side,offset,rim=0,verticalRim=rim){
   const stations=Array.from({length:rows+1},(_,i)=>{
     const v=i/rows,height=THREE.MathUtils.lerp(windshieldSill-verticalRim,windshieldHeader+verticalRim,v);
     const x=THREE.MathUtils.lerp(sidePane.sillX,sidePane.headerX,v)-rim;
+    const aftHeight=THREE.MathUtils.lerp(sidePane.aftSill-verticalRim,windshieldHeader+verticalRim,v);
+    // Find the skin station where the swept glass meets the straight aft frame.
+    let fore=sidePane.aftZ-.12,aft=sidePane.aftZ+.12;
+    for(let j=0;j<16;j++){
+      const z=(fore+aft)/2;
+      const point=skinPoint(z,angleAtHeight(z,aftHeight),offset);
+      const edge=sidePane.aftEdgeZ+sidePane.aftRake*(point[1]-sidePane.aftSill)+rim;
+      if(cockpitNoseZ(...point)<edge)fore=z;
+      else aft=z;
+    }
     return {
       height,frontZ:windshieldPoint(x,height,0)[2],
       kneeHeight:THREE.MathUtils.lerp(sidePane.kneeSill-verticalRim,windshieldHeader+verticalRim,v),
-      aftHeight:THREE.MathUtils.lerp(sidePane.aftSill-verticalRim,windshieldHeader+verticalRim,v),
+      aftHeight,aftZ:(fore+aft)/2,
     };
   });
   return surface(steps,rows,(u,v)=>{
-    const {height,frontZ,kneeHeight,aftHeight}=stations[Math.round(v*rows)];
+    const {height,frontZ,kneeHeight,aftHeight,aftZ}=stations[Math.round(v*rows)];
     const span=side>0?u:1-u;
     const outboard=span>bend,t=outboard?(span-bend)/(1-bend):span/bend;
-    const z=outboard?THREE.MathUtils.lerp(sidePane.kneeZ,sidePane.aftZ+rim,t):
+    const z=outboard?THREE.MathUtils.lerp(sidePane.kneeZ,aftZ,t):
       THREE.MathUtils.lerp(frontZ,sidePane.kneeZ,t);
     const y=outboard?THREE.MathUtils.lerp(kneeHeight,aftHeight,t):THREE.MathUtils.lerp(height,kneeHeight,t);
     const angle=angleAtHeight(z,y);
@@ -262,14 +408,10 @@ function windshieldMask(corners){
   return '('+edges.join(' && ')+')';
 }
 
-function tailRegistrationMaterial(){
+function fuselageMarkingMaterial(width,height,draw){
   const canvas=document.createElement('canvas');
-  canvas.width=256;canvas.height=220;
-  const ctx=canvas.getContext('2d');
-  ctx.font='bold 84px Arial';
-  ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#122b4b';
-  ctx.fillText('NC',128,60,210);
-  ctx.fillText('16002',128,153,210);
+  canvas.width=width;canvas.height=height;
+  draw(canvas.getContext('2d'));
   const texture=new THREE.CanvasTexture(canvas);
   texture.colorSpace=THREE.SRGBColorSpace;
   return new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,side:THREE.DoubleSide});
@@ -320,6 +462,15 @@ function wing(parent,name,material,stations,{hinge,part,origin=[0,0,0]}={}){
     const depth=sectionHeight(station,z)*THREE.MathUtils.smoothstep(edge,0,.017);
     return [x-origin[0],y+Math.sign(Math.sin(angle))*depth-origin[1],z-origin[2]];
   });
+  if(material.userData.blueLeadingEdge){
+    const uv=geometry.attributes.uv,position=geometry.attributes.position;
+    const chordFraction=new Float32Array(uv.count);
+    for(let i=0;i<uv.count;i++){
+      const [,,leading,trailing]=stations[Math.round(uv.getX(i)*(stations.length-1))];
+      chordFraction[i]=(position.getZ(i)+origin[2]-leading)/(trailing-leading);
+    }
+    geometry.setAttribute('dc3WingChord',new THREE.BufferAttribute(chordFraction,1));
+  }
   return mesh(parent,name,geometry,material);
 }
 
@@ -347,9 +498,9 @@ function panelMaterial(base,paths,{origin=[0,0],topOnly=false,vertical=false}={}
   ctx.fillRect(0,0,canvas.width,canvas.height);
   ctx.scale(canvas.width/width,canvas.height/height);
   ctx.translate(-minU,-minV);
-  ctx.strokeStyle='white';
-  ctx.lineWidth=.028;
-  for(const path of paths){
+  ctx.lineWidth=.016;
+  for(const [index,path] of paths.entries()){
+    ctx.strokeStyle=index%3===1?'#00ff00':'#ff0000';
     ctx.beginPath();
     ctx.moveTo(...path[0]);
     for(const point of path.slice(1))ctx.lineTo(...point);
@@ -371,12 +522,33 @@ function panelMaterial(base,paths,{origin=[0,0],topOnly=false,vertical=false}={}
       uniform vec4 dc3PanelBounds;
       varying vec3 dc3PanelPosition;\n`+shader.fragmentShader.replace('#include <opaque_fragment>',`
       vec2 panelUV=(dc3PanelPosition.xy-dc3PanelBounds.xy)/dc3PanelBounds.zw;
-      float panelSeam=texture2D(dc3PanelMask,panelUV).r${topOnly?'*step(dc3PanelPosition.z,.5)':''};
-      outgoingLight*=1.0-.36*panelSeam;
+      vec2 panelSeams=texture2D(dc3PanelMask,panelUV).rg${topOnly?'*step(dc3PanelPosition.z,.5)':''};
+      outgoingLight*=1.0-.19*panelSeams.r+.16*panelSeams.g;
       #include <opaque_fragment>
     `);
   };
   material.customProgramCacheKey=()=>`dc3-panel-${vertical}-${topOnly}`;
+  return material;
+}
+
+function paintBlueLeadingEdge(material){
+  const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
+  const blue={value:new THREE.Color(liveryBlue)};
+  material.userData.blueLeadingEdge=true;
+  material.customProgramCacheKey=()=>key+'|dc3-blue-leading-edge';
+  material.onBeforeCompile=function(shader,renderer){
+    compile.call(this,shader,renderer);
+    shader.uniforms.dc3LeadingBlue=blue;
+    shader.vertexShader='attribute float dc3WingChord; varying float dc3Chord;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>','#include <begin_vertex>\ndc3Chord=dc3WingChord;');
+    shader.fragmentShader='uniform vec3 dc3LeadingBlue; varying float dc3Chord;\n'+shader.fragmentShader.replace(
+      '#include <map_fragment>',`#include <map_fragment>
+      float paintEdge=max(fwidth(dc3Chord)*.5,.001);
+      float blueEdge=1.0-smoothstep(.083-paintEdge,.083+paintEdge,dc3Chord);
+      diffuseColor.rgb=mix(diffuseColor.rgb,dc3LeadingBlue,blueEdge);`)
+      .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.30,blueEdge);')
+      .replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor=mix(metalnessFactor,.56,blueEdge);');
+  };
   return material;
 }
 
@@ -413,40 +585,65 @@ export function makeDC3Aircraft(){
   group.userData.livery='dc3';
   const paint=(color,metalness=.0,roughness=.45)=>new THREE.MeshStandardMaterial({color,metalness,roughness});
   const aluminum=new THREE.MeshStandardMaterial({
-    color:0xc3c9ce,metalness:.72,roughness:.43,envMapIntensity:1.48,
+    color:0xdde0e2,metalness:.97,roughness:.32,envMapIntensity:1.76,
     userData:{cessnaEnvironment:true,cessnaCoat:.16},
   });
-  aluminum.name='Smooth satin aluminum';
+  aluminum.name='Satin aluminum';
   const controlMetal=aluminum.clone();
-  controlMetal.metalness=.60;
-  controlMetal.roughness=.47;
-  controlMetal.envMapIntensity=1.0;
+  controlMetal.metalness=.85;
+  controlMetal.roughness=.36;
+  controlMetal.envMapIntensity=1.42;
   controlMetal.userData.cessnaCoat=.10;
   const bright=paint(0xe6e8e7,.65,.27);
-  const blueCowling=paint(liveryNavy,.12,.34);
+  const blueCowling=aluminum.clone();
+  blueCowling.color.setHex(liveryBlue);
+  blueCowling.metalness=.56;
+  blueCowling.roughness=.30;
   const rubber=paint(0x181b20,0,.89);
   const steel=paint(0x68727c,.65,.35),dark=paint(0x252c33,.20,.65);
-  const glass=dark.clone(),windowFrame=paint(0xa9b4bd,.48,.33);
-  const panelBase=mesh(group,'Flight deck lower panel',new THREE.BoxGeometry(1.72,.46,.17),dark,[0,-.31,-8.46]);
+  const exteriorOpacity=.42;
+  const glass=new THREE.MeshPhysicalMaterial({
+    color:0x2c4353,roughness:.15,metalness:0,clearcoat:.76,
+    transparent:true,opacity:exteriorOpacity,depthWrite:false,side:THREE.DoubleSide,
+  });
+  glass.userData.exteriorOpacity=exteriorOpacity;
+  const windowFrame=paint(0xa9b4bd,.48,.33);
+  const panelBase=mesh(group,'Flight deck lower panel',new THREE.BoxGeometry(1.72,.46,.17),dark,[0,-.31,-8.46+cockpitSetback]);
   panelBase.castShadow=false;
-  glass.side=THREE.DoubleSide;
-  glass.metalness=0;
-  glass.roughness=.19;
   const yellow=paint(0xe2b632,.10,.38);
   const shell=aluminum.clone();
   const cabinView={value:0};
+  shell.side=THREE.DoubleSide;
   shell.userData.cabinView=cabinView;
-  const windshieldOpenings=frontPanes.map(windshieldMask).join(' || ');
+  shell.userData.exteriorDoubleSided=true;
+  const cabinProfile=fuselageStations.map(([z,center,width,upper,lower])=>{
+    const roof=z>cockpitRoof.v0.x&&z<roofEndZ?roofHeightAt(cockpitRoof,z):center+upper;
+    return [z,width,center-lower,Math.min(roof,center+upper)];
+  });
+  const deck=addFlightDeckBackdrop(group,cabinProfile,{
+    name:'DC-3 flight deck backdrop',forward:-9.73+cockpitSetback,aft:-7.70+cockpitSetback,
+    floorY:-.51,ceilingY:1.34,liner:DC3_FLIGHT_DECK_LINER,
+  });
+  const windshieldOpening=windshieldMask(frontPane);
   const sideSillStart=windshieldPoint(sidePane.sillX,windshieldSill,0)[2];
-  const panelDistances=fuselagePanelStations.map(z=>
-    `panelDistance=min(panelDistance,abs(dc3Window.z-(${z.toFixed(2)})));`).join('\n');
+  const hoodSill=[0,.36,.60,.78,.90,windshieldShoulder.sillX].map(x=>[x,windshieldPoint(x,windshieldSill,0)[2]]);
+  const hoodEdgeSteps=hoodSill.slice(1).map(([x,z],i)=>{
+    const [startX,startZ]=hoodSill[i];
+    return `hoodBack+=${(z-startZ).toFixed(6)}*clamp((hoodSpan-${startX.toFixed(3)})/${(x-startX).toFixed(3)},0.0,1.0);`;
+  }).join('\n');
+  const panelDistances=fuselagePanelStations.map((z,i)=>{
+    const distance=i%3===1?'lightPanelDistance':'darkPanelDistance';
+    return `${distance}=min(${distance},abs(dc3Window.z-(${z.toFixed(2)})));`;
+  }).join('\n');
   shell.onBeforeCompile=shader=>{
-    shader.uniforms.dc3CabinView=cabinView;
-    shader.uniforms.dc3CheatlineColor={value:new THREE.Color(liveryNavy)};
-    shader.vertexShader='varying vec3 dc3Window; varying float dc3SkinAngle;\n'+shader.vertexShader.replace(
-      '#include <begin_vertex>',`#include <begin_vertex>\ndc3Window=position;\ndc3SkinAngle=uv.y*${tau};`);
-    shader.fragmentShader=`uniform float dc3CabinView;
-      uniform vec3 dc3CheatlineColor;
+    applyFlightDeckInterior(shader,deck,cabinView,{insideColor:'.22,.25,.26'});
+    shader.uniforms.dc3CheatlineColor={value:new THREE.Color(liveryBlue)};
+    shader.uniforms.dc3UpperPaintColor={value:new THREE.Color(liveryIvory)};
+    shader.uniforms.dc3CabinRimColor={value:new THREE.Color(0x2a3c49)};
+    shader.vertexShader='attribute float dc3SkinZ; varying vec3 dc3Window; varying float dc3SkinAngle;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>',`#include <begin_vertex>\ndc3Window=vec3(position.xy,dc3SkinZ);\ndc3SkinAngle=uv.y*${tau};`);
+    shader.fragmentShader=cabinWindowMask+`
+      uniform vec3 dc3CheatlineColor,dc3CabinRimColor,dc3UpperPaintColor;
       varying vec3 dc3Window;
       varying float dc3SkinAngle;
       float windowEdge(vec2 a, vec2 b, vec2 p) {
@@ -463,49 +660,70 @@ export function makeDC3Aircraft(){
       }
     `+shader.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
+      diffuseColor.rgb=mix(diffuseColor.rgb,dc3UpperPaintColor,dc3White);
       diffuseColor.rgb=mix(diffuseColor.rgb,dc3CheatlineColor,dc3Stripe);
-      if (dc3CabinView > .5 && !gl_FrontFacing) diffuseColor.rgb = vec3(.22,.25,.26);
+      diffuseColor.rgb=mix(diffuseColor.rgb,dc3CabinRimColor,dc3CabinRim);
+      if(!gl_FrontFacing && dc3Window.z>-5.10 && dc3Window.z<3.0)diffuseColor.rgb=vec3(.10,.13,.16);
     `).replace('#include <roughnessmap_fragment>',`
       #include <roughnessmap_fragment>
-      roughnessFactor=mix(roughnessFactor,.34,dc3Stripe);
+      roughnessFactor=mix(roughnessFactor,.38,dc3White);
+      roughnessFactor=mix(mix(roughnessFactor,.30,dc3Stripe),.35,dc3CabinRim);
     `).replace('#include <metalnessmap_fragment>',`
       #include <metalnessmap_fragment>
-      metalnessFactor=mix(metalnessFactor,.12,dc3Stripe);
+      metalnessFactor=mix(metalnessFactor,.16,dc3White);
+      metalnessFactor=mix(mix(metalnessFactor,.56,dc3Stripe),.21,dc3CabinRim);
     `).replace('#include <opaque_fragment>',`
-      // Darken the complete metal finish, including the reflected sky.
-      outgoingLight*=1.0-.36*dc3PanelSeam;
+      // Alternate bright panel edges and shadowed joins without hiding the reflections.
+      if(gl_FrontFacing)outgoingLight*=mix(1.06,.89,dc3Stripe)+.22*dc3LightSeam
+        -mix(.19,.24,dc3White)*dc3DarkSeam-.13*dc3WhiteSeam;
       #include <opaque_fragment>
     `).replace(
       '#include <clipping_planes_fragment>',
       `#include <clipping_planes_fragment>
+      float passengerOpening=cabinWindowDistance(dc3Window.z,dc3SkinAngle);
+      if(passengerOpening<0.0)discard;
+      float dc3CabinRim=gl_FrontFacing?1.0-smoothstep(.017,.026,passengerOpening):0.0;
       vec2 panePoint=vec2(abs(dc3Window.x),dc3Window.y);
       float paneHeight=clamp((panePoint.y-${windshieldSill})/${(windshieldHeader-windshieldSill).toFixed(4)},0.0,1.0);
       float returnEdge=mix(${sidePane.sillX},${sidePane.headerX},paneHeight)+${paneClearance};
       float frontSillBlend=clamp((dc3Window.z-(${sideSillStart.toFixed(5)}))/${(sidePane.kneeZ-sideSillStart).toFixed(5)},0.0,1.0);
       float aftSillBlend=clamp((dc3Window.z-(${sidePane.kneeZ}))/${(sidePane.aftZ-sidePane.kneeZ).toFixed(5)},0.0,1.0);
       float sideSill=mix(mix(${windshieldSill},${sidePane.kneeSill},frontSillBlend),${sidePane.aftSill},aftSillBlend);
-      bool sideOpening=dc3Window.z < ${sidePane.aftZ-paneClearance}
+      float sideAftEdge=${sidePane.aftEdgeZ}+${sidePane.aftRake}*(panePoint.y-${sidePane.aftSill});
+      bool sideOpening=flightDeckPosition.z < sideAftEdge-${paneClearance}
         && panePoint.y > sideSill+${paneClearance} && panePoint.y < ${windshieldHeader-paneClearance}
         && panePoint.x > returnEdge;
-      if (dc3Window.z < -7.65 && (sideOpening || ${windshieldOpenings})) discard;
-      // Straight bands on the cabin follow the rising tailcone and close on its tip.
-      float tailWrap=smoothstep(7.66,${tailTip},dc3Window.z);
-      float stripeScale=mix(1.0,.15,smoothstep(8.85,${tailTip},dc3Window.z));
-      float stripeCenter=mix(.105+.0095*dc3Window.z,${tailCenterY},tailWrap);
-      float stripeHeight=dc3Window.y-stripeCenter;
+      if (dc3Window.z < -7.65 && (sideOpening || ${windshieldOpening})) discard;
+      // The band runs through the cabin windows and joins the wraparound nose paint.
+      float stripeHeight=dc3Window.y-.565;
       float stripeEdge=max(fwidth(stripeHeight)*.55,.0008);
-      float dc3Stripe=max(paintBand(stripeHeight,.097*stripeScale,stripeEdge),
-                          paintBand(stripeHeight+.153*stripeScale,.021*stripeScale,stripeEdge));
-      if (!gl_FrontFacing) dc3Stripe=0.0;
+      const float stripeHalfWidth=.195;
+      float dc3White=gl_FrontFacing?smoothstep(stripeHalfWidth-stripeEdge,stripeHalfWidth+stripeEdge,stripeHeight):0.0;
+      float stripeRun=smoothstep(-9.15,-8.92,dc3Window.z);
+      // Follow the windshield sill before rolling the lower paint edge down around the cap.
+      float hoodSpan=abs(dc3Window.x);
+      float hoodBack=${(hoodSill[0][1]+.012).toFixed(6)};
+      ${hoodEdgeSteps}
+      float hoodDistance=hoodBack-dc3Window.z;
+      float hoodEdge=max(fwidth(hoodDistance)*.55,.001);
+      float hoodProgress=clamp((dc3Window.z+9.55)/.89,0.0,1.0);
+      float lowerHood=mix(-.59,.370,smoothstep(0.0,1.0,pow(hoodProgress,.78)));
+      float dropDistance=dc3Window.y-lowerHood;
+      float dropEdge=max(fwidth(dropDistance)*.55,.001);
+      float nosePaint=smoothstep(-hoodEdge,hoodEdge,hoodDistance)*smoothstep(-dropEdge,dropEdge,dropDistance);
+      float dc3Stripe=gl_FrontFacing?max(paintBand(stripeHeight,stripeHalfWidth,stripeEdge)*stripeRun,nosePaint):0.0;
       // Panel joins are shaded on the skin, including at oblique viewing angles.
-      float panelDistance=100.0;
+      float darkPanelDistance=100.0,lightPanelDistance=100.0;
       ${panelDistances}
-      float ringSeam=seamCoverage(panelDistance,.009,fwidth(dc3Window.z));
+      float darkRing=seamCoverage(darkPanelDistance,.005,fwidth(dc3Window.z));
+      float lightRing=seamCoverage(lightPanelDistance,.006,fwidth(dc3Window.z));
       float skinHeight=sin(dc3SkinAngle);
       float rowDistance=min(abs(skinHeight-.48),min(abs(skinHeight-.87),abs(skinHeight+.61)));
       float seamRun=smoothstep(-7.1,-6.9,dc3Window.z)*(1.0-smoothstep(7.58,7.8,dc3Window.z));
-      float rowSeam=.78*seamRun*seamCoverage(rowDistance,.006,fwidth(skinHeight));
-      float dc3PanelSeam=gl_FrontFacing?(1.0-dc3Stripe)*max(ringSeam,rowSeam):0.0;`,
+      float rowSeam=.78*seamRun*seamCoverage(rowDistance,.0035,fwidth(skinHeight));
+      float dc3DarkSeam=mix(1.0,.65,dc3Stripe)*darkRing;
+      float dc3LightSeam=max(lightRing,rowSeam);
+      float dc3WhiteSeam=dc3White*seamRun*seamCoverage(abs(skinHeight-.92),.0035,fwidth(skinHeight));`,
     );
   };
   group.userData.cockpitShell=shell;
@@ -513,16 +731,17 @@ export function makeDC3Aircraft(){
   const bodyZ=fuselageStations.slice(0,-1).flatMap(([start],i)=>{
     const end=fuselageStations[i+1][0];
     const acrossSpine=end>spineStart.x&&start<7.83;
-    const resolution=start<-9.55 ? .012 : (start<-8||acrossSpine ? .03 : .085);
+    const resolution=start<-9.65 ? .006 : (start<-7.55 ? .014 : (acrossSpine ? .03 : .085));
     const count=Math.ceil((end-start)/resolution);
     return Array.from({length:count},(_,j)=>THREE.MathUtils.lerp(start,end,j/count));
   });
   bodyZ.push(tailTip);
-  const bodyRows=bodyZ.length-1,bodyColumns=88,ringSize=bodyColumns+1;
-  const body=surface(bodyRows,bodyColumns,(u,v)=>skinPoint(bodyZ[Math.round(u*bodyRows)],v*tau));
+  const bodyRows=bodyZ.length-1,bodyColumns=128,ringSize=bodyColumns+1;
+  const body=sweepCockpitNose(surface(bodyRows,bodyColumns,(u,v)=>skinPoint(bodyZ[Math.round(u*bodyRows)],v*tau)),true);
   const normals=body.attributes.normal;
   const normal=new THREE.Vector3(),other=new THREE.Vector3();
-  for(let row=0;row<=bodyRows;row++){
+  for(let column=0;column<ringSize;column++)normals.setXYZ(column,0,0,-1);
+  for(let row=1;row<=bodyRows;row++){
     const a=row*ringSize,b=a+bodyColumns;
     normal.fromBufferAttribute(normals,a).add(other.fromBufferAttribute(normals,b)).normalize();
     normals.setXYZ(a,normal.x,normal.y,normal.z);
@@ -534,20 +753,31 @@ export function makeDC3Aircraft(){
     [[1.28,.25,4.33],[.28,.12,.51],.19],
   ]);
   const seams=paint(0x929ba5,.48,.50);
+  const doorSeams=paint(0xa9afb4,.25,.61);
   const addWindshieldPane=(project,grid)=>{
     const glazing=project(.024,0,0);
     const rim=project(.024,.009,.016);
-    mesh(group,'Windshield frame',windshieldBezel(glazing,rim,grid),windowFrame).castShadow=false;
-    mesh(group,'Cockpit windshield',glazing,glass).castShadow=false;
+    const frame=sweepCockpitNose(windshieldBezel(glazing,rim,grid));
+    mesh(group,'Windshield frame',frame,windowFrame).castShadow=false;
+    mesh(group,'Cockpit windshield',sweepCockpitNose(glazing),glass).castShadow=false;
   };
   for(const side of [1,-1]){
-    for(const pane of frontPanes){
-      addWindshieldPane((offset,rim,verticalRim)=>windshieldGeometry(pane,side,offset,rim,verticalRim),frontPaneGrid);
-    }
+    addWindshieldPane((offset,rim,verticalRim)=>windshieldGeometry(frontPane,side,offset,rim,verticalRim),frontPaneGrid);
     addWindshieldPane((offset,rim,verticalRim)=>sideWindshieldGeometry(side,offset,rim,verticalRim),sidePaneGrid);
   }
   // Project the door by height so its semicircular arch survives the compound skin curve.
-  const pilotDoorPoint=(z,y,offset)=>skinPoint(z,Math.PI-angleAtHeight(z,y),offset);
+  const pilotDoorPoint=(z,y,offset)=>{
+    // Project onto the reshaped skin at the door's original side-elevation station.
+    const pointAt=station=>skinPoint(station,Math.PI-angleAtHeight(station,y),offset);
+    let fore=z-cockpitSetback,aft=z+flightDeckLead;
+    for(let i=0;i<16;i++){
+      const mid=(fore+aft)/2;
+      if(cockpitNoseZ(...pointAt(mid))>z)aft=mid;
+      else fore=mid;
+    }
+    const [x,height]=pointAt((fore+aft)/2);
+    return [x,height,z];
+  };
   const doorZ=-7.50,doorBottom=-.29,doorSpring=.30,doorRadius=.27;
   const doorOutline=new THREE.Path();
   doorOutline.moveTo(doorZ-doorRadius,doorBottom);
@@ -558,17 +788,10 @@ export function makeDC3Aircraft(){
   const doorPoints=doorOutline.getSpacedPoints(64).map(({x:z,y})=>
     new THREE.Vector3(...pilotDoorPoint(z,y,.012)));
   mesh(group,'Forward crew door seam',new THREE.TubeGeometry(
-    new THREE.CatmullRomCurve3(doorPoints.slice(0,-1),true),72,.010,6,true),
-    paint(0x596168,.25,.61)).castShadow=false;
+    new THREE.CatmullRomCurve3(doorPoints.slice(0,-1),true),72,.010,6,true),doorSeams).castShadow=false;
   const handleA=pilotDoorPoint(doorZ+.09,.10,.028),handleB=pilotDoorPoint(doorZ+.20,.10,.028);
   rod(group,'Forward crew door handle',steel,handleA,handleB,.018);
-  for(const low of [.08,Math.PI-.27]){
-    for(let i=0;i<7;i++){
-      const z=-4.42+i*1.04;
-      patch(group,'Cabin window bezel',windowFrame,z-.025,z+.495,low-.019,low+.213);
-      patch(group,'Passenger window',dark,z,z+.47,low,low+.19,.026);
-    }
-  }
+  addPassengerCabin(group,body,cabinView);
   // Trace the square in side elevation before projecting it onto the tailcone.
   const hatch=new THREE.Path(),radius=.05;
   const fore=3.98,aft=4.70,bottom=.24,top=.96;
@@ -584,16 +807,16 @@ export function makeDC3Aircraft(){
   const hatchPoints=hatch.getSpacedPoints(56).slice(0,-1).map(({x:z,y})=>
     new THREE.Vector3(...skinPoint(z,Math.PI-angleAtHeight(z,y),.016)));
   mesh(group,'Aft fuselage access hatch',new THREE.TubeGeometry(
-    new THREE.CatmullRomCurve3(hatchPoints,true),56,.012,6,true),seams).castShadow=false;
-  rod(group,'Dorsal antenna mast',steel,[0,1.69,-6.14],[0,1.96,-6.14],.034);
-  mesh(group,'Dorsal loop antenna',new THREE.TorusGeometry(.14,.026,8,24),steel,[0,2.04,-6.14]).rotation.y=Math.PI/2;
+    new THREE.CatmullRomCurve3(hatchPoints,true),56,.012,6,true),doorSeams).castShadow=false;
+  rod(group,'Dorsal antenna mast',steel,[0,1.69,dorsalAntennaZ],[0,1.96,dorsalAntennaZ],.034);
+  mesh(group,'Dorsal loop antenna',new THREE.TorusGeometry(.14,.026,8,24),steel,[0,2.04,dorsalAntennaZ]).rotation.y=Math.PI/2;
   const flaps=[],ailerons=[],elevators=[],propellers=[],mainGear=[],wheelGear=[],wheels=[],centerWings=[];
   const propellerBlurUpdates=[];
   const nacelleFinish=addAirframeWeathering(aluminum.clone(),[
     [[.60,-.34,-4.70],[.41,.24,1.13],.48],
   ]);
   const outerWing=mainWing.slice(4,-2),elevatorStations=tailplane.slice(1,-2);
-  const wingSkin=panelMaterial(aluminum,[
+  const wingSkin=paintBlueLeadingEdge(panelMaterial(aluminum,[
     ...[.22,.47,.67].map(fraction=>mainWing.slice(1,-2).map(([x,,le,te])=>
       [x,THREE.MathUtils.lerp(le,te,fraction)])),
     ...[3.71,5.62,8.61,11.62,13.59].map(x=>{
@@ -601,7 +824,8 @@ export function makeDC3Aircraft(){
       const aft=x<7.05?te:aileronHinge(x)-.045;
       return [[x,le+.036],[x,aft-.056]];
     }),
-  ]);
+  ]));
+  const wingtipSkin=paintBlueLeadingEdge(aluminum.clone());
   const aileronSkin=panelMaterial(controlMetal,Array.from({length:15},(_,i)=>{
     const x=7.26+i*.48,te=sectionAt(mainWing,x)[3];
     return [[x,aileronHinge(x)+.07],[x,te-.07]];
@@ -621,7 +845,7 @@ export function makeDC3Aircraft(){
     const centerWing=wing(mirror,sideName+' center wing',wingSkin,mainWing.slice(0,5));
     centerWings.push({side,centerWing});
     wing(mirror,sideName+' outer wing',wingSkin,outerWing,{hinge:aileronHinge,part:'fixed'});
-    wing(mirror,sideName+' rounded wingtip',aluminum,mainWing.slice(-3));
+    wing(mirror,sideName+' rounded wingtip',wingtipSkin,mainWing.slice(-3));
     wing(mirror,sideName+' wing root fillet',aluminum,[
       [.72,-.65,-4.48,1.13,.19],[1.17,-.69,-4.55,1.06,.22],[1.45,-.76,-4.54,.81,.19],
       [1.78,-.80,-4.52,.53,.14],
@@ -645,9 +869,9 @@ export function makeDC3Aircraft(){
     const engine=new THREE.Group();
     engine.position.set(Math.abs(engineX),-.80,.13);
     mirror.add(engine);
-    const cowling=[[-6.48,0,.60,.55],[-6.43,0,.71,.65],[-6.32,0,.77,.70],[-6.22,0,.781,.707],[-5.80,0,.79,.71],
+    const cowling=[[-6.48,0,.60,.55],[-6.43,0,.71,.65],[-6.32,0,.77,.70],[-6.22,0,.781,.707],[-6.02,0,.786,.709],[-5.80,0,.79,.71],
       [-5.11,0,.76,.68],[-4.47,.01,.66,.62],[-3.68,.06,.51,.51],[-2.95,.11,.32,.35],[-2.55,.12,.04,.10]];
-    const ringEnd=3;
+    const ringEnd=4;
     const nacelle=mesh(engine,sideName+' radial engine nacelle',loft(cowling.slice(ringEnd),sectionPoint),nacelleFinish);
     for(const face of [-1,1]){
       addPanelFasteners(nacelle,'Cowling attachment fasteners',
@@ -720,6 +944,9 @@ export function makeDC3Aircraft(){
   }
   finGeometry.setAttribute('finLeading',new THREE.BufferAttribute(finLeading,1));
   const finSkin=aluminum.clone();
+  finSkin.color.setHex(liveryIvory);
+  finSkin.metalness=.16;
+  finSkin.roughness=.38;
   finSkin.onBeforeCompile=shader=>{
     shader.uniforms.finStripeColor={value:blueCowling.color};
     shader.vertexShader='attribute float finLeading; varying vec2 finStripePoint;\n'+shader.vertexShader.replace(
@@ -730,10 +957,10 @@ export function makeDC3Aircraft(){
       float stripeEdge=max(.5*fwidth(stripeDistance),.001);
       float finStripe=smoothstep(-stripeEdge,stripeEdge,stripeDistance);
       diffuseColor.rgb=mix(diffuseColor.rgb,finStripeColor,finStripe);`)
-      .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.34,finStripe);')
-      .replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor=mix(metalnessFactor,.12,finStripe);');
+      .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.30,finStripe);')
+      .replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor=mix(metalnessFactor,.56,finStripe);');
   };
-  const fixedFin=mesh(group,'Rounded vertical fin',finGeometry,finSkin);
+  mesh(group,'Rounded vertical fin',finGeometry,finSkin);
   const seamLiner=loft(rudderStations,([y,,seam,trailing],angle)=>{
     const radius=Math.min(.016,(trailing-seam)*.38);
     return [-radius*Math.cos(angle),y,seam+radius*Math.sin(angle)];
@@ -750,6 +977,22 @@ export function makeDC3Aircraft(){
     });
   });
   const rudderSkin=panelMaterial(controlMetal,rudderRibs,{vertical:true});
+  const compileRudder=rudderSkin.onBeforeCompile;
+  rudderSkin.customProgramCacheKey=()=> 'dc3-striped-rudder';
+  rudderSkin.roughness=.37;
+  rudderSkin.metalness=.39;
+  rudderSkin.onBeforeCompile=function(shader,renderer){
+    compileRudder.call(this,shader,renderer);
+    shader.uniforms.dc3RudderRed={value:new THREE.Color(0x74191c)};
+    shader.uniforms.dc3RudderIvory={value:new THREE.Color(liveryIvory)};
+    shader.uniforms.dc3RudderBlue={value:new THREE.Color(liveryBlue)};
+    shader.fragmentShader='uniform vec3 dc3RudderRed,dc3RudderIvory,dc3RudderBlue;\n'+shader.fragmentShader.replace(
+      '#include <map_fragment>',`#include <map_fragment>
+      float rudderBand=mod(floor(max(0.0,dc3PanelPosition.x)/.263),2.0);
+      float fromHinge=dc3PanelPosition.y-dc3PanelPosition.x*${rudderHingeSlope};
+      vec3 stripes=mix(dc3RudderRed,dc3RudderIvory,rudderBand);
+      diffuseColor.rgb=mix(dc3RudderBlue,stripes,smoothstep(.23,.24,fromHinge));`);
+  };
   mesh(rudder,'Rudder',loft(rudderStations,(station,angle)=>finPoint(station,angle,true)),rudderSkin);
   const tail=[...DC3_TAIL_WHEEL],tailGear=new THREE.Group();
   tailGear.name='DC-3 tailwheel assembly';
@@ -764,29 +1007,44 @@ export function makeDC3Aircraft(){
   wheels.push(tailTire);
   const tailHub=mesh(tailGear,'Tailwheel hub',new THREE.CylinderGeometry(.113,.113,.184,20),bright,tail);
   tailHub.rotation.z=Math.PI/2;
-  const tailLabel=tailRegistrationMaterial();
+  const registrationFinish=fuselageMarkingMaterial(320,112,ctx=>{
+    ctx.font='bold 87px Arial';ctx.fillStyle='#bfc3c2';
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText('N341A',160,58,308);
+  });
+  const flagFinish=fuselageMarkingMaterial(130,68,ctx=>{
+    ctx.fillStyle='#f2eee4';ctx.fillRect(0,0,130,68);
+    ctx.fillStyle='#a22e29';
+    for(let row=0;row<13;row+=2)ctx.fillRect(0,row*68/13,130,68/13);
+    ctx.fillStyle='#253b60';ctx.fillRect(0,0,54,68*7/13);
+    ctx.fillStyle='#f2eee4';
+    for(let row=0;row<9;row++)for(let col=0;col<6-row%2;col++){
+      ctx.fillRect(4+col*9+row%2*4.5,3+row*3.8,1.8,1.8);
+    }
+  });
   for(const side of [-1,1]){
-    const registration=surface(15,6,(u,v)=>{
-      const y=2.39+v*.92;
-      const [a,b,t]=finSlice(y);
-      const leading=THREE.MathUtils.lerp(a[1],b[1],t);
-      const hinge=THREE.MathUtils.lerp(a[2],b[2],t)-.012;
-      const z=THREE.MathUtils.lerp(7.56+.13*v,8.35,side<0?u:1-u);
-      const chord=(z-leading)/(hinge-leading);
-      const angle=Math.acos(1-2*chord);
-      const [lowerX]=finPoint(a,angle,false),[upperX]=finPoint(b,angle,false);
-      const x=THREE.MathUtils.lerp(lowerX,upperX,t);
-      return [side*(Math.abs(x)+.008),y,z];
-    });
-    mesh(fixedFin,'NC 16002 tail registration',registration,tailLabel).castShadow=false;
+    const paintMark=(name,finish,front,aft,low,high,mirror=false)=>{
+      const decal=surface(24,6,(u,v)=>{
+        const z=THREE.MathUtils.lerp(front,aft,side<0?u:1-u);
+        const angle=angleAtHeight(z,THREE.MathUtils.lerp(low,high,v));
+        return skinPoint(z,side<0?Math.PI-angle:angle,.010);
+      });
+      if(mirror){
+        const uv=decal.attributes.uv;
+        for(let i=0;i<uv.count;i++)uv.setX(i,1-uv.getX(i));
+      }
+      mesh(group,name,decal,finish).castShadow=false;
+    };
+    paintMark('N341A fuselage registration',registrationFinish,5.98,7.18,.40,.72);
+    paintMark('Forward fuselage US flag',flagFinish,-6.48,-5.97,.77,1.03,side>0);
   }
   const identity=point=>point.slice();
   const aircraft={group,flaps,ailerons,elevators,rudder,rudderAxis:new THREE.Vector3(0,1,rudderHingeSlope).normalize(),
     propeller:propellers[0],propellers,wheels,wheelGear,bodyPoint:identity,
     updatePropellerBlur:rpm=>{for(const update of propellerBlurUpdates)update(rpm);},
     floatFinish:{skin:paint(0x929292,.36,.54),hardware:paint(0x808080,.32,.54)},
-    pilotEye:[-.35,.95,-8.77],cockpitEye:[-.34,.865,-7.28],cockpitPitch:.075,cockpitFov:74,
-    dashboardPose:{position:[0,-.32,-7.44],scale:[1.37,1.14,.77]},
+    pilotEye:[-.35,.95,-8.77+cockpitSetback],cockpitEye:[-.34,.865,-7.28+cockpitSetback],cockpitPitch:.075,cockpitFov:74,
+    dashboardPose:{position:[0,-.32,-7.44+cockpitSetback],scale:[1.37,1.14,.77]},
     cameraSpan:DC3.span,chaseTargetHeight:-.85,chaseTargetZ:.75,chaseFrameRadius:14,
   };
   addAircraftLights(aircraft,{tailLights:false,rearStrobeZ:9.24,

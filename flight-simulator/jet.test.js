@@ -188,8 +188,10 @@ test('jet exhaust grows with speed and fades at idle',()=>{
   assert(plume.scale.z>0&&plume.scale.z<fullLength*.1);
   const idleMaterial=plume.children[0].material;
   assert(plume.children[0].visible);
-  assert.equal(idleMaterial.uniforms.glowColor.value.getHex(),0x913bff);
   assert(idleMaterial.uniforms.opacity.value>0&&idleMaterial.uniforms.opacity.value<fullOpacity*.1);
+  const rightPlume=jet.group.getObjectByName('Right Purple jet exhaust cone');
+  assert.equal(rightPlume.visible,plume.visible);
+  assert.equal(rightPlume.position.z,plume.position.z);
   jet.updateEngine(1,180,1);
   assert(plume.scale.z>fullLength*.95);
   jet.updateEngine(1,0,1);
@@ -215,7 +217,9 @@ test('jet exhaust is visible at a standstill on the runway and grows with power'
 
 test('jet gear retracts under wings and nose folds aft, then extends for landing and restart',()=>{
   const jet=makeAircraft({livery:'jet'});jet.group.updateMatrixWorld(true);const deployed=jet.wheels.map(w=>w.getWorldPosition(new THREE.Vector3()));
-  assert.equal(jet.group.getObjectByName('Jet flush canopy').material.color.getHex(),0x123c2b);
+  const canopy=jet.group.getObjectByName('Jet flush canopy');
+  assert(canopy.material.transparent&&canopy.material.userData.exteriorOpacity>.4&&canopy.material.userData.exteriorOpacity<.7);
+  assert(jet.group.getObjectByName('Windscreen frame')&&jet.group.getObjectByName('Pilot headrest'));
   for(const wheel of jet.wheels)assert(Math.abs(22.3+new THREE.Box3().setFromObject(wheel).min.y-20.24)<1e-6,'tires sit on top of runway pavement');
   jet.updateGear(9.9,false,30,5,9.9);assert.equal(jet.gearPosition,0,'gear stays down for the first 10 seconds');
   jet.updateGear(.1,false,30,5,10);assert.equal(jet.gearPosition,0,'retraction starts at the 10 second boundary');
@@ -249,14 +253,19 @@ test('manual jet gear toggle can reverse the automatic cycle',()=>{
   jet.updateGear(9.9,false,50,5,9.9,170);assert.equal(jet.gearPosition,0);
 });
 
-test('jet nose upper profile is straight and side intakes expose their outer halves',()=>{
+test('jet has a short nose probe and open, recessed side intakes',()=>{
   const jet=makeAircraft({livery:'jet'});jet.group.updateMatrixWorld(true);
-  const nose=jet.group.getObjectByName('Pointed jet nose'),p=nose.geometry.attributes.position,byZ=new Map();
-  for(let i=0;i<p.count;i++){const z=p.getZ(i);byZ.set(z,Math.max(byZ.get(z)??-Infinity,p.getY(i)));}
-  for(const [z,top]of byZ)assert(Math.abs(top-(-.242+(z+7.2)/2.2*(.24+.242)))<1e-6);
+  const nose=new THREE.Box3().setFromObject(jet.group.getObjectByName('Pointed jet nose'));
+  const probe=new THREE.Box3().setFromObject(jet.group.getObjectByName('Jet nose probe'));
+  const projection=nose.min.z-probe.min.z;
+  assert(projection>.2&&projection<.45);
   const hull=jet.group.getObjectByName('Jet fuselage');
   for(const side of [-1,1]){
-    const back=jet.group.getObjectByName((side<0?'Left':'Right')+' recessed jet intake');
+    const label=side<0?'Left':'Right';
+    const back=jet.group.getObjectByName(label+' recessed jet intake');
+    const lip=new THREE.Box3().setFromObject(jet.group.getObjectByName(label+' jet intake lip'));
+    assert(back.position.z-lip.max.z>.42);
+    assert(jet.group.getObjectByName(label+' jet intake duct'));
     const innerRay=new THREE.Raycaster(new THREE.Vector3(side*.66,-.635,-10),new THREE.Vector3(0,0,1)),outerRay=new THREE.Raycaster(new THREE.Vector3(side*.96,-.635,-10),new THREE.Vector3(0,0,1));
     const inner=innerRay.intersectObjects([hull,back],false),outer=outerRay.intersectObjects([hull,back],false);
     assert(inner.length&&inner[0].object===hull,'fuselage hides the inner part of each intake');assert(outer.length&&outer[0].object===back,'outer half of each intake stays open');
@@ -301,9 +310,14 @@ test('jet elevator and dorsal fin leading edges round into their original thickn
 
 test('all jet tires, hubs and struts stow completely inside the fuselage and disappear with closed bays',()=>{
   const jet=makeAircraft({livery:'jet'}),hull=jet.group.getObjectByName('Jet fuselage');
+  const doors=jet.group.getObjectsByProperty('name','Nose gear door hinge').concat(
+    ['Left main gear door hinge','Right main gear door hinge'].map(name=>jet.group.getObjectByName(name)));
+  assert.equal(doors.length,4);
+  assert(doors.every(door=>Math.abs(door.rotation.z)>1));
   jet.updateGear(.15,false,100,5,10.15);assert(jet.gearLegs.every(leg=>leg.pivot.visible),'show gear during the folding animation');
   for(let i=0;i<30;i++)jet.updateGear(.1,false,100,5,10.25+i*.1);jet.group.updateMatrixWorld(true);
   assert.equal(jet.gearPosition,1);assert(jet.gearLegs.every(leg=>!leg.pivot.visible),'all three complete assemblies are hidden when bay doors close');
+  assert(doors.every(door=>Math.abs(door.rotation.z)<1e-6));
   for(const leg of jet.gearLegs)leg.pivot.traverse(part=>{
     if(!part.isMesh)return;const positions=part.geometry.attributes.position;
     for(let i=0;i<positions.count;i++){
@@ -317,24 +331,28 @@ test('all jet tires, hubs and struts stow completely inside the fuselage and dis
   jet.updateGear(0,true);assert.equal(jet.gearPosition,0);assert(jet.gearLegs.every(leg=>leg.pivot.visible));
 });
 
-test('jet exhaust has a thick rim centered vertically in the fuselage with a straight aft taper',()=>{
+test('both jet nozzles have recessed, centered engine internals and independent petal rims',()=>{
   const jet=makeAircraft({livery:'jet'});jet.group.updateMatrixWorld(true);
-  const hull=jet.group.getObjectByName('Jet fuselage'),nozzle=jet.group.getObjectByName('Jet exhaust nozzle'),bounds=new THREE.Box3().setFromObject(hull);
-  const center=nozzle.getWorldPosition(new THREE.Vector3());assert(Math.abs(center.y-(bounds.max.y+bounds.min.y)/2)<1e-6,'engine follows the body vertical midline');
-  for(const name of ['Jet exhaust interior','Jet engine core','Purple jet exhaust glow','Purple jet exhaust illumination'])assert(Math.abs(jet.group.getObjectByName(name).getWorldPosition(new THREE.Vector3()).y-center.y)<1e-6);
-  const g=nozzle.geometry.attributes.position,rear=[];for(let i=0;i<g.count;i++)if(Math.abs(g.getZ(i)-.24)<1e-5)rear.push(Math.hypot(g.getX(i),g.getY(i)));
-  assert(Math.max(...rear)-Math.min(...rear)>.12,'rim has a substantial annular wall');
-  const centerbody=jet.group.getObjectByName('Jet exhaust centerbody');
-  const centerbodyBounds=new THREE.Box3().setFromObject(centerbody), nozzleBounds=new THREE.Box3().setFromObject(nozzle);
-  assert(Math.abs(centerbody.position.x-center.x)<1e-6&&Math.abs(centerbody.position.y-center.y)<1e-6,'centerbody is centered in the nozzle');
-  assert(centerbodyBounds.max.z<nozzleBounds.max.z,'centerbody tip stays inside the nozzle lip');
-  assert(centerbodyBounds.max.x-center.x<.27,'engine glow stays visible around the centerbody');
-  const p=hull.geometry.attributes.position;
-  for(const z of [3.5,4.4,5.1]){
-    const heights=[];for(let i=0;i<p.count;i++)if(Math.abs(p.getZ(i)-z)<1e-5)heights.push(p.getY(i)+hull.position.y);
-    const t=(z-3.5)/1.6;assert(Math.abs(Math.max(...heights)-(.31+(.07-.31)*t))<1e-6);assert(Math.abs(Math.min(...heights)-(-1.29+(-1.05+1.29)*t))<1e-6);
+  const bounds=['','Right '].map(prefix=>{
+    const nozzle=jet.group.getObjectByName(prefix+'Jet exhaust nozzle');
+    const petalRing=jet.group.getObjectByName(prefix+'Overlapping exhaust nozzle petals');
+    assert.equal(petalRing.children.length,16);
+    const center=nozzle.getWorldPosition(new THREE.Vector3()),nozzleBounds=new THREE.Box3().setFromObject(nozzle);
+    for(const name of ['Jet exhaust interior','Jet engine core','Jet exhaust centerbody']){
+      const part=jet.group.getObjectByName(prefix+name);
+      const point=part.getWorldPosition(new THREE.Vector3());
+      assert.equal(point.x,center.x);assert.equal(point.y,center.y);
+      const box=new THREE.Box3().setFromObject(part);
+      assert(box.max.z<nozzleBounds.max.z-.15,'engine internals are recessed behind the lip');
+    }
+    return nozzleBounds;
+  });
+  assert(bounds[0].max.x<bounds[1].min.x);
+  assert(Math.abs(bounds[0].max.x+bounds[1].min.x)<1e-6);
+  for(const [index,side] of ['Left','Right'].entries()){
+    const fairing=new THREE.Box3().setFromObject(jet.group.getObjectByName(side+' exhaust fairing'));
+    assert(fairing.intersectsBox(bounds[index]));
   }
-  assert(Math.abs(bounds.max.z-new THREE.Box3().setFromObject(nozzle).min.z)<1e-5,'aft fuselage meets engine mount');
 });
 
 test('jet intake fairings finish one-third of the way along the wing roots and navigation lights sit half recessed',()=>{
@@ -343,5 +361,12 @@ test('jet intake fairings finish one-third of the way along the wing roots and n
   for(const lamp of jet.lights.navigation)assert(Math.abs(lamp.lens.getWorldPosition(new THREE.Vector3()).y+.57)<1e-6,'wing light center meets upper wing skin');
   assert.equal(jet.group.getObjectByName('Flashing red tail beacon'),undefined);
   assert.equal(jet.group.getObjectByName('Steady white tail light'),undefined);
-  jet.updateEngine(1);assert(jet.group.getObjectByName('Jet engine core').material.emissiveIntensity>=6);assert(jet.group.getObjectByName('Purple jet exhaust outer halo').material.opacity>.6);assert(jet.group.getObjectByName('Purple jet exhaust outer halo').position.z<5.5,'glow source stays inside the engine');
+  const core=jet.group.getObjectByName('Jet engine core'),halo=jet.group.getObjectByName('Purple jet exhaust outer halo');
+  jet.updateEngine(0);
+  const idle=core.material.emissiveIntensity;
+  assert(halo.material.opacity<.05);
+  jet.updateEngine(1);
+  assert(core.material.emissiveIntensity>idle*10);
+  assert(halo.material.opacity<.22);
+  assert(halo.position.z<5.5,'glow source stays inside the engine');
 });

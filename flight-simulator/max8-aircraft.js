@@ -10,6 +10,15 @@ import {MAX8_COCKPIT_REAR_TEXTURE} from './assets/max8-cockpit-rear.js';
 const halfLength=MAX8.length/2,halfSpan=MAX8.span/2,tau=2*Math.PI;
 const cockpitRearStation=[-15.55,1.82,1.94,.04];
 const underbellyBlue='#123148';
+export const airlinerWindowRim='float rim=pow(clamp(1.0-abs(dot(normal,normalize(vViewPosition))),0.0,1.0),3.0);';
+
+export function makeAirlinerWindowGlass(parameters={}){
+  return new THREE.MeshPhysicalMaterial({
+    color:0x8aafbd,roughness:.19,metalness:.04,clearcoat:.8,clearcoatRoughness:.14,
+    opacity:.53,transparent:true,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,
+    ...parameters,
+  });
+}
 // Longitudinal station, half-width, vertical radius, and center height.
 const bodyProfile=[
   [-halfLength,0,0,-.40],[-19.69,.18,.16,-.39],[-19.58,.37,.30,-.38],
@@ -1008,10 +1017,7 @@ export function makeMax8Aircraft(){
   const aftDorsalBlade=mesh(group,'Aft dorsal blade',dorsalBladeGeometry,white,[0,2.09,4.97]);
   aftDorsalBlade.scale.set(1,.58,.74);
   if(shell.map){
-    const glass=new THREE.MeshPhysicalMaterial({
-      map:shell.map,color:0x8aafbd,roughness:.19,metalness:.04,clearcoat:.8,clearcoatRoughness:.14,
-      opacity:.53,transparent:true,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,
-    });
+    const glass=makeAirlinerWindowGlass({map:shell.map});
     glass.onBeforeCompile=shader=>{
       shader.uniforms.maxCabinView=cabinView;
       shader.uniforms.maxWindowCutoff={value:windowCutoff};
@@ -1025,7 +1031,7 @@ export function makeMax8Aircraft(){
           if(darkCockpit)diffuseColor.a=.65;
         `)
         .replace('#include <opaque_fragment>',`
-          float rim=pow(clamp(1.0-abs(dot(normal,normalize(vViewPosition))),0.0,1.0),3.0);
+          ${airlinerWindowRim}
           if(darkCockpit)outgoingLight*=.18;
           outgoingLight+=rim*(darkCockpit?vec3(.12,.18,.22):vec3(.21,.32,.39));
           diffuseColor.a=mix(diffuseColor.a,darkCockpit?.93:maxCabinView>.5?.29:.78,rim);

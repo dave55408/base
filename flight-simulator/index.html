@@ -5,8 +5,9 @@
   <div id="world" tabindex="-1" aria-label="3D flight simulator"></div>
   <div id="valley-wrap-transition" aria-hidden="true"></div>
   <div class="vignette" aria-hidden="true"></div>
-  <header><div class="flight-heading"><div class="brand"><span class="brand-icon" aria-hidden="true">&#10022;</span><div class="flight-brand-text">ALPINE <b>FLIGHT</b><small id="flight-mode">CLOUDREST VALLEY · FREE FLIGHT</small><div class="navigation"><span class="nav-dot"></span><span id="phase">CLEAR FOR TAKEOFF</span><span class="nav-separator">/</span><span id="home-distance">CLOUDREST AIRFIELD</span></div></div>
+  <header><div class="flight-heading"><div class="brand"><span class="brand-icon" aria-hidden="true">&#10022;</span><div class="flight-brand-text">ALPINE <b>FLIGHT</b><small id="flight-mode">CLOUDREST VALLEY · FREE FLIGHT</small></div><div class="navigation"><span class="nav-dot"></span><span id="phase">CLEAR FOR TAKEOFF</span><span class="nav-separator">/</span><span id="home-distance">CLOUDREST AIRFIELD</span></div>
       </div><div class="flight-tip-group"><span id="flight-tip" role="status"><span id="flight-tip-text">A little power. A little courage. A whole valley to </span><span class="flight-tip-ending"><span id="flight-tip-ending">discover.</span> <button id="flight-help-link" type="button" aria-haspopup="dialog" aria-controls="flight-help">More Help</button></span></span></div></div><div class="header-controls"><div class="top-buttons"><div class="sound-control"><button id="sound" aria-pressed="false">SOUND OFF</button><label class="volume-control" title="Sound volume"><input id="sound-volume" type="range" min="0" max="100" value="15" aria-label="Sound volume"><output id="sound-volume-value" for="sound-volume">15%</output></label></div><button id="flaps" title="T: flaps up / G: flaps down" disabled>FLAPS 0°</button><button id="float-wheels" type="button" aria-keyshortcuts="L" title="L: toggle float wheels" hidden>WHEELS UP</button><button id="mobile-settings-button" type="button" aria-label="Options &amp; Settings." title="Options &amp; Settings." aria-haspopup="dialog" aria-controls="mobile-settings"><span class="settings-glyph" aria-hidden="true">&#9881;</span><span class="settings-label" aria-hidden="true">SETTINGS</span></button><button id="pause" aria-keyshortcuts="Escape"><span>PAUSE /<br>MENU</span><kbd>Esc</kbd></button></div>
+    <button id="aircraft-about-link" type="button" aria-haspopup="dialog" aria-controls="aircraft-about">About this aircraft</button>
   </div></header>
   <div class="flight-reticle" aria-hidden="true"><i></i><span>⌄</span><i></i></div>
   <section id="welcome" class="welcome">
@@ -194,6 +195,21 @@
     </section>
     <form method="dialog"><button type="submit">Back to flight</button></form>
   </dialog>
+  <dialog id="aircraft-about" class="flight-help-dialog aircraft-about-dialog" aria-labelledby="aircraft-about-title">
+    <div id="aircraft-about-content" tabindex="-1" autofocus>
+      <h2 id="aircraft-about-title"></h2>
+      <div id="aircraft-about-details" hidden>
+        <h3>History</h3>
+        <p id="aircraft-about-history"></p>
+        <h3>Notable Facts</h3>
+        <p id="aircraft-about-facts"></p>
+        <h3>Sim Description</h3>
+        <p id="aircraft-about-sim"></p>
+      </div>
+      <p id="aircraft-about-placeholder">A description of this airplane will go here.</p>
+    </div>
+    <form method="dialog"><button type="submit">Close</button></form>
+  </dialog>
   <dialog id="cloudrest-map-dialog" class="cloudrest-map-dialog" aria-label="Cloudrest map">
     <form method="dialog"><a href="cloudrest-map.html" target="_blank" rel="noopener">Full size</a><button type="submit" autofocus>Close</button></form>
     <iframe src="cloudrest-map.html#fit" title="Cloudrest street map" width="1160" height="900" loading="lazy"></iframe>
@@ -226,6 +242,10 @@
         </div>
         <span id="flight-resolution-tooltip" role="tooltip">Lower settings draw fewer 3D pixels for smoother flight. The HUD and cockpit gauges stay sharp.</span>
       </div>
+      <label class="custom-airplanes-setting">
+        <input type="checkbox" id="show-custom-airplanes" aria-controls="aircraft-picker">
+        Show Fictional Aircraft
+      </label>
     </section>
     <form method="dialog">
       <button type="submit" value="cancel">Cancel</button>

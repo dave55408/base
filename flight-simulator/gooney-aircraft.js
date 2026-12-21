@@ -4,7 +4,8 @@ import {addAircraftLights} from './aircraft-lights.js';
 import {addLandingLights} from './landing-lights.js';
 import {addWingFlex} from './max8-wing-flex.js';
 import {addMax8UpperWinglet,addMax8SplitWinglets,MAX8_WINGTIP_STATION,MAX8_WINGTIP_LIGHT,MAX8_WINGTIP_STROBE} from './max8-aircraft.js';
-import {part,loft,paintTexture,spanSection,fixedFoil,control,symmetricFoilSection,fuelTankFinish,addWingFuelTank} from './c130-aircraft.js';
+import {part,loft,paintTexture,spanSection,fixedFoil,control,symmetricFoilSection,fuelTankFinish,addWingFuelTank,
+  addFlightDeckBackdrop,applyFlightDeckInterior} from './c130-aircraft.js';
 import {cessnaSection} from './rounded-wing.js';
 import {createJetNozzleGeometry,createJetCoreMaterial,createJetCoreGlow,JET_NOZZLE_RADIUS,JET_NOZZLE_HALF_LENGTH} from './jet-aircraft.js';
 import {GOONEY,GOONEY_GEAR} from './gooney-flight.js';
@@ -453,16 +454,16 @@ function strut(parent,name,start,end,width,finish){
   return link;
 }
 
-const bladeTip=1.77,darkBlade='#26272a';
+const bladeCount=8,bladeTip=1.69,darkBlade='#232426',bladeYellow='#edb229';
 
 function scimitarBladeGeometry(){
   // Radius, sweep, half-width, half-thickness, and blade pitch.
   const stations=[
-    [.18,0,.072,.052,.64],[.28,.004,.082,.055,.59],[.42,.019,.122,.053,.53],
-    [.63,.047,.171,.046,.46],[.85,.091,.205,.039,.40],[1.06,.151,.211,.033,.35],
-    [1.25,.224,.203,.028,.30],[1.43,.305,.180,.023,.26],[1.55,.369,.151,.018,.23],
-    [1.64,.425,.122,.014,.21],[1.70,.472,.087,.011,.20],[1.74,.516,.052,.008,.19],
-    [bladeTip,.545,.012,.004,.18],
+    [.18,0,.072,.052,.73],[.29,.003,.085,.055,.66],[.45,.015,.118,.052,.58],
+    [.63,.040,.152,.045,.50],[.82,.089,.184,.039,.43],[1.02,.168,.209,.034,.37],
+    [1.20,.268,.218,.028,.32],[1.36,.381,.212,.023,.28],[1.48,.491,.192,.019,.25],
+    [1.57,.583,.166,.015,.23],[1.63,.655,.130,.012,.21],[1.67,.712,.088,.008,.19],
+    [1.685,.743,.045,.005,.18],[bladeTip,.759,.014,.003,.18],
   ];
   return loft(stations,([radius,sweep,width,depth,pitch],angle)=>{
     const cross=width*Math.cos(angle),thickness=depth*Math.sin(angle);
@@ -472,13 +473,46 @@ function scimitarBladeGeometry(){
 }
 
 function scimitarBladeFinish(){
-  const finish=material(darkBlade,.035,.74);
-  finish.map=paintTexture(256,8,ctx=>{
+  const finish=material(darkBlade,.035,.64);
+  finish.map=paintTexture(768,160,ctx=>{
     const {width,height}=ctx.canvas;
-    ctx.fillStyle=darkBlade;ctx.fillRect(0,0,width,height);
-    for(const [start,end,color] of [[.895,.927,'#bc3338'],[.927,.963,'#f2eee4'],[.963,.988,'#bc3338']]){
-      ctx.fillStyle=color;ctx.fillRect(start*width,0,(end-start)*width,height);
+    ctx.scale(width,height);
+    ctx.fillStyle=darkBlade;
+    ctx.fillRect(0,0,1,1);
+    ctx.fillStyle=bladeYellow;
+    for(const [start,end] of [[.88,.924],[.969,1]]){
+      ctx.fillRect(start,0,end-start,1);
     }
+    // The metal erosion strip wraps the leading edge of the swept outer blade.
+    const edge=ctx.createLinearGradient(0,.35,0,.65);
+    edge.addColorStop(0,'#a29f93');
+    edge.addColorStop(.5,'#d5d6d0');
+    edge.addColorStop(1,'#96978f');
+    ctx.fillStyle=edge;
+    ctx.beginPath();
+    ctx.moveTo(.54,.5);
+    ctx.quadraticCurveTo(.54,.405,.575,.394);
+    ctx.bezierCurveTo(.73,.397,.91,.365,1,.34);
+    ctx.lineTo(1,.66);
+    ctx.bezierCurveTo(.91,.635,.73,.603,.575,.606);
+    ctx.quadraticCurveTo(.54,.595,.54,.5);
+    ctx.fill();
+
+    ctx.fillStyle='#a34831';
+    ctx.beginPath();
+    ctx.moveTo(.24,.23);
+    ctx.lineTo(.268,.23);
+    ctx.lineTo(.245,.30);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle='#4f8b55';
+    ctx.beginPath();
+    ctx.ellipse(.70,.73,.014,.04,0,0,tau);
+    ctx.fill();
+    ctx.fillStyle='#d6a633';
+    ctx.beginPath();
+    ctx.ellipse(.706,.73,.007,.019,0,0,tau);
+    ctx.fill();
   });
   if(finish.map)finish.color.set(0xffffff);
   return finish;
@@ -486,7 +520,7 @@ function scimitarBladeFinish(){
 
 function addScimitarPropeller(parent,bladeGeometry,bladeFinish,spinnerFinish){
   const propeller=new THREE.Group();
-  propeller.name='Six-blade scimitar propeller';
+  propeller.name='Eight-blade scimitar propeller';
   propeller.position.set(engineStation,1.02,-4.64);
   parent.add(propeller);
   axial(propeller,'Matte propeller spinner',[
@@ -496,11 +530,12 @@ function addScimitarPropeller(parent,bladeGeometry,bladeFinish,spinnerFinish){
   const blades=new THREE.Group();
   blades.name='Solid propeller blades';
   propeller.add(blades);
-  for(let blade=0;blade<6;blade++){
-    part(blades,'Swept propeller blade',bladeGeometry,bladeFinish).rotation.z=blade*tau/6;
+  for(let blade=0;blade<bladeCount;blade++){
+    part(blades,'Swept propeller blade',bladeGeometry,bladeFinish).rotation.z=blade*tau/bladeCount;
   }
   const updateBlur=addRotorBlur(propeller,[blades],{radius:1.88,from:1000,to:1950,z:-.04,tipBands:[
-    [.915,'rgba(188,51,56,.14)'],[.945,'rgba(242,238,228,.19)'],[.975,'rgba(188,51,56,.11)'],
+    [.827,'rgba(237,178,41,0)'],[.856,'rgba(237,178,41,.20)'],[.903,'rgba(237,178,41,0)'],
+    [.944,'rgba(237,178,41,0)'],[.974,'rgba(237,178,41,.18)'],
   ]});
   return {propeller,updateBlur};
 }
@@ -612,25 +647,28 @@ export function makeGooneyAircraft(){
   addTailJetEngine(group,metal,dark);
   shell.map=livery(body);
   if(!shell.map)shell.color.set(alloy);
-  const intakeFinish=metal.clone();
+  const intakeFinish=shell.clone();
   if(shell.map){
     intakeFinish.map=shell.map.clone();
     intakeFinish.map.wrapT=THREE.RepeatWrapping;
     intakeFinish.map.needsUpdate=true;
-    intakeFinish.color.set(0xffffff);
   }
+  const cabinProfile=fuselage.map(([z,width,radius,center])=>[z,width,center-radius,center+radius]);
+  const deck=addFlightDeckBackdrop(group,cabinProfile,{
+    name:'Gooney Bird flight deck backdrop',forward:-10.16,aft:-7.30,floorY:-.47,ceilingY:1.23,
+  });
   const cabinView={value:0};
-  shell.alphaTest=.5;shell.userData.cabinView=cabinView;
-  shell.onBeforeCompile=shader=>{
-    shader.uniforms.gooneyCabinView=cabinView;
-    shader.fragmentShader='uniform float gooneyCabinView;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
-      #include <map_fragment>
-      if(gooneyCabinView>.5 && !gl_FrontFacing)diffuseColor.rgb=vec3(.11,.13,.12);
-    `);
-  };
+  shell.alphaTest=.5;shell.side=THREE.DoubleSide;
+  shell.userData.cabinView=cabinView;
+  shell.userData.exteriorDoubleSided=true;
+  shell.onBeforeCompile=shader=>applyFlightDeckInterior(shader,deck,cabinView,{
+    insideColor:'.11,.13,.12',limitExteriorToDeck:true,
+  });
   group.userData.cockpitShell=shell;group.userData.cockpitGlass=[];
   if(shell.map){
-    const glass=new THREE.MeshPhysicalMaterial({...glazingFinish,map:shell.map});
+    const exteriorOpacity=.42;
+    const glass=new THREE.MeshPhysicalMaterial({...glazingFinish,map:shell.map,transparent:true,opacity:exteriorOpacity,depthWrite:false});
+    glass.userData.exteriorOpacity=exteriorOpacity;
     glass.onBeforeCompile=shader=>{
       const domeHalfU=observationDomeSize.halfLength/(tailTip-nose);
       const domeOpenings=observationDomes.map(({station})=>{

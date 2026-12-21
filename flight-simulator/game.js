@@ -132,10 +132,53 @@ const deliverySuccess=$('delivery-success');
 const valleyBoundaryMessage=$('valley-boundary-message'),valleyWrapTransition=$('valley-wrap-transition');
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 const flightHelp=$('flight-help'),flightTipText=$('flight-tip-text'),flightTipEnding=$('flight-tip-ending');
+const aircraftAbout=$('aircraft-about');
+const aircraftInfo={
+  cessna:{
+    title:'Cessna 150',
+    history:'Introduced by Cessna in 1958 as a two-seat tricycle-gear successor to the tailwheel Cessna 140. Over 23,000 units were built before production ended in 1977 in favor of the Cessna 152.',
+    facts:'It is one of the most popular flight-training aircraft ever built, and its slow cruise speed (around 90–100 knots) makes cross-country flights a test of patience and wind planning.',
+    sim:'A lightweight, single-engine, high-wing trainer known for forgiving flight dynamics, low stall speeds, and simple instrumentation, making it ideal for VFR sightseeing and learning basic flight mechanics.',
+  },
+  dc3:{
+    title:'Douglas DC-3',
+    history:'First flown in December 1935, the DC-3 revolutionized commercial air travel by allowing airlines to profitably carry passengers without relying on government mail subsidies. During WWII, the military variant (the C-47 Skytrain) served as the backbone of Allied air transport.',
+    facts:'Often credited as the plane that made modern commercial aviation possible, hundreds of DC-3s and turbine-converted variants remain in active commercial and cargo service nearly a century after its debut.',
+    sim:'A classic twin-engine radial taildragger that demands careful rudder coordination during takeoff and landing, manual engine management, and traditional analog navigation.',
+  },
+  c130:{
+    title:'Lockheed C-130 Hercules',
+    history:'Developed in the early 1950s to meet a U.S. Air Force requirement for a versatile tactical airlifter, the C-130 entered service in 1956. It remains in production today as the C-130J Super Hercules.',
+    facts:'It holds the record for the longest continuous military aircraft production run in history (over 70 years) and is the largest and heaviest aircraft ever to land and take off from an aircraft carrier (accomplished in 1963 without arresting gear).',
+    sim:'A rugged, four-engine turboprop military transport capable of short-field takeoffs and landings (STOL) on unimproved runways, featuring high visibility from a large greenhouse cockpit and heavy cargo-hauling handling.',
+  },
+  max8:{
+    title:'Boeing 737 MAX 8',
+    history:'Launched in 2011 as the fourth generation of the Boeing 737 family to compete with the Airbus A320neo, it first flew in 2016 and entered commercial service in 2017. Following two fatal crashes linked to its MCAS flight-control software, the fleet was grounded worldwide from 2019 to late 2020 for extensive redesigns and recertification.',
+    facts:'Its distinctive split-tip "Advanced Technology" winglets and chevron-edged engine nacelles reduce fuel burn and noise by roughly 14–20% compared to the previous-generation 737 Next Generation.',
+    sim:'A modern, narrow-body twinjet airliner featuring large winglets, high-bypass LEAP-1B engines, and an advanced glass cockpit with four large displays for automated, high-altitude IFR airline operations. The MAX 8 carries speed in descent, so reduce thrust early and use the speed brakes (J or the Speedbrake button) as needed to slow before setting up for approach.',
+  },
+  jet:{
+    title:'Northrop F-5E Tiger II',
+    history:'In the game’s fictional history, the Jet started as a Cessna 150 test airframe. The Cloudrest crew kept the trainer’s familiar control layout while rebuilding the prototype around a low wing and twin jet engines, eventually giving it an F-5E-inspired shape.',
+    facts:'The test pilots nicknamed it “the fast Cessna.” They flew the same valley circuit in both aircraft to learn how much sooner they needed to reduce power and start slowing down in the Jet.',
+    sim:'A fast, responsive twinjet with a handling slider that ranges from Cessna-style behavior to a more demanding jet model. Start slowing well before the runway and watch your gear and flap speeds. In full Jet mode, the upper end of the throttle engages afterburner, and the green angle-of-attack cue helps you judge the approach.',
+  },
+  gooney:{
+    title:'Gooney Bird',
+    history:'In the game’s fictional history, the Gooney Bird began as a Cloudrest hangar project to build one airplane using ideas and parts from every other aircraft in the fleet. The crew built it around two stacked wings, with room for observation domes and optional floats.',
+    facts:'The mashup combines Cessna wing sections, the Jet’s tail exhaust, DC-3-style radial nacelles, modern eight-blade scimitar propellers, and 737 MAX split-tip winglets. Unlike traditional straight-bladed propellers, this swept geometry delays compressibility drag and shockwave formation at high tip speeds, improving aerodynamic efficiency while lowering noise and vibration. Its shape was so distinctive that ground crews could recognize it on approach before they could read the registration.',
+    sim:'A heavy experimental aircraft with twin propellers, tail-jet thrust, and the option to operate from water on floats. The wide wings and external tanks add roll inertia and drag, so bank smoothly and plan your descent early. Use Flaps 15 for takeoff, then set up final with the gear down and Flaps 30 for a runway landing.',
+  },
+};
 const flightSettings=$('mobile-settings');
+const customAirplanes=$('show-custom-airplanes');
+const customAirplanesKey='alpine-flight-show-custom-airplanes';
+try{customAirplanes.checked=localStorage.getItem(customAirplanesKey)==='true';}catch{}
 const cloudrestMapDialog=$('cloudrest-map-dialog');
-let settingsSnapshot,flightResolution;
-const flightModalIsOpen=()=>deliveryMenu.dialog.open||flightHelp.open||flightSettings.open||cloudrestMapDialog.open;
+let settingsSnapshot,flightResolution,showCustomAircraft;
+customAirplanes.addEventListener('change',()=>showCustomAircraft(customAirplanes.checked));
+const flightModalIsOpen=()=>deliveryMenu.dialog.open||flightHelp.open||aircraftAbout.open||flightSettings.open||cloudrestMapDialog.open;
 let displayedTip;
 function bindFlightModal(button,dialog,onClose,onOpen){
   let resume=false,opener;
@@ -154,6 +197,18 @@ function bindFlightModal(button,dialog,onClose,onOpen){
   });
 }
 bindFlightModal($('flight-help-link'),flightHelp,()=>$('world').focus({preventScroll:true}));
+bindFlightModal($('aircraft-about-link'),aircraftAbout,()=>$('world').focus({preventScroll:true}),()=>{
+  const {title,history,facts,sim}=aircraftInfo[model.state.airframe];
+  $('aircraft-about-title').textContent=title;
+  $('aircraft-about-details').hidden=!history;
+  $('aircraft-about-placeholder').hidden=Boolean(history);
+  $('aircraft-about-history').textContent=history??'';
+  $('aircraft-about-facts').textContent=facts??'';
+  $('aircraft-about-sim').textContent=sim??'';
+  $('world').focus({preventScroll:true});
+  // Reset after the browser focuses the modal content, which can scroll shorter layouts.
+  queueMicrotask(()=>{aircraftAbout.scrollTop=0;});
+});
 const cloudrestMapOpeners=Array.from(document.querySelectorAll('[aria-controls="cloudrest-map-dialog"]'));
 bindFlightModal(cloudrestMapOpeners,cloudrestMapDialog,opener=>opener?.focus({preventScroll:true}));
 bindFlightModal($('mobile-settings-button'),flightSettings,()=>{
@@ -163,9 +218,12 @@ bindFlightModal($('mobile-settings-button'),flightSettings,()=>{
   const commit=flightSettings.returnValue==='done';
   flightResolution.finishPreview(commit);
   if(commit){
+    try{localStorage.setItem(customAirplanesKey,String(customAirplanes.checked));}catch{}
     if(!deliveryRun)toggleFloatplane(previous.floats);
     return;
   }
+  customAirplanes.checked=previous.customAirplanes;
+  showCustomAircraft(customAirplanes.checked);
   if(previous.compact)mobileScenery=previous.scenery;
   else desktopScenery=previous.scenery;
   syncScenery();
@@ -178,7 +236,8 @@ bindFlightModal($('mobile-settings-button'),flightSettings,()=>{
 },()=>{
   flightSettings.returnValue='';
   const compact=compactViewport.matches;
-  settingsSnapshot={compact,scenery:compact?mobileScenery:desktopScenery,aircraft:aircraft.group.userData.livery,handling:model.jetHandling,floats:freeFloatplane};
+  settingsSnapshot={compact,scenery:compact?mobileScenery:desktopScenery,aircraft:aircraft.group.userData.livery,
+    handling:model.jetHandling,floats:freeFloatplane,customAirplanes:customAirplanes.checked};
   flightResolution.beginPreview();
 });
 const freeFlightLightSettings={runway:false,landing:false,strobes:false,navigation:true};
@@ -204,6 +263,8 @@ for(const [key,id]of Object.entries(lightSwitchIds)){
 }
 
 const CHASE_CAMERA_GROUND_CLEARANCE=.65;
+const CHASE_CAMERA_WHEEL_MIN_ZOOM=.35;
+const CHASE_CAMERA_PINCH_MIN_ZOOM=.70;
 const CAMERA_TAP_TRAVEL=10,CAMERA_TAP_DURATION=250,CAMERA_DOUBLE_TAP_DELAY=350;
 const cameraPointers=new Map();
 let cameraYaw=0,cameraPitch=0,cameraZoom=1,cameraDrag=null,lastCameraTap=null;
@@ -570,7 +631,7 @@ window.addEventListener('keydown',event=>{
   if(/^Digit[1-9]$/.test(event.code)&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey
     &&!event.target.isContentEditable&&!event.target.matches('textarea,select,input:not([type="range"])')){
     const number=Number(event.code.slice(5));
-    const button=$('aircraft-picker').querySelectorAll('[data-aircraft]')[number-1];
+    const button=$('aircraft-picker').querySelectorAll('[data-aircraft]:not([hidden])')[number-1];
     if(button){
       event.preventDefault();event.stopImmediatePropagation();
       if(!event.repeat){
@@ -584,7 +645,7 @@ window.addEventListener('keydown',event=>{
     }
   }
   if(modalOpen)return;
-  if(event.target.closest('#games-from-flight,#flight-resolution,#flight-map,#mobile-map-toggle')&&['Enter',' '].includes(event.key))return;
+  if(event.target.closest('#games-from-flight,#flight-resolution,#flight-map,#mobile-map-toggle,#aircraft-about-link')&&['Enter',' '].includes(event.key))return;
   const code=event.code||event.key;
   const jumpToLocation=locationShortcuts[event.code];
   if(jumpToLocation&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey
@@ -611,7 +672,7 @@ window.addEventListener('keyup',event=>resumeKeys.delete(event.code||event.key),
 let resumePointerId=null,suppressResumeClick=false;
 window.addEventListener('pointerdown',event=>{
   suppressResumeClick=false;
-  if(flightModalIsOpen()||model.state.mode!=='playing'||!model.state.paused||event.target.closest('#restart,#games-from-flight,#flight-resolution,#flight-map,#mobile-map-toggle'))return;
+  if(flightModalIsOpen()||model.state.mode!=='playing'||!model.state.paused||event.target.closest('#restart,#games-from-flight,#flight-resolution,#flight-map,#mobile-map-toggle,#aircraft-about-link'))return;
   event.preventDefault();event.stopImmediatePropagation();
   resumePointerId=event.pointerId;suppressResumeClick=true;pause();
 },true);
@@ -884,6 +945,7 @@ function updateAircraft(){
   const insideAircraft=interior||(cameraMode==='cockpit'&&!!aircraft.cockpitBackdrop);
   aircraft.group.position.set(state.x,gearHeight,state.z);aircraft.group.quaternion.fromArray(state.quaternion);
   aircraft.group.visible=cameraMode!=='cockpit'||insideAircraft;
+  if(aircraft.pilot)aircraft.pilot.visible=!insideAircraft;
   if(!state.onGround&&aircraft.rearDoorsOpen)aircraft.setRearDoors(false);
   aircraft.syncLandingLights?.();
   const powerParent=interior||state.mode==='ready'?powerHUD:instrumentPanel;
@@ -893,10 +955,11 @@ function updateAircraft(){
   }
   if(state.onGround&&!model.floatplane)aircraft.updateGear?.(0,true);
   dashboard.update(state,interior);
+  for(const {assembly} of dashboard.yokes)assembly.visible=!aircraft.sideControls;
   document.body.classList.toggle('cockpit-view',interior);
   const shell=aircraft.group.userData.cockpitShell;
   shell.userData.cabinView.value=insideAircraft?1:0;
-  const side=insideAircraft||aircraft.cockpitBackdrop?THREE.DoubleSide:THREE.FrontSide;
+  const side=insideAircraft||aircraft.cockpitBackdrop||shell.userData.exteriorDoubleSided?THREE.DoubleSide:THREE.FrontSide;
   if(shell.side!==side){shell.side=side;shell.needsUpdate=true;}
   for(const material of aircraft.group.userData.cockpitGlass){
     const opacity=insideAircraft?.14:(material.userData.exteriorOpacity??1);
@@ -1058,7 +1121,8 @@ function bindCameraInput(){
     }
     if(cameraDrag.distance){
       const distance=cameraPinchDistance(...cameraPointers.values());
-      cameraZoom=clamp(cameraZoom*cameraDrag.distance/distance,.45,4);
+      const minZoom=Math.min(cameraZoom,CHASE_CAMERA_PINCH_MIN_ZOOM);
+      cameraZoom=clamp(cameraZoom*cameraDrag.distance/distance,minZoom,4);
       cameraDrag.distance=distance;
     }else{
       const dx=point.x-cameraDrag.x,dy=point.y-cameraDrag.y;
@@ -1093,7 +1157,7 @@ function bindCameraInput(){
     if(event.ctrlKey||event.metaKey||cameraMode!=='chase')return;
     event.preventDefault();
     const delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?innerHeight:1);
-    cameraZoom=clamp(cameraZoom*Math.exp(clamp(delta,-1000,1000)*.001),.45,4);
+    cameraZoom=clamp(cameraZoom*Math.exp(clamp(delta,-1000,1000)*.001),CHASE_CAMERA_WHEEL_MIN_ZOOM,4);
     snapCamera();
   },{passive:false});
   surface.addEventListener('dblclick',event=>{
@@ -1191,6 +1255,7 @@ function cameraPositions(){
 function snapCamera(){if(!camera||!aircraft)return;cameraPositions();camera.position.copy(desiredCamera);cameraTarget.copy(lookAt);cameraAnchor.set(model.state.x,model.state.y,model.state.z);camera.lookAt(cameraTarget);}
 function updateScene(dt){
   const s=model.state;updateAircraft();aircraft.updateLights(dt);
+  aircraft.updatePilotControls?.(dt,s);
   aircraft.updateWingFlex?.(dt,s);
   if(model.floatplane&&s.onGround&&s.waterLevel===null)updateFloatWheels(aircraft,s.floatGearPosition,s.groundSpeed,dt);
   const visualThrottle=s.airframe==='jet'&&model.jetHandling===0?Math.min(s.throttle,JET.afterburnerDetent):s.throttle;
@@ -1570,7 +1635,10 @@ try{
   flightResolution=createFlightResolution(renderer,$('flight-resolution'),compactViewport);
   const cockpitGlass=new Set();aircraft.group.traverse(part=>{if(part.isMesh&&part.userData.glazing)cockpitGlass.add(part.material);});aircraft.group.userData.cockpitGlass=[...cockpitGlass];prepareCockpitShell();
   dashboard=makeCockpitPanel();const panelOrigin=aircraft.bodyPoint([0,-.05,-1.3]),panelYScale=aircraft.bodyPoint([0,1,-1.3])[1]-aircraft.bodyPoint([0,0,-1.3])[1];dashboard.group.position.set(0,panelOrigin[1]+.10,-.73);dashboard.group.scale.set(.9,panelYScale,1);dashboard.group.userData.cessnaPose={position:dashboard.group.position.toArray(),scale:dashboard.group.scale.toArray()};aircraft.group.add(dashboard.group);
-  scene.add(aircraft.group);if(aircraft.landingLightRig)scene.add(aircraft.landingLightRig);applyLightSettings();updateAircraft();snapCamera();buildMap();scenery=createSceneryController(scene,world,renderer,applyInterfaceScenery,compactViewport.matches?mobileScenery:desktopScenery);createSceneryPicker(scenery);createAircraftPicker(selectAircraft,toggleFloatplane);document.body.classList.add('ready');
+  scene.add(aircraft.group);if(aircraft.landingLightRig)scene.add(aircraft.landingLightRig);applyLightSettings();updateAircraft();snapCamera();buildMap();scenery=createSceneryController(scene,world,renderer,applyInterfaceScenery,compactViewport.matches?mobileScenery:desktopScenery);createSceneryPicker(scenery);
+  showCustomAircraft=createAircraftPicker(selectAircraft,toggleFloatplane);
+  showCustomAircraft(customAirplanes.checked);
+  document.body.classList.add('ready');
   syncViewportLayout();
   compactViewport.addEventListener('change',syncViewportLayout);
   portraitViewport.addEventListener('change',syncPortraitDock);

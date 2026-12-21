@@ -9,6 +9,7 @@ import {C130_WHEEL_FAIRING_LETTERING} from './assets/c130-wheel-fairing-letterin
 
 const tau=2*Math.PI;
 const skinColor='#92979c',wingColor='#9ba0a5',ink='#272c32';
+const hullColor='#8a929e';
 // Stations read from the side and plan views. The nose points toward negative Z.
 // Each ring gives the station, half-width, bottom, and crown.
 const fuselage=[
@@ -146,6 +147,22 @@ const sideFlightDeckPanes=[
 ].map((pane,index)=>pane.map(([x,y],corner)=>[
   -12.68+(x-131)*.011,index>=3&&corner<2?upperSideWindowTop:flightDeckBottom+(217-y)*.0053,
 ]));
+// Port-side outlines traced from the annotated view. Intermediate points
+// keep the upper window edges straight in that view over the curved skin.
+const portUpperSidePanes=[
+  [
+    [-12.1211,1.4890],[-12.0163,1.4864],[-11.9057,1.4831],[-12.0063,1.3386],
+    [-12.0763,1.1953],[-12.2475,1.2020],[-12.3882,1.2028],[-12.2851,1.3473],
+  ],
+  [
+    [-11.8399,1.4799],[-11.6204,1.4718],[-11.3663,1.4661],[-11.3863,1.3247],
+    [-11.3795,1.1908],[-11.7102,1.1980],[-12.0020,1.2021],[-11.9345,1.3345],
+  ],
+];
+const portForwardLowerPane=[
+  [-13.1513,.5191],[-13.0355,.5221],[-12.9123,.5220],[-13.0165,.3622],
+  [-13.1157,.2044],[-13.2494,.2107],[-13.3761,.2137],[-13.2663,.3649],
+];
 const lowerSidePanes=[
   [[-12.80,.573],[-13.03,.617],[-13.23,.333],[-12.95,.287]],
   [[-12.4849,.15],[-12.1336,.15],[-12.1210,-.41],[-12.4851,-.41]],
@@ -247,8 +264,8 @@ function paintFlightDeckWindows(ctx,body){
         });
       }));
     };
-    sideFlightDeckPanes.forEach(sidePane);
-    lowerSidePanes.forEach(sidePane);
+    sideFlightDeckPanes.forEach((pane,index)=>sidePane(side===-1?portUpperSidePanes[index-3]??pane:pane));
+    lowerSidePanes.forEach((pane,index)=>sidePane(side===-1&&index===0?portForwardLowerPane:pane));
   }
   ctx.lineJoin='round';
   ctx.strokeStyle='#5e666b';ctx.lineWidth=5;ctx.stroke(paths);
@@ -437,22 +454,22 @@ function paintBodyFinish(ctx){
   const u=z=>(z-nose)/(tailEnd-nose)*width;
   const gradient=ctx.createLinearGradient(0,0,0,height);
   for(const [turn,color] of [
-    [0,'#949596'],[.16,'#9fa09f'],[.25,'#a5a5a2'],[.34,'#9fa09f'],[.5,'#949596'],
-    [.60,'#8c8f90'],[.75,'#83878a'],[.90,'#8c8f90'],[1,'#949596'],
+    [0,hullColor],[.16,'#959da9'],[.25,'#9ba2ad'],[.34,'#959da9'],[.5,hullColor],
+    [.60,'#828c99'],[.75,'#798493'],[.90,'#828c99'],[1,hullColor],
   ])gradient.addColorStop(turn,color);
   ctx.fillStyle=gradient;
   ctx.fillRect(0,0,width,height);
   const radome=ctx.createLinearGradient(0,0,u(radomeAftZ),0);
-  radome.addColorStop(0,'#898b8d');radome.addColorStop(1,'#929393');
+  radome.addColorStop(0,'#7f8895');radome.addColorStop(1,'#88909c');
   ctx.fillStyle=radome;
   ctx.fillRect(0,0,u(radomeAftZ),height);
 
   // Slightly different gray panels soften the broad side of the fuselage.
   for(const [start,end,turnLow,turnHigh,tint] of [
-    [-13.50,-11.45,.028,.10,'#c2c0ba22'],[-11.45,-9.42,.10,.18,'#bbb9b21b'],
-    [-9.42,-5.2,.17,.235,'#b9b7b119'],[-7.45,-3.18,.07,.112,'#62676e13'],
-    [-3.18,1.60,.065,.12,'#74777a16'],[2.9,5.85,.11,.177,'#c2bfb923'],
-    [5.85,9.35,.06,.113,'#b6b2ac16'],[9.35,12.6,.10,.172,'#bbb8b31a'],
+    [-13.50,-11.45,.028,.10,'#b6beca22'],[-11.45,-9.42,.10,.18,'#afb7c21b'],
+    [-9.42,-5.2,.17,.235,'#adb5c119'],[-7.45,-3.18,.07,.112,'#62676e13'],
+    [-3.18,1.60,.065,.12,'#68748216'],[2.9,5.85,.11,.177,'#b6bdc923'],
+    [5.85,9.35,.06,.113,'#a9b1be16'],[9.35,12.6,.10,.172,'#afb6c21a'],
   ]){
     ctx.fillStyle=tint;
     ctx.fillRect(u(start),height*turnLow,u(end)-u(start),height*(turnHigh-turnLow));
@@ -637,7 +654,7 @@ function tailPaint(side){
   return paintTexture(768,512,ctx=>{
     ctx.fillStyle=skinColor;ctx.fillRect(0,0,768,512);
     // Dark patch at the leading-edge root, traced in the fin's side elevation.
-    const patch=[[7.02,2.43],[7.14,2.74],[7.80,3.02],[8.72,4.23],[10.19,3.64],[9.59,2.67]];
+    const patch=[[7.10,2.53],[7.17,2.78],[7.88,2.95],[8.70,3.92],[9.78,3.48],[9.18,2.69]];
     ctx.beginPath();
     for(const [z,y] of patch){
       const u=(z-3)/11.3;
@@ -815,23 +832,81 @@ export function addWingFuelTank(parent,tankFinish,pylonFinish,span=7.55,{tankLif
   return part(parent,'External fuel tank pylon',pylon,pylonFinish,[span,0,0]);
 }
 
-function makePropeller(parent,finish,tip,metal,x,y,z){
+const propellerRadius=2.09;
+
+function propellerBladeFinish(){
+  const map=paintTexture(192,512,ctx=>{
+    const {width,height}=ctx.canvas;
+    const tipEnd=height*.065,rootStart=height*.66;
+    ctx.fillStyle='#22272b';
+    ctx.fillRect(0,0,width,height);
+    const silver=ctx.createLinearGradient(0,0,width,0);
+    for(const [stop,color] of [[0,'#777c7f'],[.24,'#a2a5a5'],[.43,'#c5c5bf'],[.74,'#b3b5b5'],[1,'#878d90']]){
+      silver.addColorStop(stop,color);
+    }
+    ctx.fillStyle=silver;
+    ctx.fillRect(0,tipEnd,width,rootStart-tipEnd);
+    ctx.fillStyle='#e3e1d539';
+    ctx.fillRect(0,rootStart-14,width,14);
+
+    let grain=1351;
+    for(let i=0;i<1200;i++){
+      grain=(Math.imul(1664525,grain)+1013904223)>>>0;
+      const x=(grain&255)*width/256;
+      const y=tipEnd+(grain>>>16)*(rootStart-tipEnd)/65536;
+      ctx.fillStyle=grain&256?'#ecebe527':'#363e451c';
+      ctx.fillRect(x,y,1,1+(grain>>>10&3));
+    }
+    ctx.fillStyle='#c5a457';
+    ctx.beginPath();ctx.ellipse(104,287,8,15,0,0,tau);ctx.fill();
+    ctx.fillStyle='#8f2628';
+    ctx.beginPath();ctx.ellipse(104,287,6,12,0,0,tau);ctx.fill();
+    ctx.strokeStyle='#eee5cf';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.moveTo(101,296);ctx.lineTo(107,278);ctx.stroke();
+
+    ctx.fillStyle='#d2d4d2';ctx.font='bold 7px sans-serif';
+    ctx.fillText('NO STEP',120,360);
+    ctx.fillText('BLADE ASSY',51,381);
+    ctx.fillText('PROPELLER',51,390);
+  });
+  const finish=material(map?0xffffff:0xb5b6b3,.34,.45);
+  finish.map=map;
+  return finish;
+}
+
+function makePropeller(parent,bladeFinish,spinnerFinish,x,y,z){
   const prop=new THREE.Group();
-  prop.name='Six-blade propeller';prop.position.set(x,y,z);parent.add(prop);
+  prop.name='Four-blade propeller';prop.position.set(x,y,z);parent.add(prop);
   const blade=new THREE.Shape();
-  blade.moveTo(-.075,.17);blade.quadraticCurveTo(-.28,1.07,-.41,1.76);
-  blade.quadraticCurveTo(-.39,2.06,-.25,2.06);
-  blade.quadraticCurveTo(-.03,1.89,.02,1.60);blade.lineTo(.20,.62);
-  blade.lineTo(.075,.17);blade.closePath();
-  const shape=new THREE.ExtrudeGeometry(blade,{depth:.045,bevelEnabled:true,bevelSegments:2,bevelSize:.025,bevelThickness:.014,curveSegments:6});
-  for(let i=0;i<6;i++){
-    const group=new THREE.Group();group.rotation.z=i*tau/6;prop.add(group);
-    part(group,'Scimitar blade',shape,finish);
-    const marking=part(group,'Propeller safety marking',new THREE.BoxGeometry(.19,.065,.055),tip,[-.24,1.86,.015]);
-    marking.rotation.z=-.26;
+  blade.moveTo(-.082,.19);blade.lineTo(-.25,.42);
+  blade.quadraticCurveTo(-.29,.53,-.248,.68);
+  blade.quadraticCurveTo(-.247,1.39,-.214,2.012);
+  blade.quadraticCurveTo(-.212,2.054,-.169,2.056);
+  blade.lineTo(.193,2.056);blade.quadraticCurveTo(.236,2.051,.238,2.013);
+  blade.quadraticCurveTo(.276,1.41,.226,.78);
+  blade.quadraticCurveTo(.214,.68,.283,.60);blade.lineTo(.237,.42);
+  blade.lineTo(.082,.19);blade.closePath();
+  const shape=new THREE.ExtrudeGeometry(blade,{
+    depth:.043,bevelEnabled:true,bevelSegments:2,bevelSize:.012,bevelThickness:.012,curveSegments:8,
+  });
+  const positions=shape.attributes.position,uv=shape.attributes.uv;
+  for(let i=0;i<positions.count;i++){
+    const bx=positions.getX(i),by=positions.getY(i),bz=positions.getZ(i);
+    // Read the blade markings from either face and pitch the blade about its span.
+    const paintX=bz<.0215?-bx:bx;
+    uv.setXY(i,(paintX+.32)/.64,(2.068-by)/1.90);
+    positions.setZ(i,bz+bx*.13);
   }
-  pod(prop,'Propeller spinner',[[-.52,0,0,0],[-.39,.19,.19,0],[-.18,.29,.29,0],[.08,.34,.34,0],[.20,.27,.27,0]],finish,[0,0,0]);
-  const hub=part(prop,'Propeller hub',new THREE.CylinderGeometry(.23,.23,.17,24),metal,[0,0,.13]);hub.rotation.x=Math.PI/2;
+  shape.computeVertexNormals();
+  for(let i=0;i<4;i++){
+    const group=new THREE.Group();group.rotation.z=i*tau/4;prop.add(group);
+    part(group,'Broad propeller blade',shape,bladeFinish);
+  }
+  pod(prop,'Propeller spinner',[
+    [-.427,0,0,0],[-.449,.042,.042,0],[-.532,.058,.058,0],[-.545,.079,.079,0],
+    [-.529,.111,.111,0],[-.455,.214,.214,0],[-.335,.309,.309,0],
+    [-.190,.370,.370,0],[-.046,.391,.391,0],[.096,.382,.382,0],[.174,.351,.351,0],
+  ],spinnerFinish,[0,0,0]);
   return prop;
 }
 
@@ -914,7 +989,7 @@ function addRearSideDoor(parent,side,finish){
     vertices.setXYZ(i,side*(skinWidth(z,y)-hingeX),y-sideDoorSill,z-aft);
   }
   panel.computeVertexNormals();
-  const doorFinish=finish.clone();doorFinish.side=THREE.DoubleSide;
+  const doorFinish=finish.clone();doorFinish.color.set(hullColor);doorFinish.side=THREE.DoubleSide;
   part(hinge,'Rear side door panel',panel,doorFinish);
   const handleY=sideDoorSill+sideDoorHeight*.55,handleZ=rearSideDoor.z-rearSideDoor.width*.30;
   part(hinge,'Rear side door handle',new THREE.BoxGeometry(.025,.045,.13),
@@ -956,11 +1031,10 @@ function addCockpitBulkhead(parent){
   return wall;
 }
 
-function addFlightDeckBackdrop(parent,bulkhead){
-  const room=new THREE.Group();room.name='Hercules flight deck backdrop';parent.add(room);
-  const forward=-14.08,aft=bulkhead.position.z-.03,floorY=-.65,ceilingY=1.80;
+export function addFlightDeckBackdrop(parent,profile,{name,forward,aft,floorY,ceilingY,liner=C130_FLIGHT_DECK_LINER},rearGeometry){
+  const room=new THREE.Group();room.name=name;parent.add(room);
   const photoMap={value:null},photoReady={value:false};
-  const stations=spanSection(fuselage,forward,aft);
+  const stations=spanSection(profile,forward,aft);
   const photo=new THREE.MeshBasicMaterial({color:0x293136,toneMapped:false});
   const photoU=(panel,u)=>(panel+mix(.018,.982,THREE.MathUtils.clamp(u,0,1)))/3;
   const photoV=y=>THREE.MathUtils.clamp((y-floorY)/(ceilingY-floorY),0,1);
@@ -968,11 +1042,18 @@ function addFlightDeckBackdrop(parent,bulkhead){
     const sine=(2*y-top-bottom)/(top-bottom);
     return .92*width*Math.sqrt(Math.max(0,1-sine*sine));
   };
-  const rearWall=part(room,'Flight deck rear photo',bulkhead.geometry.clone(),photo,[0,0,aft]);
+  const rearStation=stations.at(-1);
+  if(!rearGeometry){
+    const [,width,bottom,top]=rearStation;
+    const outline=new THREE.Shape();
+    outline.absellipse(0,(top+bottom)/2,width-.04,(top-bottom)/2-.04,0,tau);
+    rearGeometry=new THREE.ShapeGeometry(outline,56);
+  }else rearGeometry=rearGeometry.clone();
+  const rearWall=part(room,'Flight deck rear photo',rearGeometry,photo,[0,0,aft]);
   rearWall.rotation.y=Math.PI;
   rearWall.castShadow=rearWall.receiveShadow=false;
   const {position,uv}=rearWall.geometry.attributes;
-  const rearHalfWidth=wallWidth(stations.at(-1),(floorY+ceilingY)/2);
+  const rearHalfWidth=wallWidth(rearStation,(floorY+ceilingY)/2);
   for(let i=0;i<position.count;i++){
     uv.setXY(i,photoU(1,.5+position.getX(i)/(2*rearHalfWidth)),photoV(position.getY(i)));
   }
@@ -992,7 +1073,7 @@ function addFlightDeckBackdrop(parent,bulkhead){
   floor.rotation.x=-Math.PI/2;
   floor.castShadow=floor.receiveShadow=false;
 
-  if(typeof document!=='undefined')new THREE.TextureLoader().load(C130_FLIGHT_DECK_LINER,map=>{
+  if(typeof document!=='undefined')new THREE.TextureLoader().load(liner,map=>{
     map.colorSpace=THREE.SRGBColorSpace;
     map.anisotropy=8;
     photo.color.setHex(0xffffff);
@@ -1004,10 +1085,41 @@ function addFlightDeckBackdrop(parent,bulkhead){
   return {room,photoMap,photoReady,forward,aft,floorY,ceilingY};
 }
 
+export function applyFlightDeckInterior(shader,deck,cabinView,{insideColor='.090,.099,.094',limitExteriorToDeck=false}={}){
+  shader.uniforms.flightDeckCabinView=cabinView;
+  shader.uniforms.flightDeckMap=deck.photoMap;
+  shader.uniforms.flightDeckReady=deck.photoReady;
+  shader.vertexShader='varying vec3 flightDeckPosition;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    #include <begin_vertex>
+    flightDeckPosition=position;
+  `);
+  shader.fragmentShader=`
+    uniform float flightDeckCabinView;
+    uniform sampler2D flightDeckMap;
+    uniform bool flightDeckReady;
+    varying vec3 flightDeckPosition;
+  `+shader.fragmentShader.replace('#include <map_fragment>',`
+    #include <map_fragment>
+    bool flightDeckWall=flightDeckPosition.z>=${deck.forward.toFixed(3)} &&
+      flightDeckPosition.z<=${deck.aft.toFixed(3)} && flightDeckPosition.y>=${deck.floorY.toFixed(3)};
+    ${limitExteriorToDeck?'if(!gl_FrontFacing && flightDeckCabinView<.5 && !flightDeckWall)discard;':''}
+    if(!gl_FrontFacing && (flightDeckCabinView>.5 || flightDeckWall))diffuseColor.rgb=vec3(${insideColor});
+  `).replace('#include <opaque_fragment>',`
+    if(!gl_FrontFacing && flightDeckWall && flightDeckReady){
+      float along=(flightDeckPosition.z-(${deck.forward.toFixed(3)}))/(${(deck.aft-deck.forward).toFixed(3)});
+      float across=flightDeckPosition.x>0.0?mix(.018,.982,along):2.0+mix(.018,.982,1.0-along);
+      float height=clamp((flightDeckPosition.y-(${deck.floorY.toFixed(3)}))/(${(deck.ceilingY-deck.floorY).toFixed(3)}),0.0,1.0);
+      outgoingLight=texture2D(flightDeckMap,vec2(across/3.0,height)).rgb;
+    }
+    #include <opaque_fragment>
+  `);
+}
+
 export function makeC130Aircraft(){
   const group=new THREE.Group();group.name='C-130 Hercules';group.userData.livery='c130';
   const gray=material(skinColor,.10,.52),metal=material('#a5adb2',.52,.36),
-    dark=material('#292f36',.10,.40),rubber=material('#23272b',0,.90),propTip=material('#aeb2b2');
+    dark=material('#292f36',.10,.40),rubber=material('#23272b',0,.90);
+  const bladeFinish=propellerBladeFinish();
   const tankFinish=fuelTankFinish();
   const nacelleFinish=addAirframeWeathering(gray.clone(),[
     [[.43,-.11,-3.40],[.23,.20,.56],.54],
@@ -1019,7 +1131,10 @@ export function makeC130Aircraft(){
   const body=part(group,'Tapered fuselage',loft(fuselage,fuselagePoint,bodyUV),shell);
   const rearDoorsOpen={value:false};
   const rearDoors=[-1,1].map(side=>addRearSideDoor(group,side,gray));
-  const deck=addFlightDeckBackdrop(group,addCockpitBulkhead(group));
+  const bulkhead=addCockpitBulkhead(group);
+  const deck=addFlightDeckBackdrop(group,fuselage,{
+    name:'Hercules flight deck backdrop',forward:-14.08,aft:bulkhead.position.z-.03,floorY:-.65,ceilingY:1.80,
+  },bulkhead.geometry);
   const fairingSkin={};
   shell.map=fuselagePaint(body,fairingSkin);
   shell.side=THREE.DoubleSide;
@@ -1035,39 +1150,15 @@ export function makeC130Aircraft(){
   const cabinView={value:0};shell.userData.cabinView=cabinView;
   shell.alphaTest=.5;
   shell.onBeforeCompile=shader=>{
-    shader.uniforms.c130CabinView=cabinView;
+    applyFlightDeckInterior(shader,deck,cabinView);
     shader.uniforms.c130RearDoorsOpen=rearDoorsOpen;
-    shader.uniforms.c130FlightDeckMap=deck.photoMap;
-    shader.uniforms.c130FlightDeckReady=deck.photoReady;
-    shader.vertexShader='varying vec3 c130CabinPosition;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
-      #include <begin_vertex>
-      c130CabinPosition=position;
-    `);
-    shader.fragmentShader=`
-      uniform float c130CabinView;
-      uniform bool c130RearDoorsOpen;
-      uniform sampler2D c130FlightDeckMap;
-      uniform bool c130FlightDeckReady;
-      varying vec3 c130CabinPosition;
-    `+shader.fragmentShader.replace('#include <map_fragment>',`
+    shader.fragmentShader='uniform bool c130RearDoorsOpen;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
       if(c130RearDoorsOpen){
-        vec2 door=abs(c130CabinPosition.zy-vec2(${rearSideDoor.z.toFixed(3)},${(sideDoorSill+sideDoorHeight/2).toFixed(3)}));
+        vec2 door=abs(flightDeckPosition.zy-vec2(${rearSideDoor.z.toFixed(3)},${(sideDoorSill+sideDoorHeight/2).toFixed(3)}));
         vec2 rounded=door-vec2(${(rearSideDoor.width/2-sideDoorRadius).toFixed(3)},${(sideDoorHeight/2-sideDoorRadius).toFixed(3)});
         if(length(max(rounded,0.0))<${sideDoorRadius.toFixed(3)})discard;
       }
-      bool flightDeckWall=c130CabinPosition.z>=${deck.forward.toFixed(3)} &&
-        c130CabinPosition.z<=${deck.aft.toFixed(3)} && c130CabinPosition.y>=${deck.floorY.toFixed(3)};
-      if(!gl_FrontFacing && (c130CabinView>.5 || flightDeckWall))diffuseColor.rgb=vec3(.090,.099,.094);
-    `).replace('#include <opaque_fragment>',`
-      // The fuselage alpha test has already opened the real windows on both sides.
-      if(!gl_FrontFacing && flightDeckWall && c130FlightDeckReady){
-        float along=(c130CabinPosition.z-(${deck.forward.toFixed(3)}))/${(deck.aft-deck.forward).toFixed(3)};
-        float across=c130CabinPosition.x>0.0?mix(.018,.982,along):2.0+mix(.018,.982,1.0-along);
-        float height=clamp((c130CabinPosition.y-(${deck.floorY.toFixed(3)}))/${(deck.ceilingY-deck.floorY).toFixed(3)},0.0,1.0);
-        outgoingLight=texture2D(c130FlightDeckMap,vec2(across/3.0,height)).rgb;
-      }
-      #include <opaque_fragment>
     `);
   };
   addAirframeWeathering(shell,[
@@ -1140,7 +1231,7 @@ export function makeC130Aircraft(){
     fixedFoil(mirror,'Fixed stabilizer root',tail,spanSection(tail,tail[0][0],elevatorPanel[0]),gray);
     fixedFoil(mirror,'Fixed stabilizer tip',tail,spanSection(tail,elevatorPanel[1],tail.at(-1)[0]),gray);
     elevators.push(control(mirror,'Elevator',tail,elevatorPanel,gray,side,'Horizontal stabilizer'));
-    const wheelPodFinish=material(skinColor,shell.metalness,shell.roughness);
+    const wheelPodFinish=material(hullColor,shell.metalness,shell.roughness);
     wheelPodFinish.map=wheelPodPaint(side,fairingSkin.color);
     if(wheelPodFinish.map)wheelPodFinish.color.set(0xffffff);
     wheelPodFinish.bumpMap=paintTexture(512,128,ctx=>paintWheelPodSkin(ctx,side,fairingSkin.bump));
@@ -1168,10 +1259,11 @@ export function makeC130Aircraft(){
       intake.scale.set(.26,.145,.35);
       const exhaust=part(engine,'Turboprop exhaust',new THREE.CylinderGeometry(.15,.19,.25,18),exhaustFinish,[.39,-.11,-3.86]);
       exhaust.rotation.z=Math.PI/2;
-      const propeller=makePropeller(mirror,dark,propTip,metal,x,y,-5.79);
+      const propeller=makePropeller(mirror,bladeFinish,dark,x,y,-5.79);
       propellers.push(propeller);
       propellerBlurUpdates.push(addRotorBlur(propeller,propeller.children.filter(part=>part.isGroup),{
-        radius:2.13,from:1170,to:2020,tipBands:[[.90,'rgba(174,178,178,.14)'],[.94,'rgba(174,178,178,.09)']],
+        radius:propellerRadius,from:1170,to:2020,sweepColor:'147,150,150',
+        tipBands:[[.91,'rgba(147,150,150,.12)'],[.945,'rgba(34,39,43,.16)']],
       }));
     }
   }
